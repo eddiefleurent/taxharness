@@ -22,6 +22,7 @@ import {
   recordFormalCellPass,
   type FormalCellExecutionRecord,
 } from "./state-oracle-math.js";
+import { oracleMtWholeDollarOrdinaryTax2026 } from "./state-ty2026-rate-oracle.js";
 
 export type PlainsMountainState =
   | "AR"
@@ -159,6 +160,7 @@ const MT_LATE_EDGE: Record<2024 | 2025 | 2026, { edges: Record<FilingStatus, num
   2025: { edges: { single: 2_110_000, mfs: 2_110_000, mfj: 4_220_000, hoh: 3_170_000 }, topRate: 59_000 },
   2026: { edges: { single: 4_750_000, mfs: 4_750_000, mfj: 9_500_000, hoh: 7_125_000 }, topRate: 56_500 },
 };
+
 
 const NC_RATES: Record<TaxYear, bigint> = { 2022: 49_900n, 2023: 47_500n, 2024: 45_000n, 2025: 42_500n, 2026: 39_900n };
 const NC_STD: Record<FilingStatus, number> = { single: 1_275_000, mfj: 2_550_000, hoh: 1_912_500, mfs: 1_275_000 };
@@ -558,7 +560,7 @@ export function computeResidentBaseline(params: {
     const edge = cfg.edges[filingStatus];
     const ltcgTaxable = Math.min(taxable, lineLtcg);
     const ordTaxable = taxable - ltcgTaxable;
-    const ordTax = bigBrackets(ordTaxable, [edge], [47_000, cfg.topRate], "cents");
+    const ordTax = taxYear === 2026 && mode === "wholeDollar" ? oracleMtWholeDollarOrdinaryTax2026(ordTaxable, filingStatus) : bigBrackets(ordTaxable, [edge], [47_000, cfg.topRate], "cents");
     const lowerRoom = Math.max(0, edge - ordTaxable);
     const ltcgLow = Math.min(ltcgTaxable, lowerRoom);
     const ltcgHigh = ltcgTaxable - ltcgLow;
@@ -904,7 +906,7 @@ export function verifyPlainsMountainStateSpecificRules(): number {
         const mtTaxable = bigLine(mtRes.federal.taxableIncomeCents, mode);
         const ltcgTaxable = Math.min(mtTaxable, 4_000_000);
         const ordTaxable = mtTaxable - ltcgTaxable;
-        const ordTax = bigBrackets(ordTaxable, [edge], [47_000, cfg.topRate], "cents");
+        const ordTax = taxYear === 2026 && mode === "wholeDollar" ? oracleMtWholeDollarOrdinaryTax2026(ordTaxable, "single") : bigBrackets(ordTaxable, [edge], [47_000, cfg.topRate], "cents");
         const lowerRoom = Math.max(0, edge - ordTaxable);
         const ltcgLow = Math.min(ltcgTaxable, lowerRoom);
         const ltcgHigh = ltcgTaxable - ltcgLow;

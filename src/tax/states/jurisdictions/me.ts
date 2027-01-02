@@ -21,6 +21,7 @@ import { filerCount, stateAgiCents, steppedCents, treasuryInterestCents } from "
 import { everyStateRefundSubtraction } from "../own-state-refund.js";
 import { ratioOfTaxApportionment } from "../part-year-methods.js";
 import type { StateFederalContext, StateModule } from "../types.js";
+import { mePrintedTax2026Cents } from "./me-tax-2026.js";
 
 type Pair = readonly [number, number];
 
@@ -88,7 +89,7 @@ const ME_DEP_CREDIT_PHASE_START: Record<TaxYear, Record<FilingStatus, number>> =
   2026: { single: d(102_350), hoh: d(127_950), mfs: d(76_750), mfj: d(153_500) },
 };
 
-const ME_ITEMIZED_CAP: Record<TaxYear, number> = { 2022: d(31_150), 2023: d(33_200), 2024: d(35_250), 2025: d(36_300), 2026: d(37_400) };
+const ME_ITEMIZED_CAP: Record<TaxYear, number> = { 2022: d(31_150), 2023: d(33_200), 2024: d(35_250), 2025: d(36_300), 2026: d(37_100) };
 
 const ME_PENSION_CAP_CENTS: Record<TaxYear, number> = {
   2022: d(25_000),
@@ -139,6 +140,17 @@ const ME_STFC_PHASE_STEP: Record<FilingStatus, readonly [intervalCents: number, 
 };
 
 export const ME_FORM_NAME = "Form 1040ME";
+
+function meTax2026Cents(taxableCents: number, status: FilingStatus, math: LineMath): number {
+  const excess = Math.max(0, taxableCents - ME_SURCHARGE_TOP[status]);
+  if (!math.wholeDollar) {
+    return sumSafeCents([
+      computeProgressiveTaxCents(taxableCents, ME_TOPS[2026][status], ME_RATES, "cents"),
+      math.applyRationalRate(excess, 2n, 100n),
+    ]);
+  }
+  return mePrintedTax2026Cents(taxableCents, status, ME_TOPS[2026][status], excess, math);
+}
 
 function meDependentCreditCents(input: TaxReturnInput, agiCents: number): number {
   const facts = input.federalDependentCredits;
@@ -248,11 +260,10 @@ function calculateMe(
   );
   const exemptionCents = sumSafeCents([baseExemptionCents, -exemptionReductionCents]);
   const taxableCents = Math.max(0, agiCents - deductionCents - exemptionCents);
-  let taxBeforeCreditsCents = computeProgressiveTaxCents(taxableCents, ME_TOPS[input.taxYear][status], ME_RATES, input.roundingMode);
-  if (input.taxYear === 2026) {
-    const excessCents = Math.max(0, taxableCents - ME_SURCHARGE_TOP[status]);
-    taxBeforeCreditsCents = sumSafeCents([taxBeforeCreditsCents, math.applyRationalRate(excessCents, 20_000n, 1_000_000n)]);
-  }
+  const taxBeforeCreditsCents =
+    input.taxYear === 2026
+      ? meTax2026Cents(taxableCents, status, math)
+      : computeProgressiveTaxCents(taxableCents, ME_TOPS[input.taxYear][status], ME_RATES, input.roundingMode);
   const depCreditCents = meDependentCreditCents(input, agiCents);
   const eitcRate = (input.earnedIncomeCredit?.qualifyingChildrenCount ?? 0) === 0 ? 50n : 25n;
   const eitcCents = math.applyRationalRate(federal.earnedIncomeCreditCents ?? 0, eitcRate, 100n);

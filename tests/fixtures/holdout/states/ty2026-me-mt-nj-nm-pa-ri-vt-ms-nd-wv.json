@@ -1,0 +1,755 @@
+[
+  {
+    "id": "me-2026-single-rate-break",
+    "sourceCitation": "Maine Form 1040ES-ME 2026 revised July worksheet, lines 1 and 5 wages/AGI $48,405, line 6a deduction $15,700, line 6b exemption $5,300, lines 7–8 taxable $48,405 - $21,000 = $27,405; line 9 rate schedule $1,589 + 6.75% × ($27,405 - $27,400) rounds to $1,589; lines 10–11 zero; line 12 withholding $1,600, line 13 net tax less withholding $-11; https://www.maine.gov/revenue/sites/maine.gov.revenue/files/inline-files/26_1040es_fillable.pdf",
+    "taxYear": 2026,
+    "frozenAt": "2027-01-02",
+    "input": {
+      "taxYear": 2026,
+      "filingStatus": "single",
+      "state": "ME",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Example Employer",
+          "box1WagesCents": 4840500,
+          "box2FedWithheldCents": 0,
+          "state": "ME",
+          "box16StateWagesCents": 4840500,
+          "box17StateWithheldCents": 160000
+        }
+      ]
+    },
+    "expected": { "me.taxableIncomeCents": 2740500, "me.totalTaxCents": 158900, "me.refundCents": 1100 }
+  },
+  {
+    "id": "me-2026-mfj-joint-rate-break",
+    "sourceCitation": "Maine Form 1040ES-ME 2026 revised July worksheet, lines 1 and 5 wages/AGI $96,855, line 6a deduction $31,400, line 6b exemption $10,600, lines 7–8 taxable $96,855 - $42,000 = $54,855; line 9 rate schedule $3,181 + 6.75% × ($54,855 - $54,850) rounds to $3,181; lines 10–11 zero; line 12 withholding $3,000, line 13 net tax less withholding $181; https://www.maine.gov/revenue/sites/maine.gov.revenue/files/inline-files/26_1040es_fillable.pdf",
+    "taxYear": 2026,
+    "frozenAt": "2027-01-02",
+    "input": {
+      "taxYear": 2026,
+      "filingStatus": "mfj",
+      "state": "ME",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Example Employer",
+          "box1WagesCents": 9685500,
+          "box2FedWithheldCents": 0,
+          "state": "ME",
+          "box16StateWagesCents": 9685500,
+          "box17StateWithheldCents": 300000
+        }
+      ]
+    },
+    "expected": { "me.taxableIncomeCents": 5485500, "me.totalTaxCents": 318100, "me.amountOwedCents": 18100 }
+  },
+  {
+    "id": "me-2026-hoh-deduction-phaseout",
+    "sourceCitation": "Maine Form 1040ES-ME 2026 revised July worksheet, lines 1 and 5 wages/AGI $266,000, line 6a deduction $0 (line 6a phaseout worksheet: $266,000 exceeds $153,400 plus $112,500), line 6b exemption $5,300, lines 7–8 taxable $266,000 - $5,300 = $260,700; line 9 rate schedule $6,178 + 7.15% × ($260,700 - $97,300) rounds to $17,861; lines 10–11 zero; line 12 withholding $18,000, line 13 net tax less withholding $-139; https://www.maine.gov/revenue/sites/maine.gov.revenue/files/inline-files/26_1040es_fillable.pdf",
+    "taxYear": 2026,
+    "frozenAt": "2027-01-02",
+    "input": {
+      "taxYear": 2026,
+      "filingStatus": "hoh",
+      "state": "ME",
+      "roundingMode": "wholeDollar",
+      "federalDependentCredits": {
+        "dependents": [{ "age": 10, "qualifyingChildUnder17": true, "tin": "work_ssn", "meetsCitizenshipRequirement": true }]
+      },
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Example Employer",
+          "box1WagesCents": 26600000,
+          "box2FedWithheldCents": 0,
+          "state": "ME",
+          "box16StateWagesCents": 26600000,
+          "box17StateWithheldCents": 1800000
+        }
+      ]
+    },
+    "expected": { "me.taxableIncomeCents": 26070000, "me.totalTaxCents": 1786100, "me.refundCents": 13900 }
+  },
+  {
+    "id": "me-2026-single-itemized-cap",
+    "sourceCitation": "Maine Form 1040ES-ME 2026 revised July worksheet, lines 1 and 5 wages/AGI $101,000, line 6a deduction $37,100 (line 6a phaseout worksheet footnote caps nonmedical itemized deductions at $37,100; no phaseout below $102,250), also https://www1.maine.gov/revenue/sites/maine.gov.revenue/files/inline-files/26_item_stand_%20ded_phaseout_wksht_0.pdf, line 6b exemption $5,300, lines 7–8 taxable $101,000 - $42,400 = $58,600; line 9 rate schedule $1,589 + 6.75% × ($58,600 - $27,400) rounds to $3,695; lines 10–11 zero; line 12 withholding $4,000, line 13 net tax less withholding $-305; https://www.maine.gov/revenue/sites/maine.gov.revenue/files/inline-files/26_1040es_fillable.pdf",
+    "taxYear": 2026,
+    "frozenAt": "2027-01-02",
+    "input": {
+      "taxYear": 2026,
+      "filingStatus": "single",
+      "state": "ME",
+      "roundingMode": "wholeDollar",
+      "scheduleA": { "charitableCashCents": 4200000 },
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Example Employer",
+          "box1WagesCents": 10100000,
+          "box2FedWithheldCents": 0,
+          "state": "ME",
+          "box16StateWagesCents": 10100000,
+          "box17StateWithheldCents": 400000
+        }
+      ]
+    },
+    "expected": { "me.taxableIncomeCents": 5860000, "me.totalTaxCents": 369500, "me.refundCents": 30500 }
+  },
+  {
+    "id": "mt-2026-single-first-bracket-limit",
+    "sourceCitation": "Montana Form 2 2026 booklet, line 1 federal AGI $63,600 less line 2 federal standard deduction $16,100 and line 3 Schedule 1-A deduction $0 gives line 4 $47,500; lines 5–7 net adjustment -$0 (line 7 age 65 subtraction); line 8 taxable $47,500; line 9 page 15 ordinary schedule: $47,500 × 5.65% - $451 rounds to $2,233; line 10 credits $0; line 12 withholding $2,300, net $-67; https://revenue.mt.gov/files/forms/Montana-Individual-Income-Tax-Return-Form-2-Instructions/2026_Montana_Individual_Income_Tax_Return_Form_2_Instructions.pdf",
+    "taxYear": 2026,
+    "frozenAt": "2027-01-02",
+    "input": {
+      "taxYear": 2026,
+      "filingStatus": "single",
+      "state": "MT",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Example Employer",
+          "box1WagesCents": 6360000,
+          "box2FedWithheldCents": 0,
+          "state": "MT",
+          "box16StateWagesCents": 6360000,
+          "box17StateWithheldCents": 230000
+        }
+      ]
+    },
+    "expected": { "mt.taxableIncomeCents": 4750000, "mt.totalTaxCents": 223300, "mt.refundCents": 6700 }
+  },
+  {
+    "id": "mt-2026-mfj-joint-top-rate",
+    "sourceCitation": "Montana Form 2 2026 booklet, line 1 federal AGI $142,200 less line 2 federal standard deduction $32,200 and line 3 Schedule 1-A deduction $0 gives line 4 $110,000; lines 5–7 net adjustment -$0 (line 7 age 65 subtraction); line 8 taxable $110,000; line 9 page 15 ordinary schedule: $110,000 × 5.65% - $903 rounds to $5,312; line 10 credits $0; line 12 withholding $5,000, net $312; https://revenue.mt.gov/files/forms/Montana-Individual-Income-Tax-Return-Form-2-Instructions/2026_Montana_Individual_Income_Tax_Return_Form_2_Instructions.pdf",
+    "taxYear": 2026,
+    "frozenAt": "2027-01-02",
+    "input": {
+      "taxYear": 2026,
+      "filingStatus": "mfj",
+      "state": "MT",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Example Employer",
+          "box1WagesCents": 14220000,
+          "box2FedWithheldCents": 0,
+          "state": "MT",
+          "box16StateWagesCents": 14220000,
+          "box17StateWithheldCents": 500000
+        }
+      ]
+    },
+    "expected": { "mt.taxableIncomeCents": 11000000, "mt.totalTaxCents": 531200, "mt.amountOwedCents": 31200 }
+  },
+  {
+    "id": "mt-2026-hoh-household-first-bracket",
+    "sourceCitation": "Montana Form 2 2026 booklet, line 1 federal AGI $95,400 less line 2 federal standard deduction $24,150 and line 3 Schedule 1-A deduction $0 gives line 4 $71,250; lines 5–7 net adjustment -$0 (line 7 age 65 subtraction); line 8 taxable $71,250; line 9 page 15 ordinary schedule: $71,250 × 5.65% - $677 rounds to $3,349; line 10 credits $0; line 12 withholding $3,500, net $-151; https://revenue.mt.gov/files/forms/Montana-Individual-Income-Tax-Return-Form-2-Instructions/2026_Montana_Individual_Income_Tax_Return_Form_2_Instructions.pdf",
+    "taxYear": 2026,
+    "frozenAt": "2027-01-02",
+    "input": {
+      "taxYear": 2026,
+      "filingStatus": "hoh",
+      "state": "MT",
+      "roundingMode": "wholeDollar",
+      "federalDependentCredits": {
+        "dependents": [{ "age": 10, "qualifyingChildUnder17": true, "tin": "work_ssn", "meetsCitizenshipRequirement": true }]
+      },
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Example Employer",
+          "box1WagesCents": 9540000,
+          "box2FedWithheldCents": 0,
+          "state": "MT",
+          "box16StateWagesCents": 9540000,
+          "box17StateWithheldCents": 350000
+        }
+      ]
+    },
+    "expected": { "mt.taxableIncomeCents": 7125000, "mt.totalTaxCents": 334900, "mt.refundCents": 15100 }
+  },
+  {
+    "id": "mt-2026-single-senior-subtraction",
+    "sourceCitation": "Montana Form 2 2026 booklet, line 1 federal AGI $80,000 less line 2 federal standard deduction $18,150 and line 3 Schedule 1-A deduction $5,700 gives line 4 $56,150; lines 5–7 net adjustment -$5,810 (line 7 age 65 subtraction); line 8 taxable $50,340; line 9 page 15 ordinary schedule: $50,340 × 5.65% - $451 rounds to $2,393; line 10 credits $0; line 12 withholding $3,000, net $-607; https://revenue.mt.gov/files/forms/Montana-Individual-Income-Tax-Return-Form-2-Instructions/2026_Montana_Individual_Income_Tax_Return_Form_2_Instructions.pdf",
+    "taxYear": 2026,
+    "frozenAt": "2027-01-02",
+    "input": {
+      "taxYear": 2026,
+      "filingStatus": "single",
+      "state": "MT",
+      "roundingMode": "wholeDollar",
+      "primaryAge": 70,
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Example Employer",
+          "box1WagesCents": 8000000,
+          "box2FedWithheldCents": 0,
+          "state": "MT",
+          "box16StateWagesCents": 8000000,
+          "box17StateWithheldCents": 300000
+        }
+      ]
+    },
+    "expected": { "mt.taxableIncomeCents": 5034000, "mt.totalTaxCents": 239300, "mt.refundCents": 60700 }
+  },
+  {
+    "id": "nj-2026-single-property-tax-cap",
+    "sourceCitation": "New Jersey Form NJ-1040 2026 booklet: line 15 wages $157,000, line 20a pension $0, line 27 gross $157,000; line 28a pension exclusion $0; line 29 net gross $157,000, lines 30 and 38 exemptions $1,000, line 39 $156,000; line 41 property deduction $15,000, line 42 taxable $141,000; line 43 Table A: $141,000 × 6.37% - $2,126.25 = $6,855.45, rounded $6,855; $955.50 schedule savings exceeds the $50 credit; line 55 withholding $7,200, lines 67–68 net liability less withholding $-345; https://nj.gov/treasury/taxation/pdf/current/1040i.pdf",
+    "taxYear": 2026,
+    "frozenAt": "2027-01-02",
+    "input": {
+      "taxYear": 2026,
+      "filingStatus": "single",
+      "state": "NJ",
+      "roundingMode": "wholeDollar",
+      "scheduleA": { "realEstateTaxesCents": 1800000 },
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Example Employer",
+          "box1WagesCents": 15700000,
+          "box2FedWithheldCents": 0,
+          "state": "NJ",
+          "box16StateWagesCents": 15700000,
+          "box17StateWithheldCents": 720000
+        }
+      ]
+    },
+    "expected": { "nj.taxableIncomeCents": 14100000, "nj.totalTaxCents": 685500, "nj.refundCents": 34500 }
+  },
+  {
+    "id": "nj-2026-mfj-partial-pension-exclusion",
+    "sourceCitation": "New Jersey Form NJ-1040 2026 booklet: line 15 wages $90,000, line 20a pension $40,000, line 27 gross $130,000; line 28a pension exclusion $10,000 (25% × $40,000 because joint gross is between $125,000 and $150,000 and pension recipient is 62+); line 29 net gross $120,000, lines 30 and 38 exemptions $2,000, line 39 $118,000; line 41 property deduction $0, line 42 taxable $118,000; line 43 Table B: $118,000 × 5.525% - $2,775 = $3,744.50, rounded $3,745; line 55 withholding $3,600, lines 67–68 net liability less withholding $145; https://nj.gov/treasury/taxation/pdf/current/1040i.pdf",
+    "taxYear": 2026,
+    "frozenAt": "2027-01-02",
+    "input": {
+      "taxYear": 2026,
+      "filingStatus": "mfj",
+      "state": "NJ",
+      "roundingMode": "wholeDollar",
+      "primaryAge": 63,
+      "form1099Rs": [
+        {
+          "id": "p1",
+          "owner": "primary",
+          "payer": "Pension Plan",
+          "box1GrossDistributionCents": 4000000,
+          "box2aTaxableAmountCents": 4000000,
+          "box7DistributionCode": "7"
+        }
+      ],
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Example Employer",
+          "box1WagesCents": 9000000,
+          "box2FedWithheldCents": 0,
+          "state": "NJ",
+          "box16StateWagesCents": 9000000,
+          "box17StateWithheldCents": 360000
+        }
+      ]
+    },
+    "expected": { "nj.taxableIncomeCents": 11800000, "nj.totalTaxCents": 374500, "nj.amountOwedCents": 14500 }
+  },
+  {
+    "id": "nj-2026-hoh-joint-rate-column",
+    "sourceCitation": "New Jersey Form NJ-1040 2026 booklet: line 15 wages $122,500, line 20a pension $0, line 27 gross $122,500; line 28a pension exclusion $0; line 29 net gross $122,500, lines 30 and 38 exemptions $2,500, line 39 $120,000; line 41 property deduction $0, line 42 taxable $120,000; line 43 Table B: $120,000 × 5.525% - $2,775 = $3,855; line 55 withholding $4,000, lines 67–68 net liability less withholding $-145; https://nj.gov/treasury/taxation/pdf/current/1040i.pdf",
+    "taxYear": 2026,
+    "frozenAt": "2027-01-02",
+    "input": {
+      "taxYear": 2026,
+      "filingStatus": "hoh",
+      "state": "NJ",
+      "roundingMode": "wholeDollar",
+      "federalDependentCredits": {
+        "dependents": [{ "age": 10, "qualifyingChildUnder17": true, "tin": "work_ssn", "meetsCitizenshipRequirement": true }]
+      },
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Example Employer",
+          "box1WagesCents": 12250000,
+          "box2FedWithheldCents": 0,
+          "state": "NJ",
+          "box16StateWagesCents": 12250000,
+          "box17StateWithheldCents": 400000
+        }
+      ]
+    },
+    "expected": { "nj.taxableIncomeCents": 12000000, "nj.totalTaxCents": 385500, "nj.refundCents": 14500 }
+  },
+  {
+    "id": "nj-2026-hoh-child-credit-ceiling",
+    "sourceCitation": "New Jersey Form NJ-1040 2026 booklet: line 15 wages $82,500, line 20a pension $0, line 27 gross $82,500; line 28a pension exclusion $0; line 29 net gross $82,500, lines 30 and 38 exemptions $2,500, line 39 $80,000; line 41 property deduction $0, line 42 taxable $80,000; line 43 tax table $80,000–$80,050 joint column is $1,646; line 65 age-five child credit at $80,000 is $250; net $1,396; line 55 withholding $1,400, lines 67–68 net liability less withholding $-4; https://nj.gov/treasury/taxation/pdf/current/1040i.pdf",
+    "taxYear": 2026,
+    "frozenAt": "2027-01-02",
+    "input": {
+      "taxYear": 2026,
+      "filingStatus": "hoh",
+      "state": "NJ",
+      "roundingMode": "wholeDollar",
+      "federalDependentCredits": {
+        "dependents": [{ "age": 5, "qualifyingChildUnder17": true, "tin": "work_ssn", "meetsCitizenshipRequirement": true }]
+      },
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Example Employer",
+          "box1WagesCents": 8250000,
+          "box2FedWithheldCents": 0,
+          "state": "NJ",
+          "box16StateWagesCents": 8250000,
+          "box17StateWithheldCents": 140000
+        }
+      ]
+    },
+    "expected": { "nj.taxableIncomeCents": 8000000, "nj.totalTaxCents": 139600, "nj.refundCents": 400 }
+  },
+  {
+    "id": "pa-2026-single-compensation",
+    "sourceCitation": "Pennsylvania Form REV-414 (I) TY2026, Section I line 1 compensation $60,000 + taxable interest $0 + taxable dividends $0 = $60,000; line 2 multiplies by 3.07% and rounds to $1,842; lines 3–7 zero credits, line 8 net tax $1,842; line 12 withholding $1,900 leaves $-58 net annual liability (not the safe-harbor installment). Line 1 class instructions: https://www.pa.gov/content/dam/copapwp-pagov/en/revenue/documents/formsandpublications/formsforindividuals/pit/documents/2026/2026_rev-413i.pdf; https://www.pa.gov/content/dam/copapwp-pagov/en/revenue/documents/formsandpublications/formsforindividuals/pit/documents/2026/2026_rev-414i.pdf",
+    "taxYear": 2026,
+    "frozenAt": "2027-01-02",
+    "input": {
+      "taxYear": 2026,
+      "filingStatus": "single",
+      "state": "PA",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Example Employer",
+          "box1WagesCents": 6000000,
+          "box2FedWithheldCents": 0,
+          "state": "PA",
+          "box16StateWagesCents": 6000000,
+          "box17StateWithheldCents": 190000
+        }
+      ]
+    },
+    "expected": { "pa.taxableIncomeCents": 6000000, "pa.totalTaxCents": 184200, "pa.refundCents": 5800 }
+  },
+  {
+    "id": "pa-2026-mfj-interest",
+    "sourceCitation": "Pennsylvania Form REV-414 (I) TY2026, Section I line 1 compensation $90,000 + taxable interest $2,500 + taxable dividends $0 = $92,500; line 2 multiplies by 3.07% and rounds to $2,840; lines 3–7 zero credits, line 8 net tax $2,840; line 12 withholding $2,600 leaves $240 net annual liability (not the safe-harbor installment). Line 1 class instructions: https://www.pa.gov/content/dam/copapwp-pagov/en/revenue/documents/formsandpublications/formsforindividuals/pit/documents/2026/2026_rev-413i.pdf; https://www.pa.gov/content/dam/copapwp-pagov/en/revenue/documents/formsandpublications/formsforindividuals/pit/documents/2026/2026_rev-414i.pdf",
+    "taxYear": 2026,
+    "frozenAt": "2027-01-02",
+    "input": {
+      "taxYear": 2026,
+      "filingStatus": "mfj",
+      "state": "PA",
+      "roundingMode": "wholeDollar",
+      "form1099Ints": [{ "id": "i1", "payer": "Bank", "box1InterestCents": 250000 }],
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Example Employer",
+          "box1WagesCents": 9000000,
+          "box2FedWithheldCents": 0,
+          "state": "PA",
+          "box16StateWagesCents": 9000000,
+          "box17StateWithheldCents": 260000
+        }
+      ]
+    },
+    "expected": { "pa.taxableIncomeCents": 9250000, "pa.totalTaxCents": 284000, "pa.amountOwedCents": 24000 }
+  },
+  {
+    "id": "pa-2026-hoh-dividends",
+    "sourceCitation": "Pennsylvania Form REV-414 (I) TY2026, Section I line 1 compensation $64,000 + taxable interest $0 + taxable dividends $1,000 = $65,000; line 2 multiplies by 3.07% and rounds to $1,996; lines 3–7 zero credits, line 8 net tax $1,996; line 12 withholding $2,100 leaves $-104 net annual liability (not the safe-harbor installment). Line 1 class instructions: https://www.pa.gov/content/dam/copapwp-pagov/en/revenue/documents/formsandpublications/formsforindividuals/pit/documents/2026/2026_rev-413i.pdf; https://www.pa.gov/content/dam/copapwp-pagov/en/revenue/documents/formsandpublications/formsforindividuals/pit/documents/2026/2026_rev-414i.pdf",
+    "taxYear": 2026,
+    "frozenAt": "2027-01-02",
+    "input": {
+      "taxYear": 2026,
+      "filingStatus": "hoh",
+      "state": "PA",
+      "roundingMode": "wholeDollar",
+      "federalDependentCredits": {
+        "dependents": [{ "age": 10, "qualifyingChildUnder17": true, "tin": "work_ssn", "meetsCitizenshipRequirement": true }]
+      },
+      "form1099Divs": [{ "id": "d1", "payer": "Fund", "box1aOrdinaryDividendsCents": 100000 }],
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Example Employer",
+          "box1WagesCents": 6400000,
+          "box2FedWithheldCents": 0,
+          "state": "PA",
+          "box16StateWagesCents": 6400000,
+          "box17StateWithheldCents": 210000
+        }
+      ]
+    },
+    "expected": { "pa.taxableIncomeCents": 6500000, "pa.totalTaxCents": 199600, "pa.refundCents": 10400 }
+  },
+  {
+    "id": "pa-2026-single-separate-investment-classes",
+    "sourceCitation": "Pennsylvania Form REV-414 (I) TY2026, Section I line 1 compensation $70,000 + taxable interest $3,000 + taxable dividends $4,000 = $77,000; line 2 multiplies by 3.07% and rounds to $2,364; lines 3–7 zero credits, line 8 net tax $2,364; line 12 withholding $2,300 leaves $64 net annual liability (not the safe-harbor installment). Line 1 class instructions: https://www.pa.gov/content/dam/copapwp-pagov/en/revenue/documents/formsandpublications/formsforindividuals/pit/documents/2026/2026_rev-413i.pdf; https://www.pa.gov/content/dam/copapwp-pagov/en/revenue/documents/formsandpublications/formsforindividuals/pit/documents/2026/2026_rev-414i.pdf",
+    "taxYear": 2026,
+    "frozenAt": "2027-01-02",
+    "input": {
+      "taxYear": 2026,
+      "filingStatus": "single",
+      "state": "PA",
+      "roundingMode": "wholeDollar",
+      "form1099Ints": [{ "id": "i1", "payer": "Bank", "box1InterestCents": 300000 }],
+      "form1099Divs": [{ "id": "d1", "payer": "Fund", "box1aOrdinaryDividendsCents": 400000 }],
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Example Employer",
+          "box1WagesCents": 7000000,
+          "box2FedWithheldCents": 0,
+          "state": "PA",
+          "box16StateWagesCents": 7000000,
+          "box17StateWithheldCents": 230000
+        }
+      ]
+    },
+    "expected": { "pa.taxableIncomeCents": 7700000, "pa.totalTaxCents": 236400, "pa.amountOwedCents": 6400 }
+  },
+  {
+    "id": "ri-2026-single-first-bracket-edge",
+    "sourceCitation": "Rhode Island Form RI-1040 2026 instructions, line 1 federal AGI $98,500; line 2 / Schedule M line 1r subtracts $0; line 3 $98,500; lines 4 and 6 deduction $11,200, exemptions $5,250; line 7 taxable $82,050; line 8 table band $82,050–$82,100: $82,075 × 4.75% - $820.5 rounds to $3,078; line 14a withholding $3,200 leaves $-122 net; https://tax.ri.gov/sites/g/files/xkgbur541/files/2026-12/2026%201040R%20Instructions_FINAL.pdf",
+    "taxYear": 2026,
+    "frozenAt": "2027-01-02",
+    "input": {
+      "taxYear": 2026,
+      "filingStatus": "single",
+      "state": "RI",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Example Employer",
+          "box1WagesCents": 9850000,
+          "box2FedWithheldCents": 0,
+          "state": "RI",
+          "box16StateWagesCents": 9850000,
+          "box17StateWithheldCents": 320000
+        }
+      ]
+    },
+    "expected": { "ri.taxableIncomeCents": 8205000, "ri.totalTaxCents": 307800, "ri.refundCents": 12200 }
+  },
+  {
+    "id": "ri-2026-mfj-top-bracket-edge",
+    "sourceCitation": "Rhode Island Form RI-1040 2026 instructions, line 1 federal AGI $219,350; line 2 / Schedule M line 1r subtracts $0; line 3 $219,350; lines 4 and 6 deduction $22,400, exemptions $10,500; line 7 taxable $186,450; line 8 page I-13 computation: $186,450 × 4.75% - $820.5 rounds to $8,036; line 14a withholding $7,900 leaves $136 net; https://tax.ri.gov/sites/g/files/xkgbur541/files/2026-12/2026%201040R%20Instructions_FINAL.pdf",
+    "taxYear": 2026,
+    "frozenAt": "2027-01-02",
+    "input": {
+      "taxYear": 2026,
+      "filingStatus": "mfj",
+      "state": "RI",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Example Employer",
+          "box1WagesCents": 21935000,
+          "box2FedWithheldCents": 0,
+          "state": "RI",
+          "box16StateWagesCents": 21935000,
+          "box17StateWithheldCents": 790000
+        }
+      ]
+    },
+    "expected": { "ri.taxableIncomeCents": 18645000, "ri.totalTaxCents": 803600, "ri.amountOwedCents": 13600 }
+  },
+  {
+    "id": "ri-2026-hoh-pension-agi-limit",
+    "sourceCitation": "Rhode Island Form RI-1040 2026 instructions, line 1 federal AGI $110,500; line 2 / Schedule M line 1r subtracts $30,500 at the $110,500 head-of-household limit; line 3 $80,000; lines 4 and 6 deduction $16,800, exemptions $10,500; line 7 taxable $52,700; line 8 table band $52,700–$52,750: $52,725 × 3.75% - $0 rounds to $1,977; line 14a withholding $2,100 leaves $-123 net; https://tax.ri.gov/sites/g/files/xkgbur541/files/2026-12/2026%201040R%20Instructions_FINAL.pdf",
+    "taxYear": 2026,
+    "frozenAt": "2027-01-02",
+    "input": {
+      "taxYear": 2026,
+      "filingStatus": "hoh",
+      "state": "RI",
+      "roundingMode": "wholeDollar",
+      "federalDependentCredits": {
+        "dependents": [{ "age": 10, "qualifyingChildUnder17": true, "tin": "work_ssn", "meetsCitizenshipRequirement": true }]
+      },
+      "primaryAge": 70,
+      "form1099Rs": [
+        {
+          "id": "p1",
+          "owner": "primary",
+          "payer": "Pension Plan",
+          "box1GrossDistributionCents": 3050000,
+          "box2aTaxableAmountCents": 3050000,
+          "box7DistributionCode": "7"
+        }
+      ],
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Example Employer",
+          "box1WagesCents": 8000000,
+          "box2FedWithheldCents": 0,
+          "state": "RI",
+          "box16StateWagesCents": 8000000,
+          "box17StateWithheldCents": 210000
+        }
+      ]
+    },
+    "expected": { "ri.taxableIncomeCents": 5270000, "ri.totalTaxCents": 197700, "ri.refundCents": 12300 }
+  },
+  {
+    "id": "ri-2026-single-deduction-phaseout",
+    "sourceCitation": "Rhode Island Form RI-1040 2026 instructions, line 1 federal AGI $261,001; line 2 / Schedule M line 1r subtracts $0; line 3 $261,001; lines 4 and 6 deduction $8,960, exemptions $4,200 (retain 80% of $11,200 and $5,250 above $261,000); line 7 taxable $247,841; line 8 page I-13 computation: $247,841 × 5.99% - $3,132.48 rounds to $11,713; line 14a withholding $12,000 leaves $-287 net; https://tax.ri.gov/sites/g/files/xkgbur541/files/2026-12/2026%201040R%20Instructions_FINAL.pdf",
+    "taxYear": 2026,
+    "frozenAt": "2027-01-02",
+    "input": {
+      "taxYear": 2026,
+      "filingStatus": "single",
+      "state": "RI",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Example Employer",
+          "box1WagesCents": 26100100,
+          "box2FedWithheldCents": 0,
+          "state": "RI",
+          "box16StateWagesCents": 26100100,
+          "box17StateWithheldCents": 1200000
+        }
+      ]
+    },
+    "expected": { "ri.taxableIncomeCents": 24784100, "ri.totalTaxCents": 1171300, "ri.refundCents": 28700 }
+  },
+  {
+    "id": "nd-2026-single-zero-band-ceiling",
+    "sourceCitation": "North Dakota Form ND-1ES (2026), page 2: line 1 federal taxable $65,675 - $16,100 = $49,575; lines 2–4 no adjustments, line 5 equals $49,575; line 6 2026 ND-1/ND-EZ schedule 0% through $49,575 rounds to $0; line 7 no credits, line 8 net tax $0, line 9 withholding $100, annual liability less withholding $-100; https://www.tax.nd.gov/sites/www/files/documents/forms/software-developer/individual-income-forms/28709-form-nd-1es-2026%20final.pdf",
+    "taxYear": 2026,
+    "frozenAt": "2027-01-02",
+    "input": {
+      "taxYear": 2026,
+      "filingStatus": "single",
+      "state": "ND",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Example Employer",
+          "box1WagesCents": 6567500,
+          "box2FedWithheldCents": 0,
+          "state": "ND",
+          "box16StateWagesCents": 6567500,
+          "box17StateWithheldCents": 10000
+        }
+      ]
+    },
+    "expected": { "nd.taxableIncomeCents": 4957500, "nd.totalTaxCents": 0, "nd.refundCents": 10000 }
+  },
+  {
+    "id": "nd-2026-mfj-joint-zero-band-ceiling",
+    "sourceCitation": "North Dakota Form ND-1ES (2026), page 2: line 1 federal taxable $115,000 - $32,200 = $82,800; lines 2–4 no adjustments, line 5 equals $82,800; line 6 2026 ND-1/ND-EZ schedule 0% through $82,800 rounds to $0; line 7 no credits, line 8 net tax $0, line 9 withholding $100, annual liability less withholding $-100; https://www.tax.nd.gov/sites/www/files/documents/forms/software-developer/individual-income-forms/28709-form-nd-1es-2026%20final.pdf",
+    "taxYear": 2026,
+    "frozenAt": "2027-01-02",
+    "input": {
+      "taxYear": 2026,
+      "filingStatus": "mfj",
+      "state": "ND",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Example Employer",
+          "box1WagesCents": 11500000,
+          "box2FedWithheldCents": 0,
+          "state": "ND",
+          "box16StateWagesCents": 11500000,
+          "box17StateWithheldCents": 10000
+        }
+      ]
+    },
+    "expected": { "nd.taxableIncomeCents": 8280000, "nd.totalTaxCents": 0, "nd.refundCents": 10000 }
+  },
+  {
+    "id": "nd-2026-hoh-first-taxed-band",
+    "sourceCitation": "North Dakota Form ND-1ES (2026), page 2: line 1 federal taxable $100,550 - $24,150 = $76,400; lines 2–4 no adjustments, line 5 equals $76,400; line 6 2026 ND-1/ND-EZ schedule $0 + 1.95% × ($76,400 - $66,400) rounds to $195; line 7 no credits, line 8 net tax $195, line 9 withholding $125, annual liability less withholding $70; https://www.tax.nd.gov/sites/www/files/documents/forms/software-developer/individual-income-forms/28709-form-nd-1es-2026%20final.pdf",
+    "taxYear": 2026,
+    "frozenAt": "2027-01-02",
+    "input": {
+      "taxYear": 2026,
+      "filingStatus": "hoh",
+      "state": "ND",
+      "roundingMode": "wholeDollar",
+      "federalDependentCredits": {
+        "dependents": [{ "age": 10, "qualifyingChildUnder17": true, "tin": "work_ssn", "meetsCitizenshipRequirement": true }]
+      },
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Example Employer",
+          "box1WagesCents": 10055000,
+          "box2FedWithheldCents": 0,
+          "state": "ND",
+          "box16StateWagesCents": 10055000,
+          "box17StateWithheldCents": 12500
+        }
+      ]
+    },
+    "expected": { "nd.taxableIncomeCents": 7640000, "nd.totalTaxCents": 19500, "nd.amountOwedCents": 7000 }
+  },
+  {
+    "id": "nd-2026-single-second-taxed-band",
+    "sourceCitation": "North Dakota Form ND-1ES (2026), page 2: line 1 federal taxable $306,500 - $16,100 = $290,400; lines 2–4 no adjustments, line 5 equals $290,400; line 6 2026 ND-1/ND-EZ schedule $3,916.09 + 2.5% × ($290,400 - $250,400) rounds to $4,916; line 7 no credits, line 8 net tax $4,916, line 9 withholding $5,000, annual liability less withholding $-84; https://www.tax.nd.gov/sites/www/files/documents/forms/software-developer/individual-income-forms/28709-form-nd-1es-2026%20final.pdf",
+    "taxYear": 2026,
+    "frozenAt": "2027-01-02",
+    "input": {
+      "taxYear": 2026,
+      "filingStatus": "single",
+      "state": "ND",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Example Employer",
+          "box1WagesCents": 30650000,
+          "box2FedWithheldCents": 0,
+          "state": "ND",
+          "box16StateWagesCents": 30650000,
+          "box17StateWithheldCents": 500000
+        }
+      ]
+    },
+    "expected": { "nd.taxableIncomeCents": 29040000, "nd.totalTaxCents": 491600, "nd.refundCents": 8400 }
+  },
+  {
+    "id": "wv-2026-single-second-band-rate",
+    "sourceCitation": "West Virginia Form IT-140ESI worksheet with final 2026 Tax Division rate schedule (SB 392): line 1 wages $26,900, line 2 no modifications, line 3 $26,900, line 4 1 × $2,000 exemptions, line 5 $26,900 less $2,000 = $24,900, line 6 $211 + 2.81% × ($24,900 - $10,000) rounds to $630, line 7 no credits, line 8 net tax $630; line 10 withholding $600 leaves $30 net annual liability, not the safe-harbor installment; https://tax.wv.gov/Individuals/Pages/PersonalIncomeTaxReductionBill.aspx; https://tax.wv.gov/Documents/TaxForms/it140esi.pdf",
+    "taxYear": 2026,
+    "frozenAt": "2027-01-02",
+    "input": {
+      "taxYear": 2026,
+      "filingStatus": "single",
+      "state": "WV",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Example Employer",
+          "box1WagesCents": 2690000,
+          "box2FedWithheldCents": 0,
+          "state": "WV",
+          "box16StateWagesCents": 2690000,
+          "box17StateWithheldCents": 60000
+        }
+      ]
+    },
+    "expected": { "wv.taxableIncomeCents": 2490000, "wv.totalTaxCents": 63000, "wv.amountOwedCents": 3000 }
+  },
+  {
+    "id": "wv-2026-mfj-top-rate",
+    "sourceCitation": "West Virginia Form IT-140ESI worksheet with final 2026 Tax Division rate schedule (SB 392): line 1 wages $74,000, line 2 no modifications, line 3 $74,000, line 4 2 × $2,000 exemptions, line 5 $74,000 less $4,000 = $70,000, line 6 $1,950.5 + 4.58% × ($70,000 - $60,000) rounds to $2,409, line 7 no credits, line 8 net tax $2,409; line 10 withholding $2,100 leaves $309 net annual liability, not the safe-harbor installment; https://tax.wv.gov/Individuals/Pages/PersonalIncomeTaxReductionBill.aspx; https://tax.wv.gov/Documents/TaxForms/it140esi.pdf",
+    "taxYear": 2026,
+    "frozenAt": "2027-01-02",
+    "input": {
+      "taxYear": 2026,
+      "filingStatus": "mfj",
+      "state": "WV",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Example Employer",
+          "box1WagesCents": 7400000,
+          "box2FedWithheldCents": 0,
+          "state": "WV",
+          "box16StateWagesCents": 7400000,
+          "box17StateWithheldCents": 210000
+        }
+      ]
+    },
+    "expected": { "wv.taxableIncomeCents": 7000000, "wv.totalTaxCents": 240900, "wv.amountOwedCents": 30900 }
+  },
+  {
+    "id": "wv-2026-hoh-fourth-band-rate",
+    "sourceCitation": "West Virginia Form IT-140ESI worksheet with final 2026 Tax Division rate schedule (SB 392): line 1 wages $54,000, line 2 no modifications, line 3 $54,000, line 4 2 × $2,000 exemptions, line 5 $54,000 less $4,000 = $50,000, line 6 $1,106.5 + 4.22% × ($50,000 - $40,000) rounds to $1,529, line 7 no credits, line 8 net tax $1,529; line 10 withholding $1,500 leaves $29 net annual liability, not the safe-harbor installment; https://tax.wv.gov/Individuals/Pages/PersonalIncomeTaxReductionBill.aspx; https://tax.wv.gov/Documents/TaxForms/it140esi.pdf",
+    "taxYear": 2026,
+    "frozenAt": "2027-01-02",
+    "input": {
+      "taxYear": 2026,
+      "filingStatus": "hoh",
+      "state": "WV",
+      "roundingMode": "wholeDollar",
+      "federalDependentCredits": {
+        "dependents": [{ "age": 12, "qualifyingChildUnder17": true, "tin": "work_ssn", "meetsCitizenshipRequirement": true }]
+      },
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Example Employer",
+          "box1WagesCents": 5400000,
+          "box2FedWithheldCents": 0,
+          "state": "WV",
+          "box16StateWagesCents": 5400000,
+          "box17StateWithheldCents": 150000
+        }
+      ]
+    },
+    "expected": { "wv.taxableIncomeCents": 5000000, "wv.totalTaxCents": 152900, "wv.amountOwedCents": 2900 }
+  },
+  {
+    "id": "wv-2026-mfs-separate-third-band-rate",
+    "sourceCitation": "West Virginia Form IT-140ESI worksheet with final 2026 Tax Division rate schedule (SB 392): line 1 wages $20,000, line 2 no modifications, line 3 $20,000, line 4 1 × $2,000 exemptions, line 5 $20,000 less $2,000 = $18,000, line 6 $316.25 + 3.16% × ($18,000 - $12,500) rounds to $490, line 7 no credits, line 8 net tax $490; line 10 withholding $400 leaves $90 net annual liability, not the safe-harbor installment; https://tax.wv.gov/Individuals/Pages/PersonalIncomeTaxReductionBill.aspx; https://tax.wv.gov/Documents/TaxForms/it140esi.pdf",
+    "taxYear": 2026,
+    "frozenAt": "2027-01-02",
+    "input": {
+      "taxYear": 2026,
+      "filingStatus": "mfs",
+      "state": "WV",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Example Employer",
+          "box1WagesCents": 2000000,
+          "box2FedWithheldCents": 0,
+          "state": "WV",
+          "box16StateWagesCents": 2000000,
+          "box17StateWithheldCents": 40000
+        }
+      ]
+    },
+    "expected": { "wv.taxableIncomeCents": 1800000, "wv.totalTaxCents": 49000, "wv.amountOwedCents": 9000 }
+  }
+]
