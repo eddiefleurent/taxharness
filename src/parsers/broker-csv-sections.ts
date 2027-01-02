@@ -327,7 +327,7 @@ export function createCsvSectionProcessor(
     }
 
     if (!activeBlock) {
-      incomeProcessor.onRow(row, i);
+      if (sectionState.context !== "other") incomeProcessor.onRow(row, i);
       return;
     }
     const { preparedRow, appliedFallbackNotReported } = prepareRow(activeBlock, row);
@@ -366,5 +366,5 @@ export function createCsvSectionProcessor(
     };
   };
 
-  return { onRow, finalize };
+  return { onRow, finalize, hasRecognizedIncome: incomeProcessor.hasRecognizedIncome };
 }

@@ -16,6 +16,7 @@ import {
   parseFactIds,
   parseWalletBasisOptions,
   RECONCILE_EQUITY_COMP_TOOL,
+  walletShortfallPiiLabels,
 } from "../core/investor-tools.js";
 import { labelsFrom } from "../core/parse-input.js";
 import type { McpToolCallResult, McpToolDefinition } from "../core/protocol.js";
@@ -185,8 +186,9 @@ function applyToWorkspace(name: string, args: Record<string, unknown>, root: str
     specificIds: opts.specificIds,
     excludesSpouse: excludesSpouseForInput(before.evaluation.data),
   });
+  const shortfallPiiLabels = walletShortfallPiiLabels(effective.input);
   if (preview.assignments.length === 0) {
-    return toolResult({ ...buildWalletBasisPayload(preview, labels, false), ...unchangedMeta });
+    return toolResult({ ...buildWalletBasisPayload(preview, labels, false, shortfallPiiLabels), ...unchangedMeta });
   }
   const nextRaw = inputAfterEdit(record.input, { ...record.input, capitalLots: preview.lots });
   const after = evaluateWorkspaceInput(nextRaw);
@@ -194,7 +196,7 @@ function applyToWorkspace(name: string, args: Record<string, unknown>, root: str
     return fail("Applying wallet basis failed validation; workspace unchanged.", validationFailureExtra(after.issues, head.head));
   const normalized = inputAfterEdit(record.input, normalizeWorkspaceInput(nextRaw, after.evaluation.data));
   if (same(record.input, normalized)) {
-    return toolResult({ ...buildWalletBasisPayload(preview, labels, false), ...unchangedMeta });
+    return toolResult({ ...buildWalletBasisPayload(preview, labels, false, shortfallPiiLabels), ...unchangedMeta });
   }
   const confirmations = carryForwardConfirmations(record.confirmations, normalized);
   const next = appendWorkspaceEdit(ref, head.head, record, {
@@ -210,7 +212,7 @@ function applyToWorkspace(name: string, args: Record<string, unknown>, root: str
   const nextOutcome = evaluateWorkspaceInput(nextEffective.input);
   const nextEval = nextOutcome.ok ? nextOutcome.evaluation : after.evaluation;
   return toolResult({
-    ...buildWalletBasisPayload(preview, labels, true),
+    ...buildWalletBasisPayload(preview, labels, true, shortfallPiiLabels),
     ...clearedReviewedWarnings(effective.input, nextEffective.input),
     delta: deltaPayload(before.evaluation, nextEval),
     workspace: ref.id,

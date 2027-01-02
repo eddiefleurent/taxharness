@@ -241,17 +241,19 @@ function tryAcquireTracked(path: string, opts: ResolvedLockOptions = DEFAULT_LOC
   return result.held;
 }
 
-function acquireLock(path: string, opts: ResolvedLockOptions = DEFAULT_LOCK_OPTIONS): Held {
+function acquireLock(path: string, opts: ResolvedLockOptions, shouldAcquire: () => boolean): Held | null {
   for (let attempt = 0; attempt < opts.acquireAttempts; attempt += 1) {
+    if (!shouldAcquire()) return null;
     try {
       const held = tryAcquireTracked(path, opts);
       if (held) return held;
     } catch (err) {
       if (!(err instanceof WorkspaceBusyError)) throw err;
     }
-    if (attempt + 1 >= opts.acquireAttempts) throw new WorkspaceBusyError("Workspace is busy.");
+    if (attempt + 1 >= opts.acquireAttempts) break;
     sleepSync(BACKOFF_MS[attempt] ?? 120);
   }
+  if (!shouldAcquire()) return null;
   throw new WorkspaceBusyError("Workspace is busy.");
 }
 
@@ -349,10 +351,21 @@ export function tryWithFileLock<T>(path: string, fn: () => T, options?: LockOpti
 }
 
 export function withFileLock<T>(path: string, fn: () => T, options?: LockOptions): T {
+  return withFileLockIf(path, () => true, fn, fn, options);
+}
+
+export function withFileLockIf<T>(
+  path: string,
+  shouldAcquire: () => boolean,
+  onAcquired: () => T,
+  onUnneeded: () => T,
+  options?: LockOptions,
+): T {
   const opts = resolveLockOptions(options);
-  const held = acquireLock(path, opts);
+  const held = acquireLock(path, opts, shouldAcquire);
+  if (!held) return onUnneeded();
   try {
-    return fn();
+    return shouldAcquire() ? onAcquired() : onUnneeded();
   } finally {
     releaseLock(path, held, opts);
   }

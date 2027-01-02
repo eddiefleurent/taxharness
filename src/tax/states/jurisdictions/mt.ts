@@ -27,6 +27,7 @@ import { everyStateRefundSubtraction } from "../own-state-refund.js";
 import { GENERIC_PAYMENT_LINES, outOfStateLossWarning, partYearCreditWarning, ratioOfTaxApportionment } from "../part-year-methods.js";
 import { ptetAddbackForStateCents } from "../ptet-settlement.js";
 import type { StateFederalContext, StateModule, StateModuleOutput, StateReturnLine, StateReturnResult } from "../types.js";
+import { mtOrdinaryTaxCents } from "./mt-tax-2026.js";
 
 interface MtStandardDeduction {
   single: { minimumCents: number; maximumCents: number };
@@ -229,8 +230,8 @@ function computeMtForm2(input: TaxReturnInput, federal: StateFederalContext, mat
   } else {
     const ltcgTaxableCents = Math.min(taxableIncomeCents, netLtcgCents);
     const ordinaryTaxableCents = sumSafeCents([taxableIncomeCents, -ltcgTaxableCents]);
-    ordinaryTaxCents = computeBracketTaxCents(ordinaryTaxableCents, brackets, "cents");
     const lowerThresholdCents = brackets[0]?.upToCents ?? 0;
+    ordinaryTaxCents = mtOrdinaryTaxCents(ordinaryTaxableCents, brackets, input, math);
     const lowerRoomCents = Math.max(0, sumSafeCents([lowerThresholdCents, -ordinaryTaxableCents]));
     const ltcgLowerCents = Math.min(ltcgTaxableCents, lowerRoomCents);
     const ltcgUpperCents = sumSafeCents([ltcgTaxableCents, -ltcgLowerCents]);

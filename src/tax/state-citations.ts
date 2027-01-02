@@ -5,6 +5,7 @@ interface StateTaxStatute {
   statute: string;
   ostcStatute?: string;
   publication?: string;
+  wholeDollarPublication?: string;
 }
 
 export const STATE_TAX_STATUTES: Record<FilingStateCode, StateTaxStatute> = {
@@ -62,11 +63,27 @@ export const STATE_TAX_STATUTES: Record<FilingStateCode, StateTaxStatute> = {
 };
 
 export function stateTaxStatutes(code: StateCode, taxYear?: number): StateTaxStatute | undefined {
-  if (code === "CT" && taxYear === 2026) {
-    return {
-      ...STATE_TAX_STATUTES.CT,
-      publication: "2026 Connecticut Income Tax Tables (https://portal.ct.gov/-/media/drs/forms/2026/income/2026-income-tax-tables.pdf)",
-    };
+  if (taxYear === 2026) {
+    if (code === "CT") {
+      return {
+        ...STATE_TAX_STATUTES.CT,
+        publication: "2026 Connecticut Income Tax Tables (https://portal.ct.gov/-/media/drs/forms/2026/income/2026-income-tax-tables.pdf)",
+      };
+    }
+    if (code === "ME") {
+      return {
+        ...STATE_TAX_STATUTES.ME,
+        statute: "36 M.R.S. §§ 5111, 5125(4)",
+        wholeDollarPublication: "2026 Form 1040ES-ME, estimated tax worksheet lines 6a and 9 and revised tax rate schedules",
+      };
+    }
+    if (code === "MT") {
+      return {
+        ...STATE_TAX_STATUTES.MT,
+        statute: `${STATE_TAX_STATUTES.MT.statute}; HB 337`,
+        wholeDollarPublication: "2026 Form 2, line 9 and page 15 ordinary income tax rate schedules",
+      };
+    }
   }
   if (code === "MT" && taxYear !== undefined && taxYear < 2024) {
     return { ...STATE_TAX_STATUTES.MT, statute: "Mont. Code Ann. § 15-30-2103" };

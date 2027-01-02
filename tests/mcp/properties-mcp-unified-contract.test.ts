@@ -12,7 +12,7 @@ describe("unified MCP contracts", () => {
   it("advertises the enforced intent boundary and marks local writes in both catalogs", () => {
     for (const headless of [false, true]) {
       const tools = resolveStdioTools(headless);
-      expect(new Set(tools.map((t) => t.name)).size).toBe(headless ? 36 : 38);
+      expect(new Set(tools.map((t) => t.name)).size).toBe(headless ? 37 : 39);
       for (const tool of tools) {
         const { properties, additionalProperties } = tool.inputSchema;
         expect(additionalProperties, tool.name).toBe(false);

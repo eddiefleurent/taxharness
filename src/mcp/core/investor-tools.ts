@@ -148,16 +148,59 @@ export function buildEquityCompPayload(
   };
 }
 
-function formatSanitizedWallet(broker: string, accountId: string | undefined, sanitize: (message: string) => string): string {
-  const safeBroker = broker.trim().length > 0 ? sanitize(broker.trim()) : "";
+const SHORTFALL_NON_PII_LABEL_KEYS: ReadonlySet<string> = new Set([
+  "id",
+  "broker",
+  "payer",
+  "payerName",
+  "institution",
+  "symbol",
+  "cusip",
+  "description",
+]);
+
+export function walletShortfallPiiLabels(rawInput: unknown): string[] {
+  const labels = new Set<string>();
+  collectCallerLabels(rawInput, labels, SHORTFALL_NON_PII_LABEL_KEYS);
+  return [...labels];
+}
+
+function formatSanitizedWallet(broker: string, accountId: string | undefined, sanitizeBroker: (message: string) => string): string {
+  const safeBroker = broker.trim().length > 0 ? sanitizeBroker(broker.trim()) : "";
   const trimmedAccount = accountId?.trim() ?? "";
-  const safeAccount = trimmedAccount.length > 0 ? sanitize(maskAccountId(trimmedAccount)) : "";
+  const safeAccount = trimmedAccount.length > 0 ? maskAccountId(trimmedAccount).trim() : "";
   return [safeBroker, safeAccount].filter((part) => part.length > 0).join(" ");
 }
 
-export function buildWalletBasisPayload(preview: WalletBasisPreviewData, labels: readonly string[], applied = false) {
+function resolveShortfallPiiLabels(
+  preview: WalletBasisPreviewData,
+  labels: readonly string[],
+  shortfallPiiLabels: readonly string[] | undefined,
+): readonly string[] {
+  if (shortfallPiiLabels !== undefined) return shortfallPiiLabels;
+  const accountSet = new Set(preview.lots.map((lot) => lot.accountId?.trim().toLowerCase()).filter((v): v is string => Boolean(v)));
+  const nonPii = new Set<string>();
+  for (const entry of preview.shortfalls) {
+    const lot = preview.lots[entry.lotIndex];
+    const [entryBroker = ""] = entry.wallet.split("\0");
+    const brokerName = (lot?.broker ?? entryBroker).trim().toLowerCase();
+    if (brokerName && !accountSet.has(brokerName)) nonPii.add(brokerName);
+    const asset = entry.assetKey.trim().toLowerCase();
+    if (asset && !accountSet.has(asset)) nonPii.add(asset);
+  }
+  return labels.filter((label) => !nonPii.has(label.trim().toLowerCase()));
+}
+
+export function buildWalletBasisPayload(
+  preview: WalletBasisPreviewData,
+  labels: readonly string[],
+  applied = false,
+  shortfallPiiLabels?: readonly string[],
+) {
   const sanitizeLabels = createDiagnosticSanitizer(labels);
+  const sanitizeShortfallBase = createDiagnosticSanitizer(resolveShortfallPiiLabels(preview, labels, shortfallPiiLabels));
   const walletSanitizers = new Map<string, (message: string) => string>();
+  const shortfallSanitizers = new Map<string, (message: string) => string>();
   const sanitizerFor = (broker: string, accountId: string | undefined) => {
     const key = walletKey(broker, accountId);
     const existing = walletSanitizers.get(key);
@@ -167,6 +210,19 @@ export function buildWalletBasisPayload(preview: WalletBasisPreviewData, labels:
     const own = createDiagnosticSanitizer([...ownLabels]);
     const combined = (message: string) => sanitizeLabels(own(message));
     walletSanitizers.set(key, combined);
+    return combined;
+  };
+  const shortfallSanitizerFor = (accountId: string | undefined) => {
+    const trimmed = accountId?.trim() ?? "";
+    if (!trimmed) return sanitizeShortfallBase;
+    const key = trimmed.toLowerCase();
+    const existing = shortfallSanitizers.get(key);
+    if (existing) return existing;
+    const ownLabels = new Set<string>();
+    collectCallerLabels({ accountId: trimmed }, ownLabels);
+    const own = createDiagnosticSanitizer([...ownLabels]);
+    const combined = (message: string) => sanitizeShortfallBase(own(message));
+    shortfallSanitizers.set(key, combined);
     return combined;
   };
   return {
@@ -189,13 +245,16 @@ export function buildWalletBasisPayload(preview: WalletBasisPreviewData, labels:
     shortfallCount: preview.shortfallCount,
     ...(preview.mismatchHint !== undefined ? { mismatchHint: preview.mismatchHint } : {}),
     shortfalls: preview.shortfalls.map((entry) => {
-      const [broker = "", account = ""] = entry.wallet.split("\0");
-      const sanitize = sanitizerFor(broker, account || undefined);
+      const lot = preview.lots[entry.lotIndex];
+      const [entryBroker = "", entryAccount = ""] = entry.wallet.split("\0");
+      const broker = lot?.broker ?? entryBroker;
+      const account = lot?.accountId ?? (entryAccount || undefined);
+      const sanitize = shortfallSanitizerFor(account);
       return {
         disposalId: entry.disposalId,
         lotIndex: entry.lotIndex,
         rowId: entry.rowId,
-        wallet: formatSanitizedWallet(broker, account || undefined, sanitize),
+        wallet: formatSanitizedWallet(broker, account, sanitize),
         assetKey: sanitize(entry.assetKey),
         microUnits: entry.microUnits,
         proceedsCents: entry.proceedsCents,
@@ -287,7 +346,7 @@ export function dispatchInvestorTool(name: string, rawArgs: unknown, limits?: Co
       specificIds: opts.specificIds,
       excludesSpouse: excludesSpouseForInput(parsed.data),
     });
-    return toolResult(buildWalletBasisPayload(preview, parsed.labels, false));
+    return toolResult(buildWalletBasisPayload(preview, parsed.labels, false, walletShortfallPiiLabels(args.input)));
   }
   if (name === INSPECT_WASH_SALES_TOOL.name) {
     return toolResult(buildWashSalesPayload(parsed.data, parsed.labels));

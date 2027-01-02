@@ -142,7 +142,8 @@
       "ga_500x": "GA",
       "ia_102": "IA",
       "md_502x": "MD",
-      "ca_schx": "CA"
+      "ca_schx": "CA",
+      "mn_m1x": "MN"
     },
     "packetSources": {
       "fullYear": [
@@ -518,8 +519,8 @@
       "file": "f8915f.pdf",
       "jurisdiction": "US",
       "category": "supporting",
-      "fetchMode": "continuous",
-      "sha256": "8923937e0ad78ad9b0b3d7cd213282e567cc11d4ae177abe480effc4907692c7"
+      "fetchMode": "tax_year",
+      "sha256": "63af3a1da7f68772009f31fc30cbe92eaf81748540cd0ea95b5bb42154262a7c"
     },
     "f8919": {
       "file": "f8919.pdf",
@@ -631,7 +632,7 @@
       "jurisdiction": "US",
       "category": "payment_voucher",
       "fetchMode": "tax_year",
-      "sha256": "e04fba59dd856bb8d430567053836f5c1d290749f7bc68d3e9e8848d660568b5"
+      "sha256": "65bccc59cc2a29f6e3c3a59483f8457e3ddb48e828ec2b5ff60bd9605c3268f5"
     },
     "az_140": {
       "file": "states/az_140.pdf",
@@ -933,6 +934,13 @@
       "category": "state_amendment",
       "url": "https://www.ftb.ca.gov/forms/2026/2026-540-x.pdf",
       "sha256": "fed03ee5b5a9a67ba07f6199ce458a501aec3aa3acb843502f0eace5f7f0103f"
+    },
+    "mn_m1x": {
+      "file": "states/mn_m1x.pdf",
+      "jurisdiction": "MN",
+      "category": "state_amendment",
+      "url": "https://www.revenue.state.mn.us/sites/default/files/2026-12/m1x-26.pdf",
+      "sha256": "550d98d123456ae5e72418b5b345e6e52539c2277b48b5224fed2086d04f2441"
     }
   }
 }

@@ -42,6 +42,10 @@ Tracked in `src/tax/states/provisional-params.ts` (12 confirmed, 2 blocking pend
 ## 4. State Engine & Parity Gaps
 
 - **Holdout & BigInt oracle coverage:** Booklet holdouts (`tests/fixtures/holdout/states/*.json`) cover 42 income-tax jurisdictions across filing statuses, and `tests/tax/properties-whole-return-cross-checks.test.ts` plus `formal/states/check-state-tax.ts` verify exact-rational brackets, cliffs, and statutory apportionment/OSTC rules.
+- **TY2026 state holdout tail:** Four cases each for ME, MT, NJ, PA, RI, ND, and WV. ME, PA, and ND use TY2026 estimated-tax worksheets to verify annual liability, not estimated installments. WV uses the finalized TY2026 rate schedule with the IT-140ESI worksheet. The remaining states have no new cases:
+  - **MS:** The [DOR rate summary](https://www.dor.ms.gov/general-information) confirms 4% above $10,000 for TY2026, but the [resident-return listing](https://www.dor.ms.gov/taxonomy/term/29) did not provide a TY2026 Form 80-105 or Form 80-100 instructions for line-by-line fixtures.
+  - **NM:** The [TRD personal income tax forms listing](https://www.tax.newmexico.gov/individuals/online-services-overview/personal-income-tax-forms/) did not provide a TY2026 PIT-1 booklet or tax table.
+  - **VT:** [Form IN-114](https://tax.vermont.gov/sites/tax/files/documents/IN-114-Instr-2026.pdf) labels its TY2026 rates preliminary. The [resident rate schedules and tax tables listing](https://tax.vermont.gov/individuals/personal-income-tax/rates) still stopped at TY2025; the separately published [2026 VT Tax Tables](https://tax.vermont.gov/document/2026-vt-tax-tables) are payroll withholding tables.
 - **Open state parity areas:**
   - Local city/county taxes, PTE entity-level credits, and state-specific retirement/pension or property-tax credits across several states.
   - Table-rounding edge cases vs. state tax tables (for example RI/CA/AL/OR whole-dollar boundary quirks) and state-specific basis/carryover divergence.

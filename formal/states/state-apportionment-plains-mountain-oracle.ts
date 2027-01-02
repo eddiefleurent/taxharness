@@ -22,6 +22,7 @@ import {
   recordFormalCellPass,
   type FormalCellExecutionRecord,
 } from "./state-oracle-math.js";
+import { oracleMtWholeDollarOrdinaryTax2026 } from "./state-ty2026-rate-oracle.js";
 
 export type PlainsMountainState =
   | "AR"
@@ -558,7 +559,7 @@ export function computeResidentBaseline(params: {
     const edge = cfg.edges[filingStatus];
     const ltcgTaxable = Math.min(taxable, lineLtcg);
     const ordTaxable = taxable - ltcgTaxable;
-    const ordTax = bigBrackets(ordTaxable, [edge], [47_000, cfg.topRate], "cents");
+    const ordTax = taxYear === 2026 && mode === "wholeDollar" ? oracleMtWholeDollarOrdinaryTax2026(ordTaxable, filingStatus) : bigBrackets(ordTaxable, [edge], [47_000, cfg.topRate], "cents");
     const lowerRoom = Math.max(0, edge - ordTaxable);
     const ltcgLow = Math.min(ltcgTaxable, lowerRoom);
     const ltcgHigh = ltcgTaxable - ltcgLow;
@@ -904,7 +905,7 @@ export function verifyPlainsMountainStateSpecificRules(): number {
         const mtTaxable = bigLine(mtRes.federal.taxableIncomeCents, mode);
         const ltcgTaxable = Math.min(mtTaxable, 4_000_000);
         const ordTaxable = mtTaxable - ltcgTaxable;
-        const ordTax = bigBrackets(ordTaxable, [edge], [47_000, cfg.topRate], "cents");
+        const ordTax = taxYear === 2026 && mode === "wholeDollar" ? oracleMtWholeDollarOrdinaryTax2026(ordTaxable, "single") : bigBrackets(ordTaxable, [edge], [47_000, cfg.topRate], "cents");
         const lowerRoom = Math.max(0, edge - ordTaxable);
         const ltcgLow = Math.min(ltcgTaxable, lowerRoom);
         const ltcgHigh = ltcgTaxable - ltcgLow;

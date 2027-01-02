@@ -76,6 +76,15 @@ function hasMappedIntCols(cols: ConsolidatedIntColumns): boolean {
   );
 }
 
+function hasUnambiguousDivCols(cols: ConsolidatedDivColumns): boolean {
+  return cols.box1a >= 0 || cols.box1b >= 0 || cols.box2a >= 0 || cols.sec199a >= 0 || cols.exempt >= 0 || cols.box13 >= 0;
+}
+
+function hasUnambiguousIntCols(cols: ConsolidatedIntColumns, headers: readonly string[]): boolean {
+  const hasSpecificBox3 = cols.box3 >= 0 && headers[cols.box3] !== "box3";
+  return cols.box1 >= 0 || cols.box2 >= 0 || hasSpecificBox3 || cols.box8 >= 0 || cols.box9 >= 0;
+}
+
 function isHeaderCandidate(row: readonly string[]): boolean {
   return row.every((cell) => parseMoneyOrNull(cell) === undefined);
 }
@@ -104,6 +113,30 @@ export function createCsvIncomeSectionProcessor(broker: string, options: Capital
   const warnedUnsupported = new Set<string>();
   const boxAcc = createIncomeSectionAccumulator();
   let active: ActiveIncomeSection | undefined;
+  let totalRecognizedRows = 0;
+
+  const tryOpenBannerlessTableHeader = (row: string[], rowIndex: number): boolean => {
+    if (!isHeaderCandidate(row)) return false;
+    const normalized = row.map(normalizeHeader);
+    const divCols = resolveConsolidatedDivColumns(normalized, false);
+    const intCols = resolveConsolidatedIntColumns(normalized, false);
+    const isDiv = hasUnambiguousDivCols(divCols);
+    const isInt = hasUnambiguousIntCols(intCols, normalized);
+    if (isDiv === isInt) return false;
+    active = {
+      kind: isDiv ? "div" : "int",
+      bannerLabel: rowLabel(rowIndex),
+      mode: "table",
+      tagged: false,
+      rawHeaders: row,
+      headers: normalized,
+      divCols: isDiv ? divCols : undefined,
+      intCols: isInt ? intCols : undefined,
+      recognizedRows: 0,
+    };
+    warningTracker.resetSection();
+    return true;
+  };
 
   const tryOpenTableHeader = (section: ActiveIncomeSection, row: string[], tagged: boolean): boolean => {
     if (!isHeaderCandidate(row)) return false;
@@ -136,6 +169,7 @@ export function createCsvIncomeSectionProcessor(broker: string, options: Capital
     if (!active) return;
     const section = active;
     active = undefined;
+    totalRecognizedRows += section.recognizedRows;
     const formLabel = section.kind === "div" ? "1099-DIV" : "1099-INT";
     if (section.mode === "box") {
       closeIncomeBlock(boxAcc, true);
@@ -249,7 +283,10 @@ export function createCsvIncomeSectionProcessor(broker: string, options: Capital
   };
 
   const onRow = (row: string[], rowIndex: number): void => {
-    if (!active) return;
+    if (!active) {
+      tryOpenBannerlessTableHeader(row, rowIndex);
+      return;
+    }
     if (active.mode === "table") {
       parseTableRow(active, row, rowIndex);
       return;
@@ -272,5 +309,5 @@ export function createCsvIncomeSectionProcessor(broker: string, options: Capital
     return { form1099Ints, form1099Divs, warnings: warningTracker.finalize(warnings) };
   };
 
-  return { openSection, closeSection, onRow, finalize };
+  return { openSection, closeSection, onRow, finalize, hasRecognizedIncome: () => totalRecognizedRows > 0 };
 }

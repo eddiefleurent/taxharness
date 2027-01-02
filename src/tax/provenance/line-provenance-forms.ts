@@ -32,6 +32,13 @@ export function singleFactLine(
   return finish(ctx, t);
 }
 
+function nonItemizerCharitableSourceFor(input: Ctx["input"]): string {
+  if ((input.obbbDeductions?.nonItemizerCharitableCashCents ?? 0) > 0) return "input.obbbDeductions";
+  if ((input.scheduleA?.charitableCashCents ?? 0) > 0) return "input.scheduleA.charitableCashCents";
+  if (input.scheduleK1s?.some((k1) => (k1.charitableCashCents ?? 0) > 0)) return "input.scheduleK1s";
+  return "input.obbbDeductions";
+}
+
 export function buildSchedule1AAndLine13b(ctx: Ctx): LineProvenance[] {
   const { fed } = ctx;
   if (fed.obbbDeductionsCents === 0 && !seniorWorksheet(ctx.input, fed)) return [];
@@ -84,7 +91,7 @@ export function buildSchedule1AAndLine13b(ctx: Ctx): LineProvenance[] {
       `1040.${charitableLine}.charity`,
       `Form 1040 line ${charitableLine}; IRC §170(p)`,
       "Cash gifts to charity deducted by a filer who takes the standard deduction",
-      [t12f.fact("charity", "Non-itemizer charitable deduction", "input.obbbDeductions", charityCents)],
+      [t12f.fact("charity", "Non-itemizer charitable deduction", nonItemizerCharitableSourceFor(ctx.input), charityCents)],
       charityCents,
     );
     out.push(finish(ctx, t12f));

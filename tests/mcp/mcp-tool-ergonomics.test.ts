@@ -113,8 +113,8 @@ describe("catalog and schema resources", () => {
   it("lists every tool and marks the stdio-only packet, workspace and bridge tools", () => {
     const catalog = JSON.parse(readResource("taxharness://catalog")) as Payload;
     const local = [LOCAL_INGEST_TOOL, LOCAL_SUBMIT_EXTRACTION_TOOL, ...WORKSPACE_TOOLS, ...UI_BRIDGE_TOOLS].map((tool) => tool.name);
-    expect(catalog.httpTools).toHaveLength(18);
-    expect(catalog.tools).toHaveLength(19 + local.length);
+    expect(catalog.httpTools).toHaveLength(19);
+    expect(catalog.tools).toHaveLength(20 + local.length);
     expect(catalog.stdioOnlyTools.map((tool: Payload) => tool.name)).toEqual(["taxharness_filing_packet", ...local]);
     expect(catalog.stdioOnlyTools.every((tool: Payload) => tool.stdioOnly === true)).toBe(true);
   });

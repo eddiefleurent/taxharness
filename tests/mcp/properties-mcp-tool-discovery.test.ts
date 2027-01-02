@@ -468,6 +468,7 @@ describe("compact tool discovery", () => {
       "taxharness_receipts",
       "taxharness_reconcile_equity_comp",
       "taxharness_reconcile_external",
+      "taxharness_scenario_plan",
       "taxharness_second_opinion",
       "taxharness_template",
       "taxharness_transfer_sheet",

@@ -27,6 +27,7 @@ import {
 import { requireFirstStateReturn } from "./state-oracle-rows.js";
 import { oracleCtBaseline } from "./ct-published-tax.js";
 import { oracleMeBaseline } from "./state-ratio-and-ostc-oracle.js";
+import { oracleMtWholeDollarOrdinaryTax2026 } from "./state-ty2026-rate-oracle.js";
 
 export type NortheastPlainsMountainState =
   | "AR"
@@ -462,7 +463,7 @@ function verifyStateSpecificApportionmentCases(state: NortheastPlainsMountainSta
           const ordTaxable = taxable - ltcgTaxable;
           const edge = MT_TWO_BRACKET_EDGE_CENTS[taxYear][filingStatus];
           const topRate = MT_TOP_RATE_MILLIONTHS[taxYear];
-          const ordTax = bigBrackets(ordTaxable, [edge], [47_000, topRate], "cents");
+          const ordTax = taxYear === 2026 && mode === "wholeDollar" ? oracleMtWholeDollarOrdinaryTax2026(ordTaxable, filingStatus) : bigBrackets(ordTaxable, [edge], [47_000, topRate], "cents");
           const lowerRoom = Math.max(0, edge - ordTaxable);
           const ltcgLower = Math.min(ltcgTaxable, lowerRoom);
           const ltcgUpper = ltcgTaxable - ltcgLower;

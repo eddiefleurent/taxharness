@@ -205,7 +205,12 @@ it("discovers only present 2026 schedule PDFs outside strict mode and requires a
     writeFileSync(join(statesDir, "ca_schx.pdf"), "");
     expect(discoverSchedules2026(root).map((entry) => entry.key)).toEqual(["2026/ca_540_s", "2026/ca_schx"]);
     process.env.TAXHARNESS_REQUIRE_ACROFORM_TEMPLATES = "1";
-    expect(discoverSchedules2026(root).map((entry) => entry.key)).toEqual(["2026/ca_540_s", "2026/ny_it112r", "2026/ca_schx"]);
+    expect(discoverSchedules2026(root).map((entry) => entry.key)).toEqual([
+      "2026/ca_540_s",
+      "2026/ny_it112r",
+      "2026/ca_schx",
+      "2026/mn_m1x",
+    ]);
   } finally {
     if (previousStrict === undefined) delete process.env.TAXHARNESS_REQUIRE_ACROFORM_TEMPLATES;
     else process.env.TAXHARNESS_REQUIRE_ACROFORM_TEMPLATES = previousStrict;

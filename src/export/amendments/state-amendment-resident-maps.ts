@@ -56,6 +56,13 @@ const hashes: Record<string, string> = {
   mn_m1x: "c4471bb97e029a8165c26f0c20b4cf8079be3b33a93defc2eb174006d1a5729e",
 };
 
+const hashes2026: Record<string, string> = {
+  ga_500x: "cd49bef86c557adcd1e6fb0893009f911e48d597156f0767af4f918dc2c92f9b",
+  oh_it1040: "65e0b6e0f633b266989beb618c14470284311e3f4ad6e386bf3c59e3dcdafd0e",
+  mi_1040: "8c4da4856bb0c64028d681f7a2394f9dcbda450af1c883fc806355aaa9dab5a1",
+  mn_m1x: "550d98d123456ae5e72418b5b345e6e52539c2277b48b5224fed2086d04f2441",
+};
+
 export function residentAmendment({
   code,
   input,
@@ -89,14 +96,7 @@ export function residentAmendment({
       label,
       values: v,
       pageIndices,
-      expectedTemplateSha256:
-        templateKey === "ga_500x" && input.taxYear === 2026
-          ? "cd49bef86c557adcd1e6fb0893009f911e48d597156f0767af4f918dc2c92f9b"
-          : templateKey === "oh_it1040" && input.taxYear >= 2026
-            ? "65e0b6e0f633b266989beb618c14470284311e3f4ad6e386bf3c59e3dcdafd0e"
-            : templateKey === "mi_1040" && input.taxYear === 2026
-              ? "8c4da4856bb0c64028d681f7a2394f9dcbda450af1c883fc806355aaa9dab5a1"
-              : hashes[templateKey],
+      expectedTemplateSha256: input.taxYear >= 2026 ? (hashes2026[templateKey] ?? hashes[templateKey]) : hashes[templateKey],
       reconcileFields: reconcilePairs(v, Object.keys(v.text)),
       reconcileCheckboxes: Object.keys(v.checkboxes).filter((k) => v.checkboxes[k] === true),
       reconcileRadios: reconcileRadioPairs(v, Object.keys(v.radios ?? {})),

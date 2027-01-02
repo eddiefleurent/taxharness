@@ -26,6 +26,7 @@ import {
   withPendingExtractionReviews,
 } from "./review-queue.js";
 import { type ComplexityLimits, createDiagnosticSanitizer, exceedsComplexityLimits, sanitizeDiagnostics } from "./sanitize.js";
+import { dispatchScenarioPlan, SCENARIO_PLAN_TOOL } from "./scenario-plan-tool.js";
 import { auditPacket, SECOND_OPINION_TOOL } from "./second-opinion-tool.js";
 import { discoverEligibleTaxBreaks } from "./tax-break-discovery.js";
 import { COMPACT_TAX_INPUT_PROPERTY, DETAIL_SCHEMA_PROPERTY, READ_ONLY_ANNOTATIONS } from "./tool-schemas.js";
@@ -92,6 +93,7 @@ const CHECK_GAPS_TOOL: McpToolDefinition = {
 export const REASONING_TOOLS: readonly McpToolDefinition[] = [
   EXPLAIN_LINE_TOOL,
   DIFF_RETURNS_TOOL,
+  SCENARIO_PLAN_TOOL,
   CHECK_GAPS_TOOL,
   SECOND_OPINION_TOOL,
   ...INVESTOR_TOOLS,
@@ -287,6 +289,8 @@ export function dispatchReasoningTool(
       return explainLine(args, limits, includeLocalRecordIds);
     case DIFF_RETURNS_TOOL.name:
       return diffReturns(args, limits);
+    case SCENARIO_PLAN_TOOL.name:
+      return dispatchScenarioPlan(args, limits);
     case SECOND_OPINION_TOOL.name:
       return auditPacket(args, limits);
     case CHECK_GAPS_TOOL.name:
