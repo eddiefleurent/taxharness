@@ -10,6 +10,7 @@ import { planStateAmendmentEntries } from "../../src/export/amendments/state-ame
 import { applyFieldValuesToDocument, readFormFieldValues } from "../../src/export/pdf/pdf-merge.js";
 import { ExportReconciliationError } from "../../src/export/reconcile/runtime-reconcile-shared.js";
 import { planStatePdfExports, reconcileStateReadback } from "../../src/export/states/state-acroform-registry.js";
+import { applyFilerToPrefixedStatePacket, applyFilerToStateDocument } from "../../src/mcp/filer/fields.js";
 import { type TaxReturnInputDraft, TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../src/tax/engine.js";
 import { calculateAmendment } from "../../src/tax/index.js";
@@ -152,5 +153,57 @@ describe("Oklahoma TY2026 official AcroForms", () => {
     expect(applyFieldValuesToDocument(doc, "ok_511", entry.values).diagnostics).toEqual([]);
     expect(doc.getForm().getCheckBox("Amended").isChecked()).toBe(true);
     expect(doc.getForm().getTextField(agi511).getText()).toBe("72000");
+  });
+
+  it("fills the year-appropriate Oklahoma 511 MFS spouse fields", async () => {
+    const filer = {
+      primary: { first: "John", last: "Doe", ssn: "123456789" },
+      spouse: { first: "Jane", last: "Doe", ssn: "987654321" },
+      streetAddress: "123 Main St",
+      city: "Oklahoma City",
+      state: "OK",
+      zip: "73102",
+    };
+    const buildSynthetic = async () => {
+      const doc = await PDFDocument.create();
+      doc.addPage();
+      const form = doc.getForm();
+      for (const name of [
+        "511 Your First Name",
+        "511 Your Last Name",
+        "511 SSN1",
+        "Status 3a",
+        "Status 3b",
+        "Status 3a Married Filing Separate Name",
+        "Status 3b Married Filing Separate Social Security Number",
+      ]) {
+        form.createTextField(name);
+      }
+      return doc;
+    };
+
+    const doc2025 = await buildSynthetic();
+    expect(applyFilerToStateDocument(doc2025, "ok_511", filer, false, "mfs", 2025).mfsSpouseStatus).toBe("filled");
+    const form2025 = doc2025.getForm();
+    expect(form2025.getTextField("Status 3a").getText()).toBe("Jane Doe");
+    expect(form2025.getTextField("Status 3b").getText()).toBe("987-65-4321");
+    expect(form2025.getTextField("Status 3a Married Filing Separate Name").getText() ?? "").toBe("");
+    expect(form2025.getTextField("Status 3b Married Filing Separate Social Security Number").getText() ?? "").toBe("");
+
+    const doc2026 = await buildSynthetic();
+    expect(applyFilerToStateDocument(doc2026, "ok_511", filer, false, "mfs", 2026).mfsSpouseStatus).toBe("filled");
+    const form2026 = doc2026.getForm();
+    expect(form2026.getTextField("Status 3a Married Filing Separate Name").getText()).toBe("Jane Doe");
+    expect(form2026.getTextField("Status 3b Married Filing Separate Social Security Number").getText()).toBe("987-65-4321");
+    expect(form2026.getTextField("Status 3a").getText() ?? "").toBe("");
+    expect(form2026.getTextField("Status 3b").getText() ?? "").toBe("");
+
+    const packetInput = TaxReturnInputSchema.parse(draft(70_000, { filingStatus: "mfs" }));
+    const packetBytes = await applyFilerToPrefixedStatePacket(await (await buildSynthetic()).save(), ["ok_511"], filer, packetInput);
+    const packetForm = (await PDFDocument.load(packetBytes)).getForm();
+    expect(packetForm.getTextField("Status 3a Married Filing Separate Name").getText()).toBe("Jane Doe");
+    expect(packetForm.getTextField("Status 3b Married Filing Separate Social Security Number").getText()).toBe("987-65-4321");
+    expect(packetForm.getTextField("Status 3a").getText() ?? "").toBe("");
+    expect(packetForm.getTextField("Status 3b").getText() ?? "").toBe("");
   });
 });

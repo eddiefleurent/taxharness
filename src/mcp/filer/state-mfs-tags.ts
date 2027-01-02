@@ -99,3 +99,14 @@ export const STATE_MFS_SPOUSE_TAGS: Readonly<Record<string, FieldTags>> = {
   wi_form1: WI_MFS_SPOUSE("lastname", "firstname"),
   wi_form1npr: WI_MFS_SPOUSE("legallname", "legalfname"),
 };
+
+const STATE_MFS_SPOUSE_TAGS_2026: Readonly<Record<string, FieldTags>> = {
+  ok_511: { "Status 3a Married Filing Separate Name": "spName", "Status 3b Married Filing Separate Social Security Number": "spSsn" },
+};
+
+export function stateMfsSpouseTagsFor(templateKey: string, taxYear?: number): FieldTags | undefined {
+  if (taxYear !== undefined && taxYear >= 2026) {
+    return STATE_MFS_SPOUSE_TAGS_2026[templateKey] ?? STATE_MFS_SPOUSE_TAGS[templateKey];
+  }
+  return STATE_MFS_SPOUSE_TAGS[templateKey];
+}
