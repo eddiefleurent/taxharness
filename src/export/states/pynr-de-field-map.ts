@@ -4,6 +4,7 @@ import type { StateResidency, TaxReturnInputDraft } from "../../tax/core/schemas
 import type { TaxCalculationResult } from "../../tax/engine.js";
 import type { StateReturnResult } from "../../tax/states/client.js";
 import type { FormFieldValues, RadioFieldValue } from "../field-format.js";
+import { deFieldsForYear, dePitNonFieldForYear } from "./de-acroform-fields.js";
 import { apportionmentRatioOf, otherStateCreditCentsOf, stateLineCents, wholeDollarDigits } from "./state-field-map-kit.js";
 
 const w = wholeDollarDigits;
@@ -96,6 +97,12 @@ export const DE_200_02_FIELDS = {
   age60SpouseCheckbox: "ln44bSpouse65",
 } as const;
 
+const pitNon2026 = deFieldsForYear(DE_200_02_FIELDS, (field) => dePitNonFieldForYear(field, 2026));
+
+export function dePitNonFieldsForYear(taxYear?: number) {
+  return taxYear === 2026 ? pitNon2026 : DE_200_02_FIELDS;
+}
+
 export const DE_200_02_CHECKBOXES: readonly string[] = [
   DE_200_02_FIELDS.fullYearNonResidentCheckbox,
   DE_200_02_FIELDS.age65SelfCheckbox,
@@ -115,7 +122,10 @@ function de20002Radios(input: TaxReturnInputDraft, itemizing: boolean): Record<s
         : input.filingStatus === "hoh"
           ? "headOfHousehold"
           : "Choice1";
-  return { filingStatus: status, ln39RadioDeduction: itemizing ? "itemized" : "standard" };
+  return {
+    [dePitNonFieldForYear("filingStatus", input.taxYear)]: status,
+    [dePitNonFieldForYear("ln39RadioDeduction", input.taxYear)]: itemizing ? "itemized" : "standard",
+  };
 }
 
 function de20002SectionELines(s: StateReturnResult, r: TaxCalculationResult, residency?: StateResidency) {
@@ -139,7 +149,7 @@ export function mapDe20002Fields(
   r: TaxCalculationResult,
   residency?: StateResidency,
 ): FormFieldValues {
-  const F = DE_200_02_FIELDS;
+  const F = dePitNonFieldsForYear(input.taxYear);
   const joint = isJoint(input);
   const partYear = residency?.residency === "part_year";
   const fedAgi = r.federal.agiCents;

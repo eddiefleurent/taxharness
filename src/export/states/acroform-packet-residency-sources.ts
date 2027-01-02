@@ -7,7 +7,7 @@ import {
   partYearWhen,
   state,
 } from "../acroform-packet-source-kit.js";
-import { RESIDENCY_FORM_SOURCES_EXTRA } from "./acroform-packet-residency-sources-extra.js";
+import { dePitNonSourceForYear, RESIDENCY_FORM_SOURCES_EXTRA } from "./acroform-packet-residency-sources-extra.js";
 import { GA_500_ORIGINAL_SIGNATURE, RESIDENCY_MARKERS } from "./acroform-packet-state-sources.js";
 import { AL_FORM40_FIELDS } from "./al-hi-field-maps.js";
 import { MD_505_FIELDS } from "./az-md-pynr-field-maps.js";
@@ -23,7 +23,6 @@ import { IN_IT40PNR_FIELDS, KY_740NP_FIELDS, NE_1040N_FIELDS } from "./ne-ky-in-
 import { NJ_1040_DIGIT_BOXES } from "./nj-1040-digit-boxes.js";
 import { NY_IT203_FIELDS } from "./ny-field-maps.js";
 import { AL_40NR_FIELDS, LA_IT540B_FIELDS, OK_511NR_FIELDS } from "./pynr-al-la-ok-field-maps.js";
-import { DE_200_02_CHECKBOXES, DE_200_02_FIELDS } from "./pynr-de-field-map.js";
 import { HI_N15_FIELDS, ID_43_CHECKBOXES, ID_43_FIELDS } from "./pynr-hi-id-field-maps.js";
 import { IA_126_FIELDS, KS_S_PARTB_FIELDS, MO_NRI_FIELDS } from "./pynr-ia-ks-mo-field-maps.js";
 import { MI_SCHNR_FIELDS } from "./pynr-mi-dc-field-maps.js";
@@ -373,20 +372,14 @@ export const RESIDENCY_FORM_SOURCES: readonly FormSource[] = [
       ),
     ],
   ),
-  state(
-    "DE",
-    "de_200_02",
-    DE_200_02_FIELDS,
-    [
-      ["1", "deSourceAgi30a"],
-      ["28", "taxLiability43"],
-    ],
-    { signature: Object.values(DE_200_02_FIELDS).filter((name) => !DE_200_02_CHECKBOXES.includes(name)) },
-  ),
+  dePitNonSourceForYear(2025),
   ...RESIDENCY_FORM_SOURCES_EXTRA,
 ];
 
 export function residencyFormSourcesForYear(taxYear: number): readonly FormSource[] {
   if (taxYear < 2026) return RESIDENCY_FORM_SOURCES;
-  return RESIDENCY_FORM_SOURCES.map((entry) => (entry.key === "ga_500" ? GA_PART_YEAR_2026_SOURCE : entry));
+  return RESIDENCY_FORM_SOURCES.map((entry) => {
+    if (entry.key === "ga_500") return GA_PART_YEAR_2026_SOURCE;
+    return entry.key === "de_200_02" && taxYear === 2026 ? dePitNonSourceForYear(taxYear) : entry;
+  });
 }

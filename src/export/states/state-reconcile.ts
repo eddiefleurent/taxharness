@@ -11,6 +11,7 @@ import {
   roundCents,
 } from "../reconcile/runtime-reconcile-shared.js";
 import { MD_505_2026_FIELD_OVERRIDES, MD_505_FIELDS } from "./az-md-pynr-field-maps.js";
+import { dePitNonFieldForYear, dePitResFieldForYear } from "./de-acroform-fields.js";
 import { MD_502_2026_FIELD_OVERRIDES, MD_502_FIELDS } from "./md-502-field-map.js";
 import { mtForm2FieldsForYear } from "./mt-form2-field-map.js";
 import { mtPyNrLines } from "./pynr-mountain-east-lines.js";
@@ -153,8 +154,33 @@ const MT_FORM2_2026_RECONCILE_DESCRIPTOR: StateReconciliationDescriptor = {
   ],
 };
 
+function renameDelawareReconcileFields(
+  descriptor: StateReconciliationDescriptor,
+  rename: (field: string) => string,
+): StateReconciliationDescriptor {
+  const renameCheck = <T extends { field: string }>(check: T): T => ({ ...check, field: rename(check.field) });
+  const renameRef = (ref: StateFieldRef): StateFieldRef => (typeof ref === "string" ? rename(ref) : ref);
+  return {
+    ...descriptor,
+    fields: descriptor.fields?.map(renameCheck),
+    radios: descriptor.radios?.map(renameCheck),
+    checkboxes: descriptor.checkboxes?.map(renameCheck),
+    arithmetic: descriptor.arithmetic?.map(({ add, subtract, equals, ...check }) => ({
+      ...check,
+      add: add.map(renameRef),
+      subtract: subtract?.map(renameRef),
+      equals:
+        equals === undefined ? undefined : typeof equals !== "string" && "length" in equals ? equals.map(renameRef) : renameRef(equals),
+    })),
+  };
+}
+
 function resolveStateReconcileDescriptor(spec: StateTemplateSpec, taxYear?: number): StateReconciliationDescriptor {
   const is2026OrLater = (taxYear ?? 2025) >= 2026;
+  if (taxYear === 2026 && (spec.key === "de_pit_res" || spec.key === "de_200_02")) {
+    const rename = spec.key === "de_pit_res" ? dePitResFieldForYear : dePitNonFieldForYear;
+    return renameDelawareReconcileFields(spec.reconcile, (field) => rename(field, taxYear));
+  }
   if (spec.key === "mt_form2" && is2026OrLater) return MT_FORM2_2026_RECONCILE_DESCRIPTOR;
   if (spec.key === "md_502" && is2026OrLater) {
     return {

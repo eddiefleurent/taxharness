@@ -1,5 +1,6 @@
 import { roundToWholeDollarsCents as round, sumSafeCents } from "../../tax/core/money.js";
-import { DE_PIT_RES_FIELDS, mapDePitResFields, mapVtIn111Fields } from "../states/de-vt-field-maps.js";
+import { deFieldsForYear, dePitResFieldForYear } from "../states/de-acroform-fields.js";
+import { dePitResFieldsForYear, mapDePitResFields, mapVtIn111Fields } from "../states/de-vt-field-maps.js";
 import { DC_D40_FIELDS, mapDcD40Fields, mapMtForm2Fields } from "../states/id-dc-mt-field-maps.js";
 import { mtForm2FieldsForYear } from "../states/mt-form2-field-map.js";
 import { mapNdNd1Fields, mapRiRi1040Fields, RI_RI1040_FIELDS } from "../states/nd-ri-field-maps.js";
@@ -166,8 +167,10 @@ export function planMtDeDcVtRiNdAmendment(args: StateAmendmentPlanArgs): Officia
 
   if (code === "DE") {
     const v = mapDePitResFields(input, s, after);
-    const F = DE_PIT_RES_FIELDS;
-    const A = DE_PIT_RES_AMENDED_FIELDS;
+    const F = dePitResFieldsForYear(input.taxYear);
+    const rename = (field: string) => dePitResFieldForYear(field, input.taxYear);
+    const A = deFieldsForYear(DE_PIT_RES_AMENDED_FIELDS, rename);
+    const renameTerm = (term: LineSumCheck["left"][number]) => ({ ...term, field: rename(term.field) });
     const balance33 = parseWholeDollarsCents(v.text[F.balanceAfterCredits]);
     const eitc34 = parseWholeDollarsCents(v.text[F.earnedIncomeCredit]);
     const totalRefundable40 = parseWholeDollarsCents(v.text[F.totalRefundableCredits]);
@@ -226,10 +229,14 @@ export function planMtDeDcVtRiNdAmendment(args: StateAmendmentPlanArgs): Officia
           A.line62Detail,
         ],
         [A.amendedCheckbox],
-        RESIDENT_SHA256.de_pit_res ?? "",
+        input.taxYear === 2026 ? "0e45a8eb57215a80e543665576175468352065e8bd2f3d6897694ce888e63ead" : (RESIDENT_SHA256.de_pit_res ?? ""),
         [0, 1, 2, 3],
         undefined,
-        RESIDENT_AMENDMENT_LINE_SUMS.DE,
+        RESIDENT_AMENDMENT_LINE_SUMS.DE.map((check) => ({
+          ...check,
+          left: check.left.map(renameTerm),
+          right: check.right.map(renameTerm),
+        })),
       ),
     ];
   }

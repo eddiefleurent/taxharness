@@ -1,7 +1,7 @@
 import { type FormSource, fullYearUnless, type ResidencyMarker, state } from "../acroform-packet-source-kit.js";
 import { AL_FORM40_FIELDS, HI_N11_FIELDS } from "./al-hi-field-maps.js";
 import { AZ_140_FIELDS, CO_DR0104_FIELDS, IN_IT40_FIELDS } from "./co-az-md-in-field-maps.js";
-import { DE_PIT_RES_FIELDS, VT_IN111_FIELDS } from "./de-vt-field-maps.js";
+import { dePitResFieldsForYear, VT_IN111_FIELDS } from "./de-vt-field-maps.js";
 import { DC_D40_FIELDS, ID_40_FIELDS } from "./id-dc-mt-field-maps.js";
 import { GA_500_FIELDS, IL_1040_FIELDS, OH_IT1040_FIELDS, PA_40_FIELDS } from "./il-pa-oh-ga-mi-field-maps.js";
 import { KS_K40_FIELDS } from "./ks-k40-fields.js";
@@ -49,6 +49,13 @@ export const RESIDENCY_MARKERS = {
   vt_in111: { companion: "vt_in113" },
   nd_nd1: { companion: "nd_1nr" },
 } as const satisfies Record<string, ResidencyMarker>;
+
+function dePitResSourceForYear(taxYear: number): FormSource {
+  return state("DE", "de_pit_res", dePitResFieldsForYear(taxYear), [
+    ["1", "delawareAgi"],
+    ["21", "taxableIncome"],
+  ]);
+}
 
 export const STATE_FORM_SOURCES: readonly FormSource[] = [
   state("NC", "nc_d400", NC_D400_FIELDS, [
@@ -245,10 +252,7 @@ export const STATE_FORM_SOURCES: readonly FormSource[] = [
     { residency: fullYearUnless(RESIDENCY_MARKERS.dc_d40) },
   ),
   state("MT", "mt_form2", MT_FORM2_FIELDS, [["TI", "taxableIncome"]], { residency: fullYearUnless(RESIDENCY_MARKERS.mt_form2) }),
-  state("DE", "de_pit_res", DE_PIT_RES_FIELDS, [
-    ["1", "delawareAgi"],
-    ["21", "taxableIncome"],
-  ]),
+  dePitResSourceForYear(2025),
   state("VT", "vt_in111", VT_IN111_FIELDS, [["7", "taxableIncome"]], { residency: fullYearUnless(RESIDENCY_MARKERS.vt_in111) }),
   state("MS", "ms_80105", MS_80105_FIELDS, [
     ["5", "taxableTaxpayer", "taxableSpouse"],
@@ -311,3 +315,8 @@ export const STATE_FORM_SOURCES: readonly FormSource[] = [
     ["14g", "taxTable"],
   ]),
 ];
+
+export function stateFormSourcesForYear(taxYear: number): readonly FormSource[] {
+  if (taxYear !== 2026) return STATE_FORM_SOURCES;
+  return STATE_FORM_SOURCES.map((source) => (source.key === "de_pit_res" ? dePitResSourceForYear(taxYear) : source));
+}

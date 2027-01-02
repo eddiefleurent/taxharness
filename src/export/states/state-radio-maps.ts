@@ -1,6 +1,7 @@
 import { isPrimaryAtLeastAge, isSpouseAtLeastAge } from "../../tax/core/index.js";
 import type { StateResidency, TaxReturnInputDraft } from "../../tax/core/schemas.js";
 import type { RadioFieldValue } from "../field-format.js";
+import { dePitResFieldForYear } from "./de-acroform-fields.js";
 
 type ResolvedFilingStatus = "single" | "mfj" | "mfs" | "hoh" | "qss";
 
@@ -142,9 +143,17 @@ export function dePitResRadios(
   refundableExcessCents: number,
 ): Record<string, RadioFieldValue> {
   return {
-    filingStatusRadio: mapStatus(input, { single: "SINGLE", mfj: "JOINT", mfs: "MFS", hoh: "HOH", qss: "SINGLE" }),
+    [dePitResFieldForYear("filingStatusRadio", input.taxYear)]: mapStatus(input, {
+      single: "SINGLE",
+      mfj: "JOINT",
+      mfs: "MFS",
+      hoh: "HOH",
+      qss: "SINGLE",
+    }),
     ln20DeductionType: itemizing ? "ITEMIZED" : "STANDARD",
-    ...(eitcTotalCents > 0 ? { eitcRefundable: refundableExcessCents > 0 ? "REFUNDABLE" : "NONREFUNDABLE" } : {}),
+    ...(eitcTotalCents > 0
+      ? { [dePitResFieldForYear("eitcRefundable", input.taxYear)]: refundableExcessCents > 0 ? "REFUNDABLE" : "NONREFUNDABLE" }
+      : {}),
   };
 }
 
