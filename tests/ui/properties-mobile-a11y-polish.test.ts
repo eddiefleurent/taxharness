@@ -32,7 +32,6 @@ describe("ReviewQueueRail and NextActionBar ARIA semantics", () => {
     fc.assert(
       fc.property(fc.integer({ min: 1, max: 12 }), fc.integer({ min: -5, max: 20 }), (count, activeIndex) => {
         const items = Array.from({ length: count }, (_, idx) => makeItem(idx));
-        const expected = Math.min(Math.max(activeIndex, 0), count - 1);
         const railId = `queue-${count}`;
         const html = renderToStaticMarkup(
           createElement(ReviewQueueRail, {
@@ -48,17 +47,92 @@ describe("ReviewQueueRail and NextActionBar ARIA semantics", () => {
         );
 
         expect(html).toContain(`<aside id="${railId}" class="review-queue-rail"`);
-        expect(html).toContain(
-          `<h3 class="review-queue-rail-title" aria-live="polite" aria-atomic="true">Review Queue · ${expected + 1} of ${count}</h3>`,
-        );
         expect(html).toContain(`<nav class="review-queue-rail-nav" aria-label="Review queue navigation">`);
-        expect(html.match(/aria-current="true"/g)?.length).toBe(1);
+
+        const headingMatch = html.match(
+          /<h3 class="review-queue-rail-title" aria-live="polite" aria-atomic="true">Review Queue · (\d+) of (\d+)<\/h3>/,
+        );
+        expect(headingMatch).not.toBeNull();
+        const shownPosition = Number(headingMatch?.[1]);
+        const shownTotal = Number(headingMatch?.[2]);
+        expect(shownTotal).toBe(count);
+
+        const currentItems = [...html.matchAll(/<li\b[^>]*aria-current="true"[^>]*data-notice-code="CODE_(\d+)"[^>]*>/g)];
+        expect(currentItems).toHaveLength(1);
+        const currentIndex = Number(currentItems[0]?.[1]);
+        expect(shownPosition).toBe(currentIndex + 1);
+
+        if (activeIndex < 0) {
+          expect(shownPosition).toBe(1);
+        } else if (activeIndex >= count) {
+          expect(shownPosition).toBe(count);
+        } else {
+          expect(shownPosition).toBe(activeIndex + 1);
+        }
+
         const prevMatch = html.match(/<button\b[^>]*data-testid="review-queue-prev"[^>]*>/)?.[0] ?? "";
         const nextMatch = html.match(/<button\b[^>]*data-testid="review-queue-next"[^>]*>/)?.[0] ?? "";
-        expect(prevMatch.includes("disabled=")).toBe(count <= 1);
-        expect(nextMatch.includes("disabled=")).toBe(count <= 1);
+        if (count === 1) {
+          expect(prevMatch).toMatch(/\bdisabled=/);
+          expect(nextMatch).toMatch(/\bdisabled=/);
+        } else {
+          expect(prevMatch).not.toMatch(/\bdisabled=/);
+          expect(nextMatch).not.toMatch(/\bdisabled=/);
+        }
       }),
     );
+  });
+
+  it("disables stepping only for single-item queues and pins out-of-range indices to queue edges", () => {
+    const singleHtml = renderToStaticMarkup(
+      createElement(ReviewQueueRail, {
+        id: "queue-single",
+        items: [makeItem(0)],
+        activeIndex: 0,
+        onSelect: noop,
+        onPrevious: noop,
+        onNext: noop,
+        onConfirmFinding: noop,
+        onConfirmW2Owner: noop,
+      }),
+    );
+    expect(singleHtml).toContain(`Review Queue · 1 of 1`);
+    expect(singleHtml.match(/<button\b[^>]*data-testid="review-queue-prev"[^>]*>/)?.[0]).toMatch(/\bdisabled=/);
+    expect(singleHtml.match(/<button\b[^>]*data-testid="review-queue-next"[^>]*>/)?.[0]).toMatch(/\bdisabled=/);
+
+    const underflowHtml = renderToStaticMarkup(
+      createElement(ReviewQueueRail, {
+        id: "queue-underflow",
+        items: [makeItem(0), makeItem(1), makeItem(2)],
+        activeIndex: -3,
+        onSelect: noop,
+        onPrevious: noop,
+        onNext: noop,
+        onConfirmFinding: noop,
+        onConfirmW2Owner: noop,
+      }),
+    );
+    expect(underflowHtml).toContain(`Review Queue · 1 of 3`);
+    expect(underflowHtml).toMatch(/aria-current="true"[^>]*data-notice-code="CODE_0"/);
+    expect(underflowHtml.match(/<button\b[^>]*data-testid="review-queue-prev"[^>]*>/)?.[0]).not.toMatch(/\bdisabled=/);
+    expect(underflowHtml.match(/<button\b[^>]*data-testid="review-queue-next"[^>]*>/)?.[0]).not.toMatch(/\bdisabled=/);
+
+    const overflowHtml = renderToStaticMarkup(
+      createElement(ReviewQueueRail, {
+        id: "queue-overflow",
+        items: [makeItem(0), makeItem(1), makeItem(2)],
+        activeIndex: 99,
+        onSelect: noop,
+        onPrevious: noop,
+        onNext: noop,
+        onConfirmFinding: noop,
+        onConfirmW2Owner: noop,
+      }),
+    );
+    expect(overflowHtml).toContain(`Review Queue · 3 of 3`);
+    expect(overflowHtml).toMatch(/aria-current="true"[^>]*data-notice-code="CODE_2"/);
+    expect(overflowHtml.match(/<button\b[^>]*data-testid="review-queue-prev"[^>]*>/)?.[0]).not.toMatch(/\bdisabled=/);
+    expect(overflowHtml.match(/<button\b[^>]*data-testid="review-queue-next"[^>]*>/)?.[0]).not.toMatch(/\bdisabled=/);
   });
 
   it("exposes aria-expanded and conditional aria-controls on the guided review toggle", () => {
