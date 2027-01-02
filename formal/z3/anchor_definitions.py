@@ -166,7 +166,7 @@ def _ordered() -> dict[str, list[str]]:
             "const part3AdditionalTaxCents = applyRationalRate(part3TotalIncomeCents, 1n, 10n);",
             "const currentYearDeductionCents = Math.min(remainingDirectCents, Math.max(0, annualLimitCents - remainingEmployerCents));",
             "const deductionCents = sumSafeCents([currentYearDeductionCents, priorYearExcessAbsorbedCents]);",
-            "const primaryMonths = effectiveHsaMonths(hsa?.eligibleMonths ?? 0, hsa?.lastMonthRule, hsa?.medicareStartMonth);",
+            "const primaryMonths = hsa?.coverage ? effectiveHsaMonths(hsa.eligibleMonths, hsa.lastMonthRule, hsa.medicareStartMonth) : 0;",
             "const spouseMonths = hsa && spouseCoverage ? effectiveHsaMonths(hsa.spouseEligibleMonths, hsa.spouseLastMonthRule, hsa.spouseMedicareStartMonth) : 0;",
             "if (primaryMonths === 0 || spouseMonths === 0) {",
             "const primaryMinLimit = Math.max(0, sumSafeCents([combinedLimit, -spouseMaxLimit]));",
