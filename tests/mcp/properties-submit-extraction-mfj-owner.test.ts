@@ -491,4 +491,110 @@ describe("submit extraction MFJ owner hints and uncertain owner findings", () =>
       { numRuns: 150 },
     );
   });
+
+  it("attributes submitted 1099-B, 1099-DA, and 1099-B summary lots via ownerHints and excludes spouse gains on TY2025 MFS", async () => {
+    const primaryW2 = { payerOrEmployerName: "Primary Corp", employeeName: PRIMARY_NAME, box1Wages: "100000.00" };
+    const lot = (payerOrEmployerName: string, term: "short" | "long", proceeds: string, basis: string, extra: Record<string, unknown>) => ({
+      payerOrEmployerName,
+      term,
+      covered: true,
+      proceeds,
+      basis,
+      ...extra,
+    });
+    const brokerDocs = [
+      {
+        w2s: [primaryW2],
+        capitalLots: [
+          lot("Spouse Equity Broker", "long", "150000.00", "100000.00", { source: "1099-b", recipientName: SPOUSE_NAME }),
+          lot("Spouse Crypto Exchange", "short", "50000.00", "30000.00", { source: "crypto", recipientName: SPOUSE_NAME }),
+          lot("Primary Equity Broker", "long", "20000.00", "20000.00", { source: "1099-b", recipientName: PRIMARY_NAME }),
+          lot("Joint Equity Broker", "long", "10000.00", "10000.00", { source: "1099-b", ownerHint: "joint" }),
+        ],
+        form1099BSummaries: [
+          lot("Spouse Summary Broker", "short", "15000.00", "5000.00", { recipientName: SPOUSE_NAME }),
+          lot("Primary Summary Broker", "long", "8000.00", "8000.00", { recipientName: PRIMARY_NAME }),
+        ],
+      },
+    ];
+    const hinted = await dispatchLocalSubmitExtraction({
+      taxYear: 2025,
+      filingStatus: "mfs",
+      primaryNames: [PRIMARY_NAME],
+      spouseNames: [SPOUSE_NAME],
+      documents: brokerDocs,
+    });
+    expect(hinted.isError).toBeUndefined();
+    const hintedDraft = TaxReturnInputSchema.parse(parsePayload(hinted).draft);
+    const ownerByBroker = Object.fromEntries(hintedDraft.capitalLots.map((item) => [item.broker, item.owner]));
+    expect(ownerByBroker).toEqual({
+      "Spouse Equity Broker": "spouse",
+      "Spouse Crypto Exchange": "spouse",
+      "Spouse Summary Broker": "spouse",
+      "Primary Equity Broker": "primary",
+      "Primary Summary Broker": "primary",
+      "Joint Equity Broker": "joint",
+    });
+
+    const baseline = calculateReturn(
+      TaxReturnInputSchema.parse({
+        taxYear: 2025,
+        filingStatus: "mfs",
+        w2s: [{ id: "w2-1", employer: "Primary Corp", owner: "primary", box1WagesCents: 10_000_000, box2FedWithheldCents: 0 }],
+      }),
+    );
+    const hintedCalc = calculateReturn(hintedDraft);
+    expect(hintedCalc.federal.agiCents).toBe(baseline.federal.agiCents);
+    expect(hintedCalc.federal.totalTaxCents).toBe(baseline.federal.totalTaxCents);
+
+    const unhinted = await dispatchLocalSubmitExtraction({ taxYear: 2025, filingStatus: "mfs", documents: brokerDocs });
+    expect(unhinted.isError).toBeUndefined();
+    const unhintedDraft = TaxReturnInputSchema.parse(parsePayload(unhinted).draft);
+    const unhintedByBroker = Object.fromEntries(unhintedDraft.capitalLots.map((item) => [item.broker, item.owner]));
+    expect(unhintedByBroker).toEqual({
+      "Spouse Equity Broker": undefined,
+      "Spouse Crypto Exchange": undefined,
+      "Spouse Summary Broker": undefined,
+      "Primary Equity Broker": undefined,
+      "Primary Summary Broker": undefined,
+      "Joint Equity Broker": "joint",
+    });
+
+    await fc.assert(
+      fc.asyncProperty(
+        fc.integer({ min: 5_000, max: 100_000 }),
+        fc.integer({ min: 5_000, max: 50_000 }),
+        async (ltcgDollars, stcgDollars) => {
+          const submitted = await dispatchLocalSubmitExtraction({
+            taxYear: 2025,
+            filingStatus: "mfs",
+            primaryNames: [PRIMARY_NAME],
+            spouseNames: [SPOUSE_NAME],
+            documents: [
+              {
+                w2s: [primaryW2],
+                capitalLots: [
+                  lot("Spouse Equity Broker", "long", `${ltcgDollars + 10_000}.00`, "10000.00", {
+                    source: "1099-b",
+                    recipientName: SPOUSE_NAME,
+                  }),
+                  lot("Spouse Crypto Exchange", "short", `${stcgDollars + 5_000}.00`, "5000.00", {
+                    source: "crypto",
+                    recipientName: SPOUSE_NAME,
+                  }),
+                ],
+              },
+            ],
+          });
+          expect(submitted.isError).toBeUndefined();
+          const draft = TaxReturnInputSchema.parse(parsePayload(submitted).draft);
+          expect(draft.capitalLots.every((item) => item.owner === "spouse")).toBe(true);
+          const calc = calculateReturn(draft);
+          expect(calc.federal.agiCents).toBe(baseline.federal.agiCents);
+          expect(calc.federal.totalTaxCents).toBe(baseline.federal.totalTaxCents);
+        },
+      ),
+      { numRuns: 20 },
+    );
+  });
 });
