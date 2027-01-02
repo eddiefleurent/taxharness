@@ -76,9 +76,12 @@ function editOnce(
   }
   const after = evaluateWorkspaceInput(candidate);
   if (!after.ok) return fail("Edit rejected; workspace unchanged.", validationFailureExtra(after.issues, head.head));
-  const hubTaxYear = hubTaxYearForWorkspace(root, ref);
-  if (hubTaxYear !== undefined && after.evaluation.data.taxYear !== hubTaxYear)
-    return fail("Cannot change taxYear on a hub-indexed workspace; create a new return instead.", { revision: head.head });
+  if (after.evaluation.data.taxYear !== record.input.taxYear) {
+    const guard = hubTaxYearForWorkspace(root, ref);
+    if (!guard.ok) return fail(guard.error, { revision: head.head, ...guard.extra });
+    if (guard.taxYear !== undefined && after.evaluation.data.taxYear !== guard.taxYear)
+      return fail("Cannot change taxYear on a hub-indexed workspace; create a new return instead.", { revision: head.head });
+  }
   try {
     const confirmations = carryForwardConfirmations(record.confirmations, candidate);
     const appended = appendWorkspaceEdit(ref, head.head, record, {

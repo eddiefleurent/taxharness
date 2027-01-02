@@ -4,7 +4,7 @@ import { type TaxReturnInput, type TaxReturnInputDraft, TaxYearSchema } from "..
 import { FiledPacketDraftSchema, type PacketSafeHarbor, rollForwardFromFiledPacket } from "../../tax/index.js";
 import { carryForwardConfirmations } from "../../workspace/confirmations.js";
 import { isRecord } from "../../workspace/fs-safe.js";
-import { readHubIndexAt } from "../../workspace/hub.js";
+import { HubRuleError, readHubIndexAt } from "../../workspace/hub.js";
 import { sanitizeStoreError, storeErrorFlags } from "../../workspace/lock.js";
 import { inputAfterEdit } from "../../workspace/return-edits.js";
 import type { ReturnSnapshot } from "../../workspace/return-snapshot.js";
@@ -99,15 +99,17 @@ export function workspaceHistory(loaded: WorkspaceLoadedState, limit: number) {
   return { entries, canUndo, missingParent };
 }
 
-export function hubTaxYearForWorkspace(root: string, ref: WorkspaceRef): number | undefined {
-  if (!WORKSPACE_ID_PATTERN.test(ref.id)) return undefined;
+type HubTaxYearGuard = { ok: true; taxYear: number | undefined } | { ok: false; error: string; extra: ReturnType<typeof storeErrorFlags> };
+
+export function hubTaxYearForWorkspace(root: string, ref: WorkspaceRef): HubTaxYearGuard {
+  if (!WORKSPACE_ID_PATTERN.test(ref.id)) return { ok: true, taxYear: undefined };
+  const expected = resolveWorkspaceRef(ref.id, root);
+  if (!expected.ok || expected.value.dir !== ref.dir) return { ok: true, taxYear: undefined };
   try {
     const entry = readHubIndexAt(root).returns.find((candidate) => candidate.workspaceId === ref.id);
-    if (!entry) return undefined;
-    const expected = resolveWorkspaceRef(entry.workspaceId, root);
-    return expected.ok && expected.value.dir === ref.dir ? entry.taxYear : undefined;
-  } catch {
-    return undefined;
+    return { ok: true, taxYear: entry?.taxYear };
+  } catch (err) {
+    return { ok: false, error: err instanceof HubRuleError ? err.message : sanitizeStoreError(err), extra: storeErrorFlags(err) };
   }
 }
 
