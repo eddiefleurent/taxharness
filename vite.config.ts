@@ -92,6 +92,78 @@ const PDF_LIB_STANDARD_FONTS_STUB = [
   "export const Encodings = { Symbol: e, ZapfDingbats: e, WinAnsi: e };",
 ].join("\n");
 
+const PDF_LIB_UNAVAILABLE_CLASS_STUB = [
+  'const u = () => { throw new Error("PDF editing and embedding APIs are unavailable in browser builds."); };',
+  "export default class UnavailablePdfLibApi {",
+  "  constructor() { u(); }",
+  "  static fromDict() { u(); }",
+  "  static fromCatalog() { u(); }",
+  "  static create() { u(); }",
+  "}",
+].join("\n");
+
+const PDF_LIB_ACROFORM_STUB = [
+  'const u = () => { throw new Error("PDF AcroForm editing is unavailable in browser builds."); };',
+  "export class PDFAcroForm { static fromDict() { u(); } static create() { u(); } }",
+].join("\n");
+
+const PDF_LIB_BROWSER_DOCUMENT_STUB = [
+  'import { EncryptedPDFError } from "./errors";',
+  'import { ParseSpeeds } from "./PDFDocumentOptions";',
+  'import PDFParser from "../core/parser/PDFParser";',
+  'import { assertIs, toUint8Array } from "../utils";',
+  'const u = () => { throw new Error("PDF editing and embedding APIs are unavailable in browser builds."); };',
+  "export default class PDFDocument {",
+  "  constructor(context, ignoreEncryption = false) {",
+  "    this.context = context;",
+  "    this.catalog = context.lookup(context.trailerInfo.Root);",
+  "    this.isEncrypted = !!context.lookup(context.trailerInfo.Encrypt);",
+  "    if (!ignoreEncryption && this.isEncrypted) throw new EncryptedPDFError();",
+  "  }",
+  "  static async load(pdf, options = {}) {",
+  "    const { ignoreEncryption = false, parseSpeed = ParseSpeeds.Slow, throwOnInvalidObject = false, capNumbers = false } = options;",
+  '    assertIs(pdf, "pdf", ["string", Uint8Array, ArrayBuffer]);',
+  '    assertIs(ignoreEncryption, "ignoreEncryption", ["boolean"]);',
+  '    assertIs(parseSpeed, "parseSpeed", ["number"]);',
+  '    assertIs(throwOnInvalidObject, "throwOnInvalidObject", ["boolean"]);',
+  "    const bytes = toUint8Array(pdf);",
+  "    const context = await PDFParser.forBytesWithOptions(bytes, parseSpeed, throwOnInvalidObject, capNumbers).parseDocument();",
+  "    return new PDFDocument(context, ignoreEncryption);",
+  "  }",
+  "  static create() { u(); }",
+  "  save() { u(); }",
+  "  getForm() { u(); }",
+  "  getPages() { u(); }",
+  "}",
+].join("\n");
+
+const PDF_LIB_BROWSER_ENTRY_STUB = [
+  'export { EncryptedPDFError } from "./api/errors";',
+  'export { ParseSpeeds } from "./api/PDFDocumentOptions";',
+  'export { default as PDFDocument } from "./api/PDFDocument";',
+  'export { default as PDFArray } from "./core/objects/PDFArray";',
+  'export { default as PDFBool } from "./core/objects/PDFBool";',
+  'export { default as PDFDict } from "./core/objects/PDFDict";',
+  'export { default as PDFHexString } from "./core/objects/PDFHexString";',
+  'export { default as PDFName } from "./core/objects/PDFName";',
+  'export { default as PDFNull } from "./core/objects/PDFNull";',
+  'export { default as PDFNumber } from "./core/objects/PDFNumber";',
+  'export { default as PDFRawStream } from "./core/objects/PDFRawStream";',
+  'export { default as PDFRef } from "./core/objects/PDFRef";',
+  'export { default as PDFString } from "./core/objects/PDFString";',
+  'export { default as PDFObjectStreamParser } from "./core/parser/PDFObjectStreamParser";',
+  'export { default as PDFPageLeaf } from "./core/structures/PDFPageLeaf";',
+  'export { default as PDFPageTree } from "./core/structures/PDFPageTree";',
+  'export { default as PDFParser } from "./core/parser/PDFParser";',
+  'export { default as PDFWriter } from "./core/writers/PDFWriter";',
+  'export { default as PDFXRefStreamParser } from "./core/parser/PDFXRefStreamParser";',
+  'export { default as PngEmbedder } from "./core/embedders/PngEmbedder";',
+  'export { default as StandardFontEmbedder } from "./core/embedders/StandardFontEmbedder";',
+].join("\n");
+
+const PDF_LIB_PAKO_STUB =
+  'module.exports = { deflate() { throw new Error("PDF stream compression is unavailable in browser builds."); } };';
+
 const PDF_LIB_SCOPED_IMPORTER_PATTERN = /[\\/]node_modules[\\/]@pdf-lib[\\/]/;
 
 function sharePdfLibPakoPlugin(): Plugin {
@@ -116,7 +188,13 @@ function stripUnusedPdfLibAssetsPlugin(): Plugin {
     load(id) {
       const cleanId = id.split("?", 1)[0]?.replaceAll("\\", "/") ?? "";
       if (/\/@pdf-lib\/standard-fonts\/es\/index\.js$/.test(cleanId)) return PDF_LIB_STANDARD_FONTS_STUB;
-      return cleanId.endsWith("/@pdf-lib/upng/UPNG.js") ? PDF_LIB_PNG_DECODER_STUB : null;
+      if (cleanId.endsWith("/@pdf-lib/upng/UPNG.js")) return PDF_LIB_PNG_DECODER_STUB;
+      if (cleanId.endsWith("/pdf-lib/es/index.js")) return PDF_LIB_BROWSER_ENTRY_STUB;
+      if (cleanId.endsWith("/pdf-lib/es/api/PDFDocument.js")) return PDF_LIB_BROWSER_DOCUMENT_STUB;
+      if (cleanId.endsWith("/pdf-lib/es/core/interactive/ViewerPreferences.js")) return PDF_LIB_UNAVAILABLE_CLASS_STUB;
+      if (cleanId.endsWith("/pdf-lib/es/core/acroform/index.js")) return PDF_LIB_ACROFORM_STUB;
+      if (cleanId.endsWith("/pako/index.js")) return PDF_LIB_PAKO_STUB;
+      return null;
     },
   };
 }
@@ -154,6 +232,8 @@ const TAX_CAPITAL_PATTERN =
   /[\\/]src[\\/]tax[\\/](?:capital-(?:loss-special|lot-context|warnings)|crypto-1099da-(?:lots|pool)|equity-comp-reconciler|form-(?:1099-da-reconcile|8824-section121|8949-(?:allocation|boxes))|holding-period|home-sale-exclusion|investment-income|involuntary-conversion|pass-through-gains|qsbs|schedule-d|section-(?:1045|1244)|trader-mtm|wash-sale-[a-z-]+)\./;
 const TAX_FORMS_PATTERN =
   /[\\/]src[\\/]tax[\\/](?:form-(?:2210|2555|4137-8919|4562|461|4684|4952|6198|6251|6252|6781|7203|8396|8582|8606|8615|8801|8815|8824|8829|8863|8958|8995a|982)|federal-other-taxes)\./;
+const TAX_REVIEW_PATTERN =
+  /[\\/]src[\\/]tax[\\/](?:quick-check(?:-[a-z-]+)?|second-opinion(?:-lines)?|prior-(?:return-summary|packet-rollover)|filed-(?:1040-text|packet-evidence|values)|cross-check-1040|form-1040x|interview[\\/][a-z-]+)\./;
 const TAX_STATE_HELPERS_PATTERN =
   /(?:[\\/]src[\\/]tax[\\/]states[\\/](?:apportionment-ratio|brackets|credit-advisory-warnings|joint-spouse|move-dates|own-state-refund|jurisdictions[\\/]or-federal-subtraction|provisional-params)|[\\/]src[\\/]tax[\\/]core[\\/]box14-ny|[\\/]src[\\/]tax[\\/]federal-state-(?:allocations|context))\./;
 
@@ -200,6 +280,7 @@ export default defineConfig({
             { name: "tax-forms", test: TAX_FORMS_PATTERN, priority: 10, includeDependenciesRecursively: false },
             { name: "tax-provenance", test: /[\\/]src[\\/]tax[\\/]provenance[\\/]/, priority: 10, includeDependenciesRecursively: false },
             { name: "tax-retirement", test: /[\\/]form-5329/, priority: 10, includeDependenciesRecursively: false },
+            { name: "tax-review", test: TAX_REVIEW_PATTERN, priority: 10, includeDependenciesRecursively: false },
             { name: "tax-state-helpers", test: TAX_STATE_HELPERS_PATTERN, priority: 10, includeDependenciesRecursively: false },
           ],
         },
