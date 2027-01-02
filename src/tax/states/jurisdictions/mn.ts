@@ -49,6 +49,13 @@ const FORM_NAME = "Minnesota Form M1";
 
 const NET_INVESTMENT_INCOME_RATE_MILLIONTHS = 10_000;
 const NET_INVESTMENT_INCOME_THRESHOLD_CENTS = d(1_000_000);
+const MN_TAX_TABLE_CEILING_CENTS: Record<TaxYear, number> = {
+  2022: d(100_000),
+  2023: d(100_000),
+  2024: d(100_000),
+  2025: d(86_800),
+  2026: d(90_000),
+};
 
 function mnDependentExemptionCents(
   input: TaxReturnInput,
@@ -170,7 +177,8 @@ export const MN_STATE_MODULE: StateModule<"MN"> = {
         taxableIncomeCents,
         brackets,
         bandWidthCents: d(100),
-        tableCeilingCents: d(100_000),
+        tableCeilingCents: MN_TAX_TABLE_CEILING_CENTS[input.taxYear],
+        zeroBelowCents: d(20),
         aboveCeilingRounding: math.wholeDollar ? "wholeDollar" : "perBracket",
         evaluateBracketTax: computeBracketTaxCents,
       }),
