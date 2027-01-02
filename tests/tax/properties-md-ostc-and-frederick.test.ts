@@ -399,7 +399,9 @@ describe("Maryland Form 502CR Part A state and local OSTC split", () => {
               stateSourceIncomeCents: d(otherIncome),
               doubleTaxedIncomeCents: d(otherIncome),
               actualOtherStateTaxPaidCents: d(200_000),
-              ...(scenario === "partial_in_state_gains_by_other" ? { stateSourceLongTermCapitalGainCents: d(outStateLtcg) } : {}),
+              ...(outStateLtcg > 0 && scenario !== "partial_in_state_gains_by_md"
+                ? { stateSourceLongTermCapitalGainCents: d(outStateLtcg) }
+                : {}),
             },
           ],
         };
@@ -411,20 +413,16 @@ describe("Maryland Form 502CR Part A state and local OSTC split", () => {
 
         const joint = filingStatus === "mfj";
         const agiDollars = mdWages + outStateWages + totalLtcg;
-        const revisedAgiDollars = agiDollars - otherIncome;
         const taxableDollars = md.taxableIncomeCents / 100;
         const revisedTaxableDollars = Math.max(0, taxableDollars - otherIncome);
         const taxableGainDollars = Math.max(0, totalLtcg - exempt);
         const surtaxWithCents = agiDollars > 350_000 ? roundHalfUpCents(d(taxableGainDollars * 0.02)) : 0;
-        const remainingGainDollars =
-          revisedAgiDollars <= 350_000
-            ? 0
-            : isWagesOnly
-              ? taxableGainDollars
-              : scenario === "partial_in_state_gains_by_md"
-                ? Math.min(taxableGainDollars, Math.max(0, inStateLtcg - exempt))
-                : Math.max(0, taxableGainDollars - outStateLtcg);
-        const surtaxWithoutCents = revisedAgiDollars > 350_000 ? roundHalfUpCents(d(remainingGainDollars * 0.02)) : 0;
+        const remainingGainDollars = isWagesOnly
+          ? taxableGainDollars
+          : scenario === "partial_in_state_gains_by_md"
+            ? Math.min(taxableGainDollars, Math.max(0, inStateLtcg - exempt))
+            : Math.max(0, taxableGainDollars - outStateLtcg);
+        const surtaxWithoutCents = agiDollars > 350_000 ? roundHalfUpCents(d(remainingGainDollars * 0.02)) : 0;
 
         const bracketWithCents = roundHalfUpCents(d(mdRawBracketTaxDollars(taxableDollars, joint)));
         const bracketWithoutCents = roundHalfUpCents(d(mdRawBracketTaxDollars(revisedTaxableDollars, joint)));
