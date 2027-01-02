@@ -382,8 +382,8 @@ describe("MCP audit readiness, workspace, submit, and ingest hardening", () => {
     );
     expect((conflictRes.needs_review as Array<{ code: string }>).some((f) => f.code === "owner_conflict")).toBe(true);
 
+    const { owner: _omitted, ...w2NoOwner } = VALID_W2_ENGINE;
     for (const filingStatus of ["single", "hoh", "mfs"] as const) {
-      const { owner: _omitted, ...w2NoOwner } = VALID_W2_ENGINE;
       const nonJoint = parseBody(
         await dispatchLocalSubmitExtraction({ taxYear: 2025, filingStatus, state: "none", documents: [{ w2s: [w2NoOwner] }] }),
       );
@@ -391,9 +391,17 @@ describe("MCP audit readiness, workspace, submit, and ingest hardening", () => {
       const row = (nonJoint.draft as { w2s: Array<{ owner: string; ownerUncertain?: boolean }> }).w2s[0];
       expect(row?.owner).toBe("primary");
       expect(row?.ownerUncertain).toBeUndefined();
+      const hinted = parseBody(
+        await dispatchLocalSubmitExtraction({
+          taxYear: 2025,
+          filingStatus,
+          state: "none",
+          documents: [{ w2s: [{ ...w2NoOwner, ownerHint: "spouse" }] }],
+        }),
+      );
+      expect((hinted.draft as { w2s: Array<{ owner: string; ownerUncertain?: boolean }> }).w2s[0]).toMatchObject({ owner: "spouse" });
     }
 
-    const { owner: _omitted, ...w2NoOwner } = VALID_W2_ENGINE;
     const jointResolved = parseBody(
       await dispatchLocalSubmitExtraction({
         taxYear: 2025,

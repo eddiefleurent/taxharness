@@ -18,6 +18,7 @@ export type NativeIdentity = {
   corrected?: boolean;
   voided?: boolean;
   ownerHint?: string;
+  ownerFallback?: boolean;
 };
 export type NativeSummaryIdentity = { copyLabel?: string; isSummary?: boolean };
 
@@ -96,13 +97,13 @@ export function resolveIndividualOwner(
   row: { recipientName?: string; ownerHint?: string },
   hints: W2OwnerHints | undefined,
   filingStatus: FilingStatus = "mfj",
-): { owner: "primary" | "spouse"; uncertain: boolean } {
+): { owner: "primary" | "spouse"; uncertain: boolean; fallback?: boolean } {
   const ownership = ownerForRecipient(row.recipientName, hints, row.ownerHint);
   if (!ownership.uncertain) return { owner: ownership.owner, uncertain: false };
   if (row.ownerHint === "primary" || row.ownerHint === "spouse") {
     return { owner: row.ownerHint, uncertain: false };
   }
-  return { owner: "primary", uncertain: filingStatus === "mfj" };
+  return filingStatus === "mfj" ? { owner: "primary", uncertain: true } : { owner: "primary", uncertain: false, fallback: true };
 }
 
 export function recipientOwner(
