@@ -202,12 +202,12 @@ export function calculateHsaDeduction(input: TaxReturnInput, params: ReturnTaxPa
   const sharesFamilyLimit =
     !primaryClaimable && !spouseClaimable && spouseCoverage !== undefined && (hsa?.coverage === "family" || spouseCoverage === "family");
 
-  const primaryMonths = effectiveHsaMonths(hsa?.eligibleMonths ?? 0, hsa?.lastMonthRule, hsa?.medicareStartMonth);
+  const primaryMonths = hsa?.coverage ? effectiveHsaMonths(hsa.eligibleMonths, hsa.lastMonthRule, hsa.medicareStartMonth) : 0;
   const spouseMonths =
     hsa && spouseCoverage ? effectiveHsaMonths(hsa.spouseEligibleMonths, hsa.spouseLastMonthRule, hsa.spouseMedicareStartMonth) : 0;
   const prorate = (amount: number, months: number) => applyRationalRate(amount, BigInt(months), 12n);
 
-  let primaryBaseLimit = hsa ? prorate(limits[hsa.coverage], primaryMonths) : 0;
+  let primaryBaseLimit = hsa?.coverage ? prorate(limits[hsa.coverage], primaryMonths) : 0;
   let spouseBaseLimit = spouseCoverage === undefined ? 0 : prorate(limits[spouseCoverage], spouseMonths);
   if (sharesFamilyLimit) {
     const primaryMaxLimit = prorate(limits.family, primaryMonths);

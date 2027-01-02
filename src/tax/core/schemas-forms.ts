@@ -197,7 +197,7 @@ export const Form1099SaSchema = z.object({
 export type Form1099Sa = z.infer<typeof Form1099SaSchema>;
 
 export const HsaInputSchema = z.object({
-  coverage: HsaCoverageSchema,
+  coverage: HsaCoverageSchema.optional(),
   directContributionsCents: zeroCents,
   age55OrOlder: falseBool,
   eligibleMonths: monthCount.default(12),

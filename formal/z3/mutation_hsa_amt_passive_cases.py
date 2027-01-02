@@ -52,6 +52,8 @@ def _hsa_specs(joint: bool) -> list[dict]:
         {"coverage": "self", "primaryAge": 65, "distributions": [_dist(100_000)]},
         {"coverage": "self", "primaryAge": 65, "distributions": [_dist(100_000, distributionCode="5")]},
         {"noHsa": True, "primaryAge65OrOlder": True, "distributions": [_dist(100_000)]},
+        {"priorExcess": 50_000, "value": 40_000, "lastMonthFailure": 20_000, "qhfdFailure": 10_000, "primaryCatchup": True, "lastMonth": True},
+        {"direct": 50_000, "months": 12, "primaryCatchup": True},
     ]
     if joint:
         specs += [
@@ -82,6 +84,8 @@ def _hsa_specs(joint: bool) -> list[dict]:
             {"coverage": "self", "primaryAge": 65, "spouseAge": 64, "distributions": [_dist(100_000)], "spouseDistributions": [_dist(80_000)]},
             {"coverage": "self", "primaryAge": 64, "spouseAge": 65, "distributions": [_dist(100_000)], "spouseDistributions": [_dist(80_000)]},
             {"noHsa": True, "primaryAge65OrOlder": False, "spouseAge65OrOlder": True, "distributions": [_dist(100_000)], "spouseDistributions": [_dist(80_000)]},
+            {"spouseCoverage": "family", "spouseDirect": 500_000, "spouseMonths": 12, "primaryCatchup": True, "priorExcess": 30_000},
+            {"spouseCoverage": "self", "spouseDirect": 300_000, "spouseCatchup": True, "months": 12, "lastMonth": True},
         ]
     return specs
 

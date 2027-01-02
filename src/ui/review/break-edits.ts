@@ -39,19 +39,47 @@ export function setSectionField<K extends FlatKey, F extends keyof Section<K>>(
 }
 
 export function setHsaCoverage(input: Draft, coverage: HsaCoverage): Draft {
-  if (coverage === "none") return withField(input, "hsa", undefined);
+  if (coverage === "none") {
+    const hsa = input.hsa;
+    if (!hsa) return input;
+    const {
+      coverage: _coverage,
+      directContributionsCents: _direct,
+      age55OrOlder: _age55,
+      eligibleMonths: _months,
+      lastMonthRule: _lastMonth,
+      medicareStartMonth: _medicare,
+      primaryFamilyLimitCents: _familyLimit,
+      ...kept
+    } = hsa;
+    return withField(input, "hsa", pruned(kept));
+  }
   return { ...input, hsa: { ...input.hsa, coverage } };
 }
 
 export function setHsaSpouseCoverage(input: Draft, coverage: HsaCoverage): Draft {
-  const hsa = input.hsa;
-  if (!hsa) return input;
-  return { ...input, hsa: withField(hsa, "spouseCoverage", coverage === "none" ? undefined : coverage) };
+  if (coverage === "none") {
+    const hsa = input.hsa;
+    if (!hsa) return input;
+    const {
+      spouseCoverage: _coverage,
+      spouseDirectContributionsCents: _direct,
+      spouseAge55OrOlder: _age55,
+      spouseEligibleMonths: _months,
+      spouseLastMonthRule: _lastMonth,
+      spouseMedicareStartMonth: _medicare,
+      primaryFamilyLimitCents: _familyLimit,
+      ...kept
+    } = hsa;
+    return withField(input, "hsa", pruned(kept));
+  }
+  if (!isJoint(input)) return input;
+  return { ...input, hsa: { ...input.hsa, spouseCoverage: coverage } };
 }
 
 export function setHsaField<F extends keyof HsaDraft>(input: Draft, field: F, value: HsaDraft[F] | undefined): Draft {
   const hsa = input.hsa;
-  return hsa ? { ...input, hsa: withField(hsa, field, value) } : input;
+  return hsa ? withField(input, "hsa", pruned(withField(hsa, field, value))) : input;
 }
 
 export function clearSpouseHsaAmounts(input: Draft): Draft {
@@ -64,7 +92,7 @@ export function clearSpouseHsaAmounts(input: Draft): Draft {
     spouseQhfdFailureCents: _qhfd,
     ...kept
   } = hsa;
-  return { ...input, hsa: kept };
+  return withField(input, "hsa", pruned(kept));
 }
 
 export function setIraField<F extends keyof IraPerson>(input: Draft, who: Owner, field: F, value: IraPerson[F] | undefined): Draft {

@@ -10,6 +10,7 @@ import {
   addCasualtyEvent,
   addCasualtyProperty,
   breaksImpact,
+  clearSpouseHsaAmounts,
   removeAdoptionCarryforward,
   removeAdoptionChild,
   removeCasualtyProperty,
@@ -145,6 +146,122 @@ describe("tax breaks and credits edits", () => {
     ]);
     expect(validateBreaks(withBreaks(dollars(1_000), 0, 0))).toEqual([]);
   });
+
+  it("preserves spouse, carryover, year-end value, and Part III fields when clearing primary HSA coverage and prunes empty hsa objects", () => {
+    const jointBase: TaxReturnInputDraft = { ...BASE, filingStatus: "mfj" };
+    const fullHsa: TaxReturnInputDraft = valid({
+      ...jointBase,
+      hsa: {
+        coverage: "family",
+        directContributionsCents: dollars(2_000),
+        age55OrOlder: true,
+        eligibleMonths: 10,
+        lastMonthRule: true,
+        medicareStartMonth: 11,
+        primaryFamilyLimitCents: dollars(4_000),
+        priorYearExcessHsaCents: dollars(600),
+        yearEndAccountValueCents: dollars(500),
+        lastMonthRuleFailureCents: dollars(400),
+        qhfdFailureCents: dollars(300),
+        spouseCoverage: "family",
+        spouseDirectContributionsCents: dollars(3_500),
+        spouseAge55OrOlder: true,
+        spouseEligibleMonths: 12,
+        spouseLastMonthRule: false,
+        spousePriorYearExcessHsaCents: dollars(200),
+        spouseYearEndAccountValueCents: dollars(150),
+        spouseLastMonthRuleFailureCents: dollars(100),
+        spouseQhfdFailureCents: dollars(50),
+      },
+    });
+    const clearedPrimary = valid(setHsaCoverage(fullHsa, "none"));
+    expect(clearedPrimary.hsa).toEqual({
+      priorYearExcessHsaCents: dollars(600),
+      yearEndAccountValueCents: dollars(500),
+      lastMonthRuleFailureCents: dollars(400),
+      qhfdFailureCents: dollars(300),
+      spouseCoverage: "family",
+      spouseDirectContributionsCents: dollars(3_500),
+      spouseAge55OrOlder: true,
+      spouseEligibleMonths: 12,
+      spouseLastMonthRule: false,
+      spousePriorYearExcessHsaCents: dollars(200),
+      spouseYearEndAccountValueCents: dollars(150),
+      spouseLastMonthRuleFailureCents: dollars(100),
+      spouseQhfdFailureCents: dollars(50),
+    });
+    const result = calculateReturn(clearedPrimary).federal.hsa;
+    expect(result?.primary.effectiveEligibleMonths).toBe(0);
+    expect(result?.primary.annualLimitCents).toBe(0);
+    expect(result?.primary.excessContributionExciseCents).toBe(dollars(30));
+    expect(result?.primary.part3TotalIncomeCents).toBe(dollars(700));
+    expect(result?.spouse?.annualLimitCents).toBe(dollars(9_550));
+    expect(result?.spouse?.deductionCents).toBe(dollars(3_700));
+
+    const spouseOnly = valid(setHsaField(setHsaSpouseCoverage(jointBase, "family"), "spouseDirectContributionsCents", dollars(3_000)));
+    expect(spouseOnly.hsa).toEqual({ spouseCoverage: "family", spouseDirectContributionsCents: dollars(3_000) });
+    expect(setHsaSpouseCoverage(spouseOnly, "none")).not.toHaveProperty("hsa");
+    expect(setHsaSpouseCoverage({ ...BASE, filingStatus: "mfs" }, "self")).toEqual({ ...BASE, filingStatus: "mfs" });
+    expect(setHsaSpouseCoverage({ ...BASE, filingStatus: "hoh" }, "family")).toEqual({ ...BASE, filingStatus: "hoh" });
+
+    const singleCarryover: TaxReturnInputDraft = valid({ ...BASE, hsa: { priorYearExcessHsaCents: dollars(500) } });
+    expect(setHsaField(singleCarryover, "priorYearExcessHsaCents", undefined)).not.toHaveProperty("hsa");
+
+    const staleSpouseOnly: TaxReturnInputDraft = valid({ ...BASE, hsa: { spouseDirectContributionsCents: dollars(400) } });
+    expect(clearSpouseHsaAmounts(staleSpouseOnly)).not.toHaveProperty("hsa");
+  });
+
+  it("Property: clearing primary HSA coverage preserves spouse and carryover fields and leaves zero primary limit", () => {
+    runProperty({
+      name: "clearing primary hsa coverage preserves non-primary fields and zeros primary limit",
+      runs: 25,
+      baseSeed: 0x8889_2025,
+      generate: (rng) => ({
+        primaryDirect: rng.int(0, dollars(4_000)),
+        priorExcess: rng.int(100, dollars(2_000)),
+        yearEndValue: rng.int(100, dollars(2_000)),
+        part3Failure: rng.int(0, dollars(1_500)),
+        spouseCoverage: rng.pick(["self", "family"] as const),
+        spouseDirect: rng.int(0, dollars(4_000)),
+      }),
+      check: ({ primaryDirect, priorExcess, yearEndValue, part3Failure, spouseCoverage, spouseDirect }) => {
+        const draft: TaxReturnInputDraft = {
+          ...BASE,
+          filingStatus: "mfj",
+          hsa: {
+            coverage: "family",
+            directContributionsCents: primaryDirect,
+            age55OrOlder: true,
+            eligibleMonths: 12,
+            lastMonthRule: true,
+            primaryFamilyLimitCents: dollars(4_000),
+            priorYearExcessHsaCents: priorExcess,
+            yearEndAccountValueCents: yearEndValue,
+            lastMonthRuleFailureCents: part3Failure,
+            spouseCoverage,
+            spouseDirectContributionsCents: spouseDirect,
+          },
+        };
+        const cleared = valid(setHsaCoverage(draft, "none"));
+        expect(cleared.hsa?.coverage).toBeUndefined();
+        expect(cleared.hsa?.directContributionsCents).toBeUndefined();
+        expect(cleared.hsa?.age55OrOlder).toBeUndefined();
+        expect(cleared.hsa?.eligibleMonths).toBeUndefined();
+        expect(cleared.hsa?.lastMonthRule).toBeUndefined();
+        expect(cleared.hsa?.primaryFamilyLimitCents).toBeUndefined();
+        expect(cleared.hsa?.priorYearExcessHsaCents).toBe(priorExcess);
+        expect(cleared.hsa?.yearEndAccountValueCents).toBe(yearEndValue);
+        expect(cleared.hsa?.lastMonthRuleFailureCents).toBe(part3Failure);
+        expect(cleared.hsa?.spouseCoverage).toBe(spouseCoverage);
+        expect(cleared.hsa?.spouseDirectContributionsCents).toBe(spouseDirect);
+        const hsaResult = calculateReturn(cleared).federal.hsa;
+        expect(hsaResult?.primary.effectiveEligibleMonths).toBe(0);
+        expect(hsaResult?.primary.annualLimitCents).toBe(0);
+        expect(hsaResult?.primary.part3TotalIncomeCents).toBe(part3Failure);
+        expect(hsaResult?.spouse?.deductionCents).toBe(spouseDirect);
+      },
+    });
+  });
 });
 
 describe("live tax breaks recalculation", () => {
@@ -217,6 +334,21 @@ describe("tax breaks editor rendering and routing", () => {
     expect(jointHtml).toContain("Spouse&#x27;s traditional IRA contributions");
     expect(jointHtml).not.toContain("Solar electric property");
     expect(jointHtml).toContain("ended for costs paid after 2025");
+    const jointNoPrimaryHsa: TaxReturnInputDraft = { ...BASE, filingStatus: "mfj" };
+    const jointNoPrimaryHtml = renderToStaticMarkup(
+      createElement(TaxBreaksEditor, { input: jointNoPrimaryHsa, onChange: () => undefined }),
+    );
+    expect(jointNoPrimaryHtml).toContain('data-testid="breaks-hsa-spouse-coverage"');
+    expect(jointNoPrimaryHtml).not.toContain("breaks-hsa-primary-contributions");
+    expect(jointNoPrimaryHtml).not.toContain('data-testid="breaks-hsa-last-month"');
+    const jointSpouseOnlyHsa = setHsaSpouseCoverage(jointNoPrimaryHsa, "family");
+    const jointSpouseOnlyHtml = renderToStaticMarkup(
+      createElement(TaxBreaksEditor, { input: jointSpouseOnlyHsa, onChange: () => undefined }),
+    );
+    expect(jointSpouseOnlyHtml).toContain('data-testid="breaks-hsa-spouse-coverage"');
+    expect(jointSpouseOnlyHtml).toContain("breaks-hsa-spouse-contributions");
+    expect(jointSpouseOnlyHtml).not.toContain("breaks-hsa-primary-contributions");
+    expect(jointSpouseOnlyHtml).not.toContain('data-testid="breaks-hsa-last-month"');
   });
 
   it("checks the IRA workplace-plan box from W-2 box 13 Retirement plan", () => {

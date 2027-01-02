@@ -101,22 +101,22 @@ export function HsaFields({ input, result, onChange }: BreakSectionProps) {
           testId="breaks-hsa-coverage"
           onChange={(value) => onChange(setHsaCoverage(input, coverageOf(value)))}
         />
-        {hsa && isJoint(input) && (
+        {isJoint(input) && (
           <SelectField
             label="Spouse's HSA coverage"
-            value={hsa.spouseCoverage ?? "none"}
+            value={hsa?.spouseCoverage ?? "none"}
             options={COVERAGE_OPTIONS}
             testId="breaks-hsa-spouse-coverage"
             onChange={(value) => onChange(setHsaSpouseCoverage(input, coverageOf(value)))}
           />
         )}
       </div>
-      {hsa && <HsaPerson input={input} onChange={onChange} hsa={hsa} who="primary" />}
+      {hsa?.coverage && <HsaPerson input={input} onChange={onChange} hsa={hsa} who="primary" />}
       {hsa?.spouseCoverage && isJoint(input) && <HsaPerson input={input} onChange={onChange} hsa={hsa} who="spouse" />}
       {hsa && !hsa.spouseCoverage && isJoint(input) && hsaAgeState(input, hsa, "spouse").conflict && (
         <HsaAgeField input={input} onChange={onChange} hsa={hsa} who="spouse" />
       )}
-      {hsa && (
+      {hsa?.coverage && (
         <CheckboxField
           label="I use the last-month rule (eligible on December 1)"
           checked={hsa.lastMonthRule === true}

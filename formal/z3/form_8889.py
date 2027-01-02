@@ -254,7 +254,7 @@ def prove_hsa(*args, **kwargs):
 def hsa_case_model(case: dict, mode: str) -> dict:
     self_limit, family_limit = HSA_LIMITS[case["year"]]
     limits = {"self": self_limit, "family": family_limit}
-    coverage = case["coverage"]
+    coverage = case.get("coverage")
     joint = case["status"] == "mfj"
     spouse_coverage = case.get("spouseCoverage") if case["status"] in ("mfj", "mfs") else None
     spouse_employer = nonnegative_line(IntVal(case.get("spouseEmployer", 0)), mode)
@@ -278,9 +278,9 @@ def hsa_case_model(case: dict, mode: str) -> dict:
 
     p_claim = bool(case.get("primaryClaimable"))
     s_claim = joint and bool(case.get("spouseClaimable"))
-    p_eff = eff_months_for("")
+    p_eff = eff_months_for("") if coverage else IntVal(0)
     s_eff = eff_months_for("spouse") if spouse_coverage else IntVal(0)
-    primary_base = rate_nonnegative(IntVal(limits[coverage]) * p_eff, 1, 12, mode)
+    primary_base = rate_nonnegative(IntVal(limits.get(coverage, 0)) * p_eff, 1, 12, mode)
     spouse_base = rate_nonnegative(IntVal(limits.get(spouse_coverage, 0)) * s_eff, 1, 12, mode)
     if spouse_coverage and "family" in (coverage, spouse_coverage) and not p_claim and not s_claim:
         primary_base, spouse_base = hsa_family_split(

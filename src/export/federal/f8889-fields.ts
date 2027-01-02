@@ -208,12 +208,12 @@ export function mapForm8889Fields(input: TaxReturnInput, result: TaxCalculationR
     : params.allowsSpouseHsaCoverage
       ? input.hsa?.spouseCoverage
       : undefined;
-  const primaryMonths = effectiveHsaMonths(input.hsa?.eligibleMonths ?? 0, input.hsa?.lastMonthRule, input.hsa?.medicareStartMonth);
-  const spouseMonths = effectiveHsaMonths(
-    input.hsa?.spouseEligibleMonths ?? 0,
-    input.hsa?.spouseLastMonthRule,
-    input.hsa?.spouseMedicareStartMonth,
-  );
+  const primaryMonths =
+    input.hsa && primaryCoverage ? effectiveHsaMonths(input.hsa.eligibleMonths, input.hsa.lastMonthRule, input.hsa.medicareStartMonth) : 0;
+  const spouseMonths =
+    input.hsa && spouseCoverage
+      ? effectiveHsaMonths(input.hsa.spouseEligibleMonths, input.hsa.spouseLastMonthRule, input.hsa.spouseMedicareStartMonth)
+      : 0;
   const primaryClaimable = input.primaryClaimable === true;
   const spouseClaimable = params.includesSpouseWages && input.spouseClaimable === true;
   const sharesFamilyLimit =
