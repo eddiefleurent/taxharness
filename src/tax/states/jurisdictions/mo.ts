@@ -4,7 +4,7 @@ import { sumSafeCents } from "../../core/money.js";
 import type { FilingStatus, TaxYear } from "../../core/schemas.js";
 import { buildCalculatedStateResult, federalStandardDeductionCents, filerCount, isQss, stateLines } from "../brackets.js";
 import { moPropertyTaxCreditWarnings } from "../credit-advisory-warnings.js";
-import type { StateModule } from "../types.js";
+import type { StateFederalContext, StateModule } from "../types.js";
 import { moBracketTaxCents, moItemizedDeductionCents, moModifiedAgiComponents, moSpouseIncomeCents } from "./mo-components.js";
 import { withMoPartYearApportionment } from "./mo-wftc-apportionment.js";
 
@@ -34,6 +34,20 @@ const WFTC_RATE_PERCENT: Record<TaxYear, bigint> = { 2022: 0n, 2023: 10n, 2024: 
 const WFTC_ELIGIBLE_STATUS: Record<FilingStatus, boolean> = { single: true, mfj: true, hoh: true, mfs: false };
 
 const WFTC_INVESTMENT_LIMIT_CENTS: Record<TaxYear, number> = { 2022: 0, 2023: d(4_050), 2024: d(4_300), 2025: d(4_400), 2026: d(4_500) };
+
+export function moFederalTaxDeductionBaseCents(federal: StateFederalContext): number {
+  return Math.max(
+    0,
+    sumSafeCents([
+      federal.federalIncomeTaxAfterCreditsCents,
+      -(federal.earnedIncomeCreditCents ?? 0),
+      -(federal.educationRefundableCreditCents ?? 0),
+      -(federal.netPremiumTaxCreditCents ?? 0),
+      federal.schedule2Line8TaxCents ?? 0,
+      federal.foreignTaxCreditCents ?? 0,
+    ]),
+  );
+}
 
 const MO_RESIDENT_MODULE: StateModule<"MO"> = {
   code: "MO",
@@ -67,7 +81,7 @@ const MO_RESIDENT_MODULE: StateModule<"MO"> = {
               : 0;
     const federalDeductionCents = Math.min(
       d(5_000) * filerCount(input),
-      math.applyRationalRate(federal.federalIncomeTaxAfterCreditsCents, BigInt(rate), 1_000_000n),
+      math.applyRationalRate(moFederalTaxDeductionBaseCents(federal), BigInt(rate), 1_000_000n),
     );
     const taxableIncomeCents = Math.max(0, sumSafeCents([moAgiCents, -standardDeductionCents, -federalDeductionCents]));
     let taxBeforeCreditsCents: number;

@@ -65,6 +65,7 @@ export function assembleFederalStateContext(values: {
   educationRefundableCreditCents: number;
   adoptionRefundableCreditCents: number;
   netPremiumTaxCreditCents: number;
+  foreignTaxCreditCents?: number;
   form6251?: Form6251Result;
   form8958?: Form8958Result;
 }): StateFederalContext {
@@ -372,6 +373,7 @@ export function assembleFederalStateContext(values: {
     educationRefundableCreditCents,
     adoptionRefundableCreditCents,
     netPremiumTaxCreditCents,
+    foreignTaxCreditCents: values.foreignTaxCreditCents ?? 0,
     ...(form2441 && {
       form2441EarnedIncomeLimitCents: form2441.earnedIncomeLimitCents,
       form2441CreditRatePercent: form2441.applicableRatePercent,

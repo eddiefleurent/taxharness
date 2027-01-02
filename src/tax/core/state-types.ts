@@ -194,6 +194,7 @@ export interface StateFederalContext {
   educationRefundableCreditCents?: number;
   adoptionRefundableCreditCents?: number;
   netPremiumTaxCreditCents?: number;
+  foreignTaxCreditCents?: number;
   form2441EarnedIncomeLimitCents?: number;
   form2441CreditRatePercent?: number;
   form2441ExcludedEmployerBenefitsCents?: number;

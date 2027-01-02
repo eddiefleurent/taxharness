@@ -275,7 +275,7 @@ describe("Missouri part-year Working Family Tax Credit post-apportionment (RSMo 
     );
   });
 
-  it("property: nonresident MO-WFTC remains $0 and matches an identical nonresident return with zero EITC", async () => {
+  it("property: nonresident MO-WFTC remains $0 and EITC never reduces nonresident MO tax", async () => {
     await fc.assert(
       fc.property(
         fc.constantFrom(...ACTIVE_WFTC_YEARS),
@@ -285,6 +285,9 @@ describe("Missouri part-year Working Family Tax Credit post-apportionment (RSMo 
         (taxYear, filingStatus, wageDollars, ratioPct) => {
           const ratio = ratioPct / 100;
           const wagesCents = d(wageDollars);
+          const fullWithEic = calculateReturn(
+            buildMoWftcDraft({ taxYear, filingStatus, roundingMode: "cents", wagesCents, qualifyingChildren: 1 }),
+          );
           const nrWithEic = moRow(
             calculateReturn(
               buildMoWftcDraft({
@@ -318,7 +321,10 @@ describe("Missouri part-year Working Family Tax Credit post-apportionment (RSMo 
             }),
           );
 
-          expect(nrWithEic.totalTaxCents).toBe(nrNoEic.totalTaxCents);
+          const expectedApportionedTax = roundHalfUpCents(BigInt(lineCents(fullWithEic, "7")) * BigInt(ratioPct), 100n, "cents");
+          expect(nrWithEic.totalTaxCents).toBe(expectedApportionedTax);
+          expect(nrWithEic.totalTaxCents).toBeGreaterThanOrEqual(nrNoEic.totalTaxCents);
+          expect(nrWithEic.lines.some((row) => row.line === "PostCredit")).toBe(false);
           expect(nrWithEic.refundableCreditsCents ?? 0).toBe(0);
           expect(nrWithEic.warnings.some((w) => w.code === "STATE_PART_YEAR_CREDIT_PRORATION")).toBe(false);
         },
