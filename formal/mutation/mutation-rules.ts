@@ -135,8 +135,9 @@ export function canUseFastPath(
   targets: readonly Pick<MutationTarget, "rel">[],
   ownRoot: string,
   currentRoot: string,
+  delegated = false,
 ): boolean {
-  if (changed === null || ownRoot !== currentRoot) return false;
+  if (delegated || changed === null || ownRoot !== currentRoot) return false;
   const targetRels = new Set(targets.map((target) => target.rel));
   return !changed.some((file) => file.startsWith("formal/mutation/") || targetRels.has(file));
 }

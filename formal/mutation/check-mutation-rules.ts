@@ -7,7 +7,7 @@ import { parseSourceFile, selectTargetConstants, selectTargetFunctions } from ".
 import * as generator from "./mutants.ts";
 import { assertSupportedBun } from "./bun-version.ts";
 import { readClaimFinds } from "./claim-finds.ts";
-import { changeRoot, mergeBase, runMainsJudge, withTree } from "./main-judge.ts";
+import { changeRoot, isDelegatedJudge, mergeBase, runMainsJudge, withTree } from "./main-judge.ts";
 import type { MutationTarget } from "./mutation-targets.ts";
 import {
   canUseFastPath,
@@ -33,8 +33,8 @@ interface ParsedTarget {
   readonly sf: ReturnType<typeof parseSourceFile>;
 }
 
-function changedFiles(root: string, base: string): string[] | null {
-  const run = spawnSync("git", ["-c", "core.quotepath=false", "diff", "--no-renames", "--name-only", base, "HEAD"], {
+function gitLines(root: string, args: readonly string[]): string[] | null {
+  const run = spawnSync("git", ["-c", "core.quotepath=false", ...args], {
     cwd: root,
     encoding: "utf8",
     stdio: ["ignore", "pipe", "pipe"],
@@ -43,6 +43,14 @@ function changedFiles(root: string, base: string): string[] | null {
   if (run.error !== undefined || run.status !== 0 || typeof run.stdout !== "string") return null;
   const out = run.stdout.trim();
   return out.length === 0 ? [] : out.split("\n").filter((line) => line.length > 0);
+}
+
+function changedFiles(root: string, base: string): string[] | null {
+  const tracked = gitLines(root, ["diff", "--no-renames", "--name-only", base]);
+  if (tracked === null) return null;
+  const untracked = gitLines(root, ["ls-files", "--others", "--exclude-standard"]);
+  if (untracked === null) return null;
+  return [...new Set([...tracked, ...untracked])];
 }
 
 async function load(root: string, rel: string): Promise<Record<string, unknown>> {
@@ -145,7 +153,7 @@ async function headFacts(
   let missingMutants: string[] = [];
   if (own !== ROOT) {
     const changed: Generator = await import(path.join(own, "formal/mutation/mutants.ts"));
-    const kept = new Set(mutantKeys(changed, ROOT, targets, parsed));
+    const kept = new Set(mutantKeys(changed, ROOT, targets));
     missingMutants = keys.filter((key) => !kept.has(key));
   }
   const lost = new Set<string>();
@@ -273,7 +281,8 @@ async function main(): Promise<number> {
   const finds = readClaimFinds(findsDir === undefined ? undefined : path.resolve(own, findsDir));
   const changed = changedFiles(ROOT, base);
   const headTargets = pick<readonly MutationTarget[]>(await load(ROOT, "mutation-targets.ts"), "mutation-targets.ts", "MUTATION_TARGETS");
-  if (changed !== null && canUseFastPath(changed, headTargets, own, ROOT)) {
+  const delegatedJudge = isDelegatedJudge();
+  if (changed !== null && canUseFastPath(changed, headTargets, own, ROOT, delegatedJudge)) {
     const claims =
       finds.length > 0
         ? new Set(Object.keys(pick<Record<string, string>>(await load(ROOT, "equivalent-mutants.ts"), "equivalent-mutants.ts", "EQUIVALENT_MUTANTS")))
