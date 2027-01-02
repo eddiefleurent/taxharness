@@ -132,13 +132,17 @@
       "ne_1040n": "NE",
       "ne_1040n_sch3": "NE"
     },
-    "creditSchedules": {},
+    "creditSchedules": {
+      "ca_540_s": "CA",
+      "ny_it112r": "NY"
+    },
     "amendment": {
       "az_140x": "AZ",
       "wi_schedule_ar": "WI",
       "ga_500x": "GA",
       "ia_102": "IA",
-      "md_502x": "MD"
+      "md_502x": "MD",
+      "ca_schx": "CA"
     },
     "packetSources": {
       "fullYear": [
@@ -908,6 +912,27 @@
       "category": "state_amendment",
       "url": "https://www.marylandcomptroller.gov/content/dam/mdcomp/tax/forms/2026/502x.pdf",
       "sha256": "96e6f089e0eda0a5a42dd8d21445b33f6d50a36aabb81ee2ef88480cd7cb9a5f"
+    },
+    "ca_540_s": {
+      "file": "states/ca_540_s.pdf",
+      "jurisdiction": "CA",
+      "category": "state_official",
+      "url": "https://www.ftb.ca.gov/forms/2026/2026-540-s.pdf",
+      "sha256": "f932c29e89c986c56c2beee72680f3619b19716594ad119b8d635858a1339f1c"
+    },
+    "ny_it112r": {
+      "file": "states/ny_it112r.pdf",
+      "jurisdiction": "NY",
+      "category": "state_official",
+      "url": "https://www.tax.ny.gov/pdf/2026/inc/it112r_2026_fill_in.pdf",
+      "sha256": "b1c6b360cf4bd57188b303c65d98322c622e20411c23506e2887041b0b159d05"
+    },
+    "ca_schx": {
+      "file": "states/ca_schx.pdf",
+      "jurisdiction": "CA",
+      "category": "state_amendment",
+      "url": "https://www.ftb.ca.gov/forms/2026/2026-540-x.pdf",
+      "sha256": "fed03ee5b5a9a67ba07f6199ce458a501aec3aa3acb843502f0eace5f7f0103f"
     }
   }
 }
