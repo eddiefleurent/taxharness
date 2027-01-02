@@ -9,6 +9,7 @@ import {
   apportionmentRatioOf,
   formatRatio4,
   isoDateToMmDdYyyy,
+  otherStateCreditCentsOf,
   stateLineCents,
   statePaymentsTotal,
   wholeDollarDigits,
@@ -222,6 +223,35 @@ export const MS_80205_CHECKBOXES: readonly string[] = [
 
 const MS_EXEMPTION_CENTS: Record<FilingStatus, number> = { single: 600_000, mfj: 1_200_000, hoh: 800_000, mfs: 600_000 };
 const MS_FILING_STATUS_RADIO: Record<FilingStatus, string> = { mfj: "1", mfs: "3", hoh: "4", single: "5" };
+const isMsCode = (state: string | undefined): boolean => (state ?? "").trim().toUpperCase() === "MS";
+
+function hasSpouseMsSourceIncome(input: TaxReturnInputDraft, isPartYear: boolean): boolean {
+  const nz = (cents: number | undefined): number => cents ?? 0;
+  const hasSpouseMsW2 = (input.w2s ?? []).some((w2) => {
+    if (w2.owner !== "spouse" || nz(w2.box1WagesCents) <= 0) return false;
+    const hasLabel = (w2.state ?? "").trim() !== "" || (w2.additionalStates ?? []).some((row) => row.state.trim() !== "");
+    if (!hasLabel) return true;
+    return isMsCode(w2.state) || (w2.additionalStates ?? []).some((row) => isMsCode(row.state));
+  });
+  const hasSpouseSe =
+    nz(input.spouseScheduleCNetProfitCents) > 0 ||
+    (input.scheduleCOwner === "spouse" && nz(input.scheduleCNetProfitCents) > 0) ||
+    (input.scheduleCBusinesses ?? []).some(
+      (b) => b.owner === "spouse" && sumSafeCents([nz(b.grossReceiptsCents), nz(b.otherIncomeCents)]) > 0,
+    ) ||
+    (input.form1099Necs ?? []).some((f) => f.owner === "spouse" && nz(f.box1NonemployeeCompensationCents) > 0) ||
+    (input.form1099Ks ?? []).some((f) => f.owner === "spouse" && f.isPersonalOrNonBusiness !== true && nz(f.box1aGrossAmountCents) > 0);
+  if (hasSpouseMsW2 || hasSpouseSe) return true;
+  if (!isPartYear) return false;
+  return (
+    (input.form1099Ints ?? []).some(
+      (f) => f.owner === "spouse" && sumSafeCents([nz(f.box1InterestCents), nz(f.box3UsTreasuryInterestCents)]) > 0,
+    ) ||
+    (input.form1099Divs ?? []).some(
+      (f) => f.owner === "spouse" && sumSafeCents([nz(f.box1aOrdinaryDividendsCents), nz(f.box2aCapitalGainDistCents)]) > 0,
+    )
+  );
+}
 
 export function mapMs80205Fields(
   input: TaxReturnInputDraft,
@@ -254,6 +284,24 @@ export function mapMs80205Fields(
   const pctWhole = Math.min(99, Math.trunc(scaledPct / 10_000));
   const pctFrac = scaledPct >= 1_000_000 ? "9999" : String(scaledPct % 10_000).padStart(4, "0");
   const ptet = ptetPaymentExportAmounts(s);
+  const ostc = otherStateCreditCentsOf(s);
+  const splitMsAgiA = stateLineCents(s, "MS AGI A");
+  const splitMsAgiB = stateLineCents(s, "MS AGI B");
+  const splitTaxableA = stateLineCents(s, "Taxable A");
+  const splitTaxableB = stateLineCents(s, "Taxable B");
+  const hasSpouseSplit =
+    joint && splitMsAgiA !== undefined && splitMsAgiB !== undefined && splitTaxableA !== undefined && splitTaxableB !== undefined;
+  const msAgiTaxpayer = hasSpouseSplit ? splitMsAgiA : msAgi;
+  const msAgiSpouse = hasSpouseSplit ? splitMsAgiB : 0;
+  const taxableTaxpayer = hasSpouseSplit ? splitTaxableA : s.taxableIncomeCents;
+  const taxableSpouse = hasSpouseSplit ? splitTaxableB : 0;
+  const spouseDedExBudget = hasSpouseSplit ? Math.min(proratedCombined, Math.max(0, sumSafeCents([msAgiSpouse, -taxableSpouse]))) : 0;
+  const deductionSpouse = hasSpouseSplit ? Math.min(proratedDeductions, spouseDedExBudget) : 0;
+  const exemptionSpouse = hasSpouseSplit
+    ? Math.min(proratedExemptions, Math.max(0, sumSafeCents([spouseDedExBudget, -deductionSpouse])))
+    : 0;
+  const deductionTaxpayer = Math.max(0, sumSafeCents([proratedDeductions, -deductionSpouse]));
+  const exemptionTaxpayer = Math.max(0, sumSafeCents([proratedExemptions, -exemptionSpouse]));
   const withholding = sumSafeCents([s.withholdingCents, s.localWithholdingCents ?? 0]);
   const passThroughCredit = sumSafeCents([ptet.nonPtetRefundableCents, ptet.ptetTotalCents]);
   const totalPayments = ptet.totalPaymentsCents;
@@ -261,6 +309,16 @@ export function mapMs80205Fields(
   if (ptet.ptetTotalCents > 0 && ptet.nonPtetRefundableCents > 0) {
     warnings.push(
       "MS_80205_PTET_BUNDLED: Mississippi pass-through entity tax credit and other refundable credits are combined on Form 80-205 Line 28; verify Form 80-161 and Line 28 before filing.",
+    );
+  }
+  if (ostc > 0) {
+    warnings.push(
+      "MS_80205_OSTC_UNSUPPORTED_LINE: Mississippi Form 80-205 Line 21 is limited to Form 80-401 credits and does not support Form 80-160 other-state tax credits; review the credit and net tax manually before filing.",
+    );
+  }
+  if (joint && !hasSpouseSplit && msAgi > 0 && hasSpouseMsSourceIncome(input, isPartYear)) {
+    warnings.push(
+      "MS_80205_MFJ_COLUMN_A_BUNDLED: Spouse Mississippi income is bundled into Column A on Form 80-205 on this PDF export (Column B is zero) so the joint amounts reconcile; verify Columns A and B before filing.",
     );
   }
   const text: Record<string, string> = {
@@ -277,14 +335,14 @@ export function mapMs80205Fields(
     [F.msDeductions14b]: w(proratedDeductions),
     [F.totalExemptions15a]: w(totalExemptions),
     [F.msExemptions15b]: w(proratedExemptions),
-    [F.msAgiTaxpayer16A]: w(msAgi),
-    [F.msAgiSpouse16B]: "0",
-    [F.deductionTaxpayer17A]: w(proratedDeductions),
-    [F.deductionSpouse17B]: "0",
-    [F.exemptionsTaxpayer18A]: w(proratedExemptions),
-    [F.exemptionsSpouse18B]: "0",
-    [F.taxableTaxpayer19A]: w(s.taxableIncomeCents),
-    [F.taxableSpouse19B]: "0",
+    [F.msAgiTaxpayer16A]: w(msAgiTaxpayer),
+    [F.msAgiSpouse16B]: w(msAgiSpouse),
+    [F.deductionTaxpayer17A]: w(deductionTaxpayer),
+    [F.deductionSpouse17B]: w(deductionSpouse),
+    [F.exemptionsTaxpayer18A]: w(exemptionTaxpayer),
+    [F.exemptionsSpouse18B]: w(exemptionSpouse),
+    [F.taxableTaxpayer19A]: w(taxableTaxpayer),
+    [F.taxableSpouse19B]: w(taxableSpouse),
     [F.incomeTaxDue20]: w(ptet.prePtetTaxCents),
     [F.otherCredits21]: "0",
     [F.netIncomeTax22]: w(ptet.prePtetTaxCents),
@@ -310,8 +368,8 @@ export function mapMs80205Fields(
     [F.totalAdjMs66B]: "0",
     [F.agiAllSources67A]: w(allSourcesAgi),
     [F.agiMs67B]: w(msAgi),
-    [F.splitMsAgiTaxpayer68A]: w(msAgi),
-    [F.splitMsAgiSpouse68B]: "0",
+    [F.splitMsAgiTaxpayer68A]: w(msAgiTaxpayer),
+    [F.splitMsAgiSpouse68B]: w(msAgiSpouse),
   };
   if (isPartYear) {
     const start = isoToMmDdYyyyDigits(residency.startDate);

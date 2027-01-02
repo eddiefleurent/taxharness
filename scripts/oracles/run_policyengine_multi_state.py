@@ -20,10 +20,20 @@ def total(sim, variable, year):
     return float(sum(sim.calculate(variable, year)))
 
 
+def income_ratio(case, income=None):
+    ratio = case["ratio"]
+    if income is not None:
+        ratio = max(0, min(1, case["source"] / income)) if income > 0 else 0
+    decimals = case["method"].get("ratioDecimals")
+    return ratio if decimals is None else round(ratio, decimals)
+
+
 def apportioned_tax(simulation, sim, case, resident_tax):
-    year, ratio, method = case["year"], case["ratio"], case["method"]
+    year, method = case["year"], case["method"]
     taxable = total(sim, method["taxableVariable"], year)
-    income = total(sim, "adjusted_gross_income", year)
+    income = total(sim, method.get("incomeVariable", "adjusted_gross_income"), year)
+    income += sum(total(sim, name, year) for name in method.get("incomeAddbacks", []))
+    ratio = income_ratio(case, income if "incomeVariable" in method else None)
     deduction_share = method.get(
         "deductionRatio", 1.0 if method["deductions"] == "full" else ratio
     )
@@ -31,7 +41,8 @@ def apportioned_tax(simulation, sim, case, resident_tax):
     if "timeBasedDeductions" in method:
         timed = method["timeBasedDeductions"]
         deduction = sum(total(sim, name, year) for name in timed["variables"])
-        state_deductions += deduction * (timed["ratio"] - deduction_share)
+        allocation = ratio if timed.get("useIncomeRatio") else timed["ratio"]
+        state_deductions += deduction * (allocation - deduction_share)
     state_taxable = max(0.0, case["source"] - state_deductions)
     refundable, limited, resident_only, flat = (
         sum(total(sim, name, year) for name in method.get(key, []))
@@ -63,7 +74,9 @@ def apportioned_tax(simulation, sim, case, resident_tax):
 
 
 def ratio_of_tax(sim, case, resident_tax):
-    year, ratio, method = case["year"], case["ratio"], case["method"]
+    year, method = case["year"], case["method"]
+    income = total(sim, method["incomeVariable"], year) if "incomeVariable" in method else None
+    ratio = income_ratio(case, income)
     withheld = sum(
         total(sim, name, year) for name in method.get("residentOnlyCredits", [])
     )
@@ -103,11 +116,19 @@ def calculate_group(cases):
     results = []
     for case in cases:
         try:
+            kind = case["method"]["kind"]
+            if kind == "local_tax":
+                local = dollars(total(sim, case["method"]["variable"], case["year"]))
+                results.append({"id": case["id"], "resident": local, "expected": local})
+                continue
             resident_tax = total(sim, "state_income_tax", case["year"])
             row = {"id": case["id"], "resident": dollars(resident_tax)}
-            kind = case["method"]["kind"]
             if kind == "resident":
                 row["expected"] = dollars(credit_limit_base(sim, case, resident_tax))
+                if "creditIncomeVariable" in case["method"]:
+                    row["creditIncome"] = dollars(
+                        total(sim, case["method"]["creditIncomeVariable"], case["year"])
+                    )
             elif kind == "ratio_of_tax":
                 row["expected"] = dollars(ratio_of_tax(sim, case, resident_tax))
             elif kind == "apportioned_income":

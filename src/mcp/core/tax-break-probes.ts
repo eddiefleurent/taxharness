@@ -246,10 +246,12 @@ export function inRentersProbePatch(capCents: number): ProbePatch {
 
 export function ilEducatorProbePatch(capCents: number, primaryNeeded: boolean, spouseNeeded: boolean): ProbePatch {
   return (draft) => {
+    const primaryOk = primaryNeeded && draft.educatorExpenses?.primaryEligibleEducator !== false;
+    const spouseOk = spouseNeeded && draft.educatorExpenses?.spouseEligibleEducator !== false;
     draft.ilCredits = {
       ...draft.ilCredits,
-      ...(primaryNeeded ? { primaryEducatorCents: capCents } : {}),
-      ...(spouseNeeded ? { spouseEducatorCents: capCents } : {}),
+      ...(primaryOk ? { primaryEducatorCents: capCents } : {}),
+      ...(spouseOk ? { spouseEducatorCents: capCents } : {}),
     };
   };
 }

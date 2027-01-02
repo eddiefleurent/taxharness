@@ -27,6 +27,7 @@ export const STATE_BRACKETS_CLOSURE_TARGETS = [
   "src/tax/core/self-employment.ts",
   "src/tax/core/social-security.ts",
   "src/tax/core/tapers.ts",
+  "src/tax/core/w2-local-withholding.ts",
 ] as const;
 
 export const STATE_SHARED_TARGETS = [
@@ -94,6 +95,7 @@ export const CORE_ENGINE_CLOSURE_TARGETS = [
   "src/tax/core/social-security.ts",
   "src/tax/core/standard-deduction.ts",
   "src/tax/core/tapers.ts",
+  "src/tax/core/w2-local-withholding.ts",
   "src/tax/credits.ts",
   "src/tax/deduction-selection.ts",
   "src/tax/dependent-credits-special.ts",
@@ -109,6 +111,7 @@ export const CORE_ENGINE_CLOSURE_TARGETS = [
   "src/tax/federal-state-allocations.ts",
   "src/tax/foreign-assets.ts",
   "src/tax/foreign-tax-credit.ts",
+  "src/tax/form-1040-balance.ts",
   "src/tax/form-1099-da-reconcile.ts",
   "src/tax/form-1099q.ts",
   "src/tax/form-1116-baskets.ts",
@@ -155,7 +158,9 @@ export const CORE_ENGINE_CLOSURE_TARGETS = [
   "src/tax/form-1095a-coverage.ts",
   "src/tax/form-collection-expansion.ts",
   "src/tax/health-exclusions.ts",
+  "src/tax/holding-period.ts",
   "src/tax/home-sale-exclusion.ts",
+  "src/tax/household-credits.ts",
   "src/tax/individual-credits.ts",
   "src/tax/involuntary-conversion.ts",
   "src/tax/ira-deduction.ts",

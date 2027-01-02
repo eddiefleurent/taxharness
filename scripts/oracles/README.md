@@ -71,7 +71,10 @@ exits nonzero for any scope gap or unexplained difference.
 The standalone TY2025–2026 sweep covers qualified tips, FLSA overtime
 premiums, qualified auto loan interest, the enhanced senior deduction, SALT,
 QBI, CTC/ODC, EITC, NIIT, Additional Medicare Tax, and preferential-rate
-stacking of long-term gains and qualified dividends.
+stacking of long-term gains and qualified dividends. It also measures AMT,
+the charitable floor and top-bracket itemized deduction reduction, dependent
+care, education and Saver's credits, premium tax credit, Social Security
+taxability, and the Schedule E passive loss allowance.
 
 ```sh
 uv venv --python 3.12 reports/oracle-venv
@@ -81,12 +84,19 @@ bun scripts/oracles/oracle-obbb.ts --external reports/oracle-obbb/policyengine-o
 ```
 
 Without `--live` or `--external`, it only writes synthetic inputs and the
-profile manifest. The live run uses the shared bridge for federal income tax
-(including NIIT, net of refundable credits) and EITC. A separate measurement
-queries Additional Medicare Tax because that liability is excluded from the
-shared bridge's federal income tax field. Offline replay takes the live run's
-combined output JSON. Use `--out` to select a different report directory and
+profile manifest. The OBBB bridge measures federal income tax (including
+NIIT), EITC, Additional Medicare Tax, and the individual lines for the depth
+profiles. Offline replay requires the expanded output JSON from this bridge.
+Use `--out` to select a different report directory and
 `--python` or `POLICYENGINE_PYTHON` to select an interpreter.
+
+The bridge adds the ISO spread to PolicyEngine's own computed AMTI because
+the installed model has no dedicated ISO input. It compares gross premium tax
+credit separately from income tax; PolicyEngine takes enrollment and benchmark
+premiums but does not reconcile APTC. The bridge passes raw rental losses,
+not TaxHarness's allowed losses, because PolicyEngine has no Form 8582
+activity or allowance inputs. The report lists these mapping limitations
+without suppressing any differences.
 
 `comparison.json` shows cent-level exact matches and compares each field at a
 $1 tolerance. Deltas are PolicyEngine minus TaxHarness. A difference larger
@@ -112,14 +122,15 @@ no income tax, a high-earning commuter, a mid-year mover, a high-earning mover,
 a resident who works in two other states, and commuters covered by Kentucky and
 Wisconsin wage reciprocity. Income shares are whole percentages, so ratio
 rounding rules do not add noise. Paired profiles additionally compare both
-filings for Single, MFJ and HOH households across 17 state pairs: PA/NJ,
+filings for Single, MFJ and HOH households in 2025 and 2026 across 27 state pairs: PA/NJ,
 VA/MD, VA/DC, MD/DC, every pair drawn from IL/WI/MI/KY, and NJ/NY, CT/NY,
-CA/OR, CA/WA, MA/NH, GA/NC and CO/UT. Commuters earn 40% of their wages in
+CA/OR, CA/WA, MA/NH, GA/NC, CO/UT, NY/PA, NY/MA, MA/RI, VA/NC, OR/WA,
+KS/MO, MN/WI, OH/PA, DE/PA and DE/MD. Commuters earn 40% of their wages in
 the work state; movers earn the same wages after changing residence on July
 1, with no overlap. Reciprocal agreements are exercised in both directions;
 the DC wage exemption is exercised in the DC work-state direction.
 
-`multi-state-methods.ts` holds the method and citation for every state that does
+`multi-state-methods.ts` and `multi-state-border-methods.ts` hold the methods and citations for states that do
 not simply multiply resident tax by the income ratio. The methods are read from
 state forms, instructions and statutes, never from `src/tax`. Each result is one of:
 
@@ -132,9 +143,16 @@ state forms, instructions and statutes, never from `src/tax`. Each result is one
 - `unexplained`: a new difference. The run exits nonzero.
 
 The sweep also exits nonzero if adding state residency changes federal tax.
-Income is wages and interest only, so capital gains, retirement income, itemized
-deductions and local taxes are not covered. Paired HOH returns include one
-qualifying child.
+The NJ/NY, CA/OR, PA/NJ, VA/MD, IL/WI and MA/NH single-filer commuter pairs also
+exercise long-term gains and qualified dividends, a private pension and Social
+Security, and Schedule A deductions. Only the wages are sourced to the work
+state in these profiles. Paired HOH returns include one qualifying child.
+
+Local resident profiles compare local liabilities independently from state tax:
+NYC, Yonkers, Montgomery County (MD), Marion County (IN), and Philadelphia.
+PolicyEngine-US 2.178.0 does not model Ohio municipal or school-district income
+tax in this sweep. TaxHarness does not model Philadelphia wage tax, so these
+comparisons are scope gaps and retain the PolicyEngine amounts.
 
 The mappers describe scope gaps for unsupported inputs such as itemization,
 ordinary Form 4797 losses, and business and passive-loss details. They use the
