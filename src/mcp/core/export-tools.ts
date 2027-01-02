@@ -223,13 +223,27 @@ export function dispatchExportToolCall(
     const localFile = options?.txfInput === "local-file";
     const txf = exportTxf(localFile ? input : anonymized, result, { includeW2Employer: localFile });
     const recordCount = Math.max(0, txf.split(/\r?\n/).filter((line) => line === "^").length - 1);
-    const manualEntryNotices = describeTxfCoverage(anonymized, result).manualEntryNotices.map((notice) => sanitize(notice));
+    const coverage = describeTxfCoverage(anonymized, result);
+    const manualEntryNotices = coverage.manualEntryNotices.map((notice) => sanitize(notice));
+    const unexportedItems = coverage.unexportedItems ?? [];
+    const txfWarnings =
+      unexportedItems.length > 0
+        ? [
+            ...warnings,
+            {
+              code: "TXF_UNEXPORTED_ITEMS",
+              message: sanitize(
+                `TXF V042 omits ${unexportedItems.length} return item${unexportedItems.length === 1 ? "" : "s"} (${unexportedItems.map((item) => item.title).join("; ")}); enter them manually in desktop tax software using manualEntryNotices.`,
+              ),
+            },
+          ]
+        : warnings;
     return toolResult({
       taxYear: result.federal.taxYear,
       filingStatus: result.filingStatus,
       recordCount,
       txf,
-      warnings,
+      warnings: txfWarnings,
       manualEntryNotices,
     });
   } catch (error) {
