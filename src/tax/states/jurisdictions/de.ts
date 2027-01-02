@@ -1,5 +1,4 @@
 import type { EngineWarning } from "../../core/engine-warning.js";
-import { isIraDistribution, taxableAmountFor1099R } from "../../core/form-1099r-helpers.js";
 import { d, isPrimaryAtLeastAge, isSpouseAtLeastAge } from "../../core/index.js";
 import type { LineMath } from "../../core/line-math.js";
 import { sumSafeCents } from "../../core/money.js";
@@ -22,7 +21,7 @@ import { exemptionCount, stateAgiCents, treasuryInterestCents } from "../northea
 import { ownStateRefundCents, stateRefundSubtraction } from "../own-state-refund.js";
 import { proratedDeductionApportionment } from "../part-year-methods.js";
 import type { StateFederalContext, StateModule } from "../types.js";
-import { buildDeApportionment, computeDeSeparateSpouseTax } from "./de-separate-tax.js";
+import { buildDeApportionment, computeDePensionExclusion, computeDeSeparateSpouseTax } from "./de-separate-tax.js";
 
 const DE_RATES = [0, 22_000, 39_000, 48_000, 52_000, 55_500, 66_000];
 const DE_TOPS = [2_000, 5_000, 10_000, 20_000, 25_000, 60_000];
@@ -44,180 +43,11 @@ const DE_PYNR_SEPARATE_TAX_WARNING: EngineWarning = {
     "Delaware tax uses separate computation for spouses who file a joint federal return. Form PIT-NON has no combined status: file two Filing Status 3 returns. The estimate applies one household proration decimal; recompute each spouse's own decimal before filing.",
 };
 
-function allocatePart(total: number, part: number, whole: number, math: LineMath) {
-  return part === 0 || whole <= 0 ? 0 : part === whole ? total : math.roundRational(BigInt(total) * BigInt(part), BigInt(whole));
-}
-
-function splitOwnerRetirement(
-  fedTotalCents: number,
-  ownedNonCode1Raw: number,
-  unownedNonCode1Raw: number,
-  code1Raw: number,
-  math: LineMath,
-) {
-  if (fedTotalCents <= 0) return { owned: 0, unowned: 0, code1: 0 };
-  const rawTotal = sumSafeCents([ownedNonCode1Raw, unownedNonCode1Raw, code1Raw]);
-  if (rawTotal <= 0) return { owned: fedTotalCents, unowned: 0, code1: 0 };
-  if (fedTotalCents >= rawTotal) {
-    const code1 = Math.min(fedTotalCents, code1Raw);
-    const afterCode1 = sumSafeCents([fedTotalCents, -code1]);
-    const unowned = Math.min(afterCode1, unownedNonCode1Raw);
-    return { owned: sumSafeCents([afterCode1, -unowned]), unowned, code1 };
-  }
-  const code1 = allocatePart(fedTotalCents, code1Raw, rawTotal, math);
-  const afterCode1 = Math.max(0, sumSafeCents([fedTotalCents, -code1]));
-  const nonCode1Raw = sumSafeCents([ownedNonCode1Raw, unownedNonCode1Raw]);
-  if (nonCode1Raw <= 0) return { owned: 0, unowned: 0, code1 };
-  const owned = allocatePart(afterCode1, ownedNonCode1Raw, nonCode1Raw, math);
-  return { owned, unowned: sumSafeCents([afterCode1, -owned]), code1 };
-}
-
-function deTaxableRetirementByOwner(input: TaxReturnInput, federal: StateFederalContext, joint: boolean, math: LineMath) {
-  const activeForms = joint ? input.form1099Rs : input.form1099Rs.filter((r) => r.owner !== "spouse");
-  const sumRaw = (pred: (r: TaxReturnInput["form1099Rs"][number]) => boolean) =>
-    sumSafeCents(activeForms.filter(pred).map((r) => taxableAmountFor1099R(r)));
-  const totalRetFed = Math.max(0, federal.taxableIraAndPensionCents ?? 0);
-  let pNonIraFed = Math.max(0, federal.primaryTaxableNonIraPensionCents ?? 0);
-  let sNonIraFed = joint ? Math.max(0, federal.spouseTaxableNonIraPensionCents ?? 0) : 0;
-  let pIraFed = Math.max(0, federal.primaryTaxableIraDistributionCents ?? 0);
-  let sIraFed = joint ? Math.max(0, federal.spouseTaxableIraDistributionCents ?? 0) : 0;
-  const pAndUConvFed = Math.max(0, federal.primaryTaxableRothConversionCents ?? 0);
-  const sConvFed = joint ? Math.max(0, federal.spouseTaxableRothConversionCents ?? 0) : 0;
-  const nonConvSum = sumSafeCents([pNonIraFed, sNonIraFed, pIraFed, sIraFed]);
-  const nonConvTarget = Math.max(0, sumSafeCents([totalRetFed, -pAndUConvFed, -sConvFed]));
-  if (nonConvTarget < nonConvSum && nonConvSum > 0) {
-    const scalePair = (a: number, b: number, target: number) => {
-      const bScaled = allocatePart(target, b, sumSafeCents([a, b]), math);
-      return [sumSafeCents([target, -bScaled]), bScaled] as const;
-    };
-    const nonIraTarget = Math.min(sumSafeCents([pNonIraFed, sNonIraFed]), Math.max(0, sumSafeCents([nonConvTarget, -pIraFed, -sIraFed])));
-    [pNonIraFed, sNonIraFed] = scalePair(pNonIraFed, sNonIraFed, nonIraTarget);
-    const iraTarget = Math.max(0, sumSafeCents([nonConvTarget, -pNonIraFed, -sNonIraFed]));
-    if (iraTarget < sumSafeCents([pIraFed, sIraFed])) [pIraFed, sIraFed] = scalePair(pIraFed, sIraFed, iraTarget);
-  }
-  const pConvOwnedRaw = Math.max(
-    sumRaw((r) => r.owner === "primary" && r.isRothConversion),
-    input.form8606?.rothConversionCents ?? 0,
-  );
-  const uConvRaw = sumRaw((r) => r.owner === undefined && r.isRothConversion);
-  const pConvFed =
-    pAndUConvFed <= 0
-      ? 0
-      : uConvRaw === 0
-        ? pAndUConvFed
-        : allocatePart(pAndUConvFed, pConvOwnedRaw, sumSafeCents([pConvOwnedRaw, uConvRaw]), math);
-  const uConvFed = sumSafeCents([pAndUConvFed, -pConvFed]);
-  const splitBucket = (fedTotal: number, isSpouse: boolean, iraBucket: boolean) =>
-    splitOwnerRetirement(
-      fedTotal,
-      sumRaw(
-        (r) =>
-          (isSpouse ? r.owner === "spouse" : r.owner === "primary") &&
-          !r.isRothConversion &&
-          isIraDistribution(r) === iraBucket &&
-          r.box7DistributionCode !== "1",
-      ),
-      isSpouse
-        ? 0
-        : sumRaw(
-            (r) => r.owner === undefined && !r.isRothConversion && isIraDistribution(r) === iraBucket && r.box7DistributionCode !== "1",
-          ),
-      sumRaw(
-        (r) =>
-          (isSpouse ? r.owner === "spouse" : r.owner !== "spouse") &&
-          !r.isRothConversion &&
-          isIraDistribution(r) === iraBucket &&
-          r.box7DistributionCode === "1",
-      ),
-      math,
-    );
-  const pNonIra = splitBucket(pNonIraFed, false, false);
-  const pIra = splitBucket(pIraFed, false, true);
-  const sNonIra = joint ? splitBucket(sNonIraFed, true, false) : { owned: 0, unowned: 0, code1: 0 };
-  const sIra = joint ? splitBucket(sIraFed, true, true) : { owned: 0, unowned: 0, code1: 0 };
-  return {
-    pOwnedPensionCents: sumSafeCents([pNonIra.owned, pIra.owned, pConvFed]),
-    sOwnedPensionCents: sumSafeCents([sNonIra.owned, sIra.owned, sConvFed]),
-    uOwnedPensionCents: sumSafeCents([pNonIra.unowned, pIra.unowned, uConvFed]),
-    code1Cents: sumSafeCents([pNonIra.code1, pIra.code1, sNonIra.code1, sIra.code1]),
-  };
-}
-
-function deInvestmentByOwnerCents(input: TaxReturnInput, math: LineMath) {
-  let primary = 0;
-  let spouse = 0;
-  const add = (owner: "primary" | "spouse" | "joint" | undefined, cents: number) => {
-    if (cents <= 0) return;
-    if (owner === "primary") primary = sumSafeCents([primary, cents]);
-    else if (owner === "spouse") spouse = sumSafeCents([spouse, cents]);
-    else if (owner === "joint") {
-      const half = math.applyRationalRate(cents, 1n, 2n);
-      primary = sumSafeCents([primary, half]);
-      spouse = sumSafeCents([spouse, sumSafeCents([cents, -half])]);
-    }
-  };
-  for (const f of input.form1099Ints) add(f.owner, Math.max(0, f.box1InterestCents));
-  for (const f of input.form1099Divs)
-    add(f.owner, Math.max(0, sumSafeCents([f.box1aOrdinaryDividendsCents, -(f.usTreasuryDividendCents ?? 0)])));
-  return { primary, spouse };
-}
-
-function computeDePensionExclusion(
-  input: TaxReturnInput,
-  federal: StateFederalContext,
-  eligibleCents: number,
-  pAge60: boolean,
-  sAge60: boolean,
-  math: LineMath,
-) {
-  const joint = filerCount(input) === 2;
-  const retirement = deTaxableRetirementByOwner(input, federal, joint, math);
-  const eligiblePoolCents = Math.max(0, sumSafeCents([eligibleCents, -retirement.code1Cents]));
-  const pOwnedPensionCents = retirement.pOwnedPensionCents;
-  const sOwnedPensionCents = retirement.sOwnedPensionCents;
-  const nonPensionPoolCents = Math.max(
-    0,
-    sumSafeCents([eligiblePoolCents, -pOwnedPensionCents, -sOwnedPensionCents, -retirement.uOwnedPensionCents]),
-  );
-  const invOwned = joint ? deInvestmentByOwnerCents(input, math) : { primary: 0, spouse: 0 };
-  const pOwnedInvCents = Math.min(nonPensionPoolCents, invOwned.primary);
-  const sOwnedInvCents = Math.min(Math.max(0, sumSafeCents([nonPensionPoolCents, -pOwnedInvCents])), invOwned.spouse);
-  const pOwnedCents = sumSafeCents([pOwnedPensionCents, pOwnedInvCents]);
-  const sOwnedCents = sumSafeCents([sOwnedPensionCents, sOwnedInvCents]);
-  let unattributedPoolCents = Math.max(0, sumSafeCents([eligiblePoolCents, -pOwnedCents, -sOwnedCents]));
-  let unattributedPensionCents = Math.min(unattributedPoolCents, retirement.uOwnedPensionCents);
-  let pExclusion = 0;
-  let sExclusion = 0;
-  const applyUnder60 = (ownedCents: number, isAge60: boolean) => {
-    if (isAge60) return 0;
-    const exclusionCents = Math.min(d(2_000), sumSafeCents([ownedCents, unattributedPensionCents]));
-    const fromUnattributedCents = Math.max(0, sumSafeCents([exclusionCents, -ownedCents]));
-    unattributedPensionCents = Math.max(0, sumSafeCents([unattributedPensionCents, -fromUnattributedCents]));
-    unattributedPoolCents = Math.max(0, sumSafeCents([unattributedPoolCents, -fromUnattributedCents]));
-    return exclusionCents;
-  };
-  pExclusion = sumSafeCents([pExclusion, applyUnder60(pOwnedPensionCents, pAge60)]);
-  if (joint) sExclusion = sumSafeCents([sExclusion, applyUnder60(sOwnedPensionCents, sAge60)]);
-  const seniors60 = (pAge60 ? 1 : 0) + (joint && sAge60 ? 1 : 0);
-  let unattributedWarning = false;
-  if (seniors60 === 1) {
-    if (pAge60) pExclusion = sumSafeCents([pExclusion, Math.min(d(12_500), sumSafeCents([pOwnedCents, unattributedPoolCents]))]);
-    if (joint && sAge60) sExclusion = sumSafeCents([sExclusion, Math.min(d(12_500), sumSafeCents([sOwnedCents, unattributedPoolCents]))]);
-  } else if (seniors60 === 2) {
-    const pCapOwn = Math.min(d(12_500), pOwnedCents);
-    const sCapOwn = Math.min(d(12_500), sOwnedCents);
-    const pRoom = Math.max(0, d(12_500) - pCapOwn);
-    const sRoom = Math.max(0, d(12_500) - sCapOwn);
-    const unattributedAllowed = Math.min(unattributedPoolCents, sumSafeCents([pRoom, sRoom]));
-    const pHalf = Math.min(pRoom, math.applyRationalRate(unattributedAllowed, 1n, 2n));
-    const sUnattr = Math.min(sRoom, sumSafeCents([unattributedAllowed, -pHalf]));
-    const pUnattr = sumSafeCents([pHalf, Math.min(Math.max(0, pRoom - pHalf), sumSafeCents([unattributedAllowed, -pHalf, -sUnattr]))]);
-    pExclusion = sumSafeCents([pExclusion, pCapOwn, pUnattr]);
-    sExclusion = sumSafeCents([sExclusion, sCapOwn, sUnattr]);
-    unattributedWarning = unattributedAllowed > 0;
-  }
-  return { total: sumSafeCents([pExclusion, sExclusion]), pExclusion, sExclusion, unattributedWarning };
-}
+const DE_PART_YEAR_CREDITS_RESIDENT_ONLY_WARNING: EngineWarning = {
+  code: "DE_PART_YEAR_CREDITS_RESIDENT_ONLY",
+  message:
+    "Delaware Child and Dependent Care Credit and Earned Income Tax Credit apply only to resident Form PIT-RES returns (30 Del. C. §§ 1114(a), 1117, 1126) and are not claimed on Form PIT-NON (Form 200-02).",
+};
 
 function calculateDe(input: TaxReturnInput, federal: StateFederalContext, math: LineMath) {
   const muni = stateMuniInterestSummary(input, "DE", math);
@@ -272,7 +102,6 @@ function calculateDe(input: TaxReturnInput, federal: StateFederalContext, math: 
   const jointBeforeCreditCents = taxOn(taxableCents);
   let beforeCreditCents = jointBeforeCreditCents;
   const deResidency = input.partYearStates?.find((entry) => entry.state === "DE")?.residency ?? "full_year";
-  const deNonresident = deResidency === "nonresident";
   const fullYear = deResidency === "full_year";
   const creditCents = DE_PERSONAL_CREDIT_CENTS * (exemptionCount(input) + (pAge60 ? 1 : 0) + (sAge60 ? 1 : 0));
   const sep = computeDeSeparateSpouseTax({
@@ -298,15 +127,15 @@ function calculateDe(input: TaxReturnInput, federal: StateFederalContext, math: 
   const appliedPersonalCreditCents = Math.min(beforeCreditCents, effectiveCreditCents);
   const afterPersonalCreditCents = beforeCreditCents - appliedPersonalCreditCents;
   const fullCdccPotentialCents = math.applyRationalRate(federal.childAndDependentCareCreditCents ?? 0, 50n, 100n);
-  const cdccPotentialCents = deNonresident ? 0 : fullCdccPotentialCents;
+  const cdccPotentialCents = fullYear ? fullCdccPotentialCents : 0;
   const cdccCents = Math.min(afterPersonalCreditCents, cdccPotentialCents);
   const afterCdccCents = afterPersonalCreditCents - cdccCents;
   const federalEicCents = federal.earnedIncomeCreditCents ?? 0;
   const fullNonrefEitcPotentialCents = math.applyRationalRate(federalEicCents, 20n, 100n);
-  const nonrefEitcPotentialCents = deNonresident ? 0 : fullNonrefEitcPotentialCents;
+  const nonrefEitcPotentialCents = fullYear ? fullNonrefEitcPotentialCents : 0;
   const nonrefEitcCents = Math.min(afterCdccCents, nonrefEitcPotentialCents);
   const fullRefEitcCents = math.applyRationalRate(federalEicCents, 45n, 1_000n);
-  const refEitcCents = deNonresident ? 0 : fullRefEitcCents;
+  const refEitcCents = fullYear ? fullRefEitcCents : 0;
   const eitcCents = Math.max(nonrefEitcCents, refEitcCents);
   const {
     totalTaxCents: taxCents,
@@ -370,18 +199,10 @@ function calculateDe(input: TaxReturnInput, federal: StateFederalContext, math: 
         ratioScale: 10_000n,
         taxBeforeCredits: (_sourceTaxableCents, prorate) => prorate(taxCentsBase),
         ...(useSeparate && { warnings: [DE_PYNR_SEPARATE_TAX_WARNING] }),
-        credits: (taxBeforeCreditsCents, prorate, entry) => {
-          if (entry.residency === "nonresident") return { nonrefundableCents: creditsCentsBase, refundableCents: 0 };
-          const baseNonrefCents = sumSafeCents([creditsCentsBase, fullCdccPotentialCents]);
-          const afterBaseNonrefCents = Math.max(0, taxBeforeCreditsCents - Math.min(taxBeforeCreditsCents, prorate(baseNonrefCents)));
-          const partYearNonrefEitcCents = Math.min(afterBaseNonrefCents, prorate(fullNonrefEitcPotentialCents));
-          const partYearRefEitcCents = prorate(fullRefEitcCents);
-          const electRefundable = partYearRefEitcCents > partYearNonrefEitcCents;
-          return {
-            nonrefundableCents: sumSafeCents([baseNonrefCents, electRefundable ? 0 : fullNonrefEitcPotentialCents]),
-            refundableCents: electRefundable ? fullRefEitcCents : 0,
-          };
-        },
+        ...((fullCdccPotentialCents > 0 || fullNonrefEitcPotentialCents > 0) && {
+          partYearWarnings: [DE_PART_YEAR_CREDITS_RESIDENT_ONLY_WARNING],
+        }),
+        credits: { nonrefundableCents: creditsCentsBase, refundableCents: 0 },
         lines: { income: "1", deduction: "20", taxable: "21", tax: "28" },
       },
       math,
