@@ -111,10 +111,11 @@ export function resolveForm2555MagiContext(
   const extraCombinedHousingCents = Math.max(0, sumSafeCents([Math.max(0, ...combinedHousingValues), -combinedHousingComponentsCents]));
   const housingDeductionCents = sumSafeCents([explicitHousingDeductionCents, extraCombinedHousingCents]);
 
-  const disallowedDeductionsCents = Math.max(
+  const disallowedValues = [
     structured ? line(structured.deductionsAllocableCents) : 0,
     line(input?.form2555?.disallowedDeductionsCents ?? 0),
-  );
+  ];
+  const disallowedDeductionsCents = Math.max(0, ...disallowedValues);
   const componentExclusionCents = sumSafeCents([foreignEarnedIncomeExclusionCents, foreignHousingExclusionCents]);
   const componentNetExclusionCents = Math.max(0, sumSafeCents([componentExclusionCents, -disallowedDeductionsCents]));
   const componentGrossWithHousingCents = sumSafeCents([componentExclusionCents, housingDeductionCents]);
@@ -150,6 +151,7 @@ export function resolveForm2555MagiContext(
     hasPositiveConflict(feieValues) ||
     hasPositiveConflict(housingExclusionValues) ||
     hasPositiveConflict(housingDeductionValues) ||
+    hasPositiveConflict(disallowedValues) ||
     combinedHousingConflict ||
     totalConflict;
 
