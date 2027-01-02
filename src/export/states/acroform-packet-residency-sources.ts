@@ -28,7 +28,7 @@ import { HI_N15_FIELDS, ID_43_CHECKBOXES, ID_43_FIELDS } from "./pynr-hi-id-fiel
 import { IA_126_FIELDS, KS_S_PARTB_FIELDS, MO_NRI_FIELDS } from "./pynr-ia-ks-mo-field-maps.js";
 import { MI_SCHNR_FIELDS } from "./pynr-mi-dc-field-maps.js";
 import { MT_FORM2_SCH2_FIELDS, NE_1040N_SCH3_FIELDS } from "./pynr-mt-ne-field-maps.js";
-import { GA_500_SCH3_2026_FIELDS, GA_500_SCH3_FIELDS, OH_ITNRC_FIELDS } from "./pynr-oh-ga-mi-dc-field-maps.js";
+import { GA_500_SCH3_FIELDS, ga500Sch3FieldsForYear, OH_ITNRC_FIELDS } from "./pynr-oh-ga-mi-dc-field-maps.js";
 import { OR_40N_FIELDS, OR_40P_FIELDS } from "./pynr-or-field-maps.js";
 import { CO_DR0104PN_FIELDS } from "./pynr-pa-co-or-field-maps.js";
 import { MN_M1NR_FIELDS, UT_TC40B_FIELDS, WI_1NPR_FIELDS } from "./pynr-wi-mn-ut-field-maps.js";
@@ -82,12 +82,14 @@ const GA_PART_YEAR_FIELDS = {
   tax: GA_500_FIELDS.tax,
 };
 
+const GA_500_SCH3_2026 = ga500Sch3FieldsForYear(2026);
+
 const GA_PART_YEAR_2026_FIELDS = {
-  totalAgi: GA_500_SCH3_2026_FIELDS.agiA,
-  georgiaAgi: GA_500_SCH3_2026_FIELDS.agiC,
-  deductions: GA_500_SCH3_2026_FIELDS.proratedTotal,
-  proratedDeductions: GA_500_SCH3_2026_FIELDS.taxableIncome,
-  taxableIncome: GA_500_SCH3_2026_FIELDS.incomeBeforeNol,
+  totalAgi: GA_500_SCH3_2026.agiA,
+  georgiaAgi: GA_500_SCH3_2026.agiC,
+  deductions: GA_500_SCH3_2026.proratedTotal,
+  proratedDeductions: GA_500_SCH3_2026.taxableIncome,
+  taxableIncome: GA_500_SCH3_2026.incomeBeforeNol,
   tax: GA_500_FIELDS.tax,
 };
 
@@ -102,7 +104,7 @@ const GA_PART_YEAR_LINES: ReadonlyArray<LineSpec<Record<keyof typeof GA_PART_YEA
 
 const GA_PART_YEAR_2026_SOURCE = partYear("GA", "ga_500", GA_PART_YEAR_2026_FIELDS, GA_PART_YEAR_LINES, [
   ...Object.values(GA_500_FIELDS),
-  ...Object.values(GA_500_SCH3_2026_FIELDS),
+  ...Object.values(GA_500_SCH3_2026),
   ...GA_500_ORIGINAL_SIGNATURE,
 ]);
 

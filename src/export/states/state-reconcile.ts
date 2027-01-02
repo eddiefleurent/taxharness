@@ -15,7 +15,7 @@ import { MD_502_2026_FIELD_OVERRIDES, MD_502_FIELDS } from "./md-502-field-map.j
 import { mtForm2FieldsForYear } from "./mt-form2-field-map.js";
 import { mtPyNrLines } from "./pynr-mountain-east-lines.js";
 import { MT_FORM2_2026_STATUS_RADIOS, MT_FORM2_SCH2_FIELDS } from "./pynr-mt-ne-field-maps.js";
-import { GA_500_SCH3_2026_FIELDS, GA_500_SCH3_FIELDS } from "./pynr-oh-ga-mi-dc-field-maps.js";
+import { ga500Sch3FieldsForYear } from "./pynr-oh-ga-mi-dc-field-maps.js";
 import {
   MD_505_2026_ITEMIZED_CHECKBOX,
   MD_505_2026_STANDARD_CHECKBOX,
@@ -180,7 +180,7 @@ function resolveStateReconcileDescriptor(spec: StateTemplateSpec, taxYear?: numb
     };
   }
   if (spec.key === "ga_500") {
-    const sch3Fields = is2026OrLater ? GA_500_SCH3_2026_FIELDS : GA_500_SCH3_FIELDS;
+    const sch3Fields = ga500Sch3FieldsForYear(is2026OrLater ? 2026 : 2025);
     return {
       ...spec.reconcile,
       fields: [

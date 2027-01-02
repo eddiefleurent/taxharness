@@ -89,7 +89,7 @@ export const GA_500_SCH3_FIELDS = {
   incomeBeforeNol: "S3L14",
 } as const;
 
-export const GA_500_SCH3_2026_FIELDS = {
+const GA_500_SCH3_2026_FIELDS = {
   ...GA_500_SCH3_FIELDS,
   federalItemized: "S3L11A",
   adjustments: "S3L11B",
@@ -100,6 +100,10 @@ export const GA_500_SCH3_2026_FIELDS = {
   taxableIncome: "S3L14",
   incomeBeforeNol: "S3L15",
 } as const;
+
+export function ga500Sch3FieldsForYear(taxYear: number | undefined) {
+  return taxYear === 2026 ? GA_500_SCH3_2026_FIELDS : GA_500_SCH3_FIELDS;
+}
 
 const w = wholeDollarDigits;
 const lineOf = (s: StateReturnResult, n: string): number => stateLineCents(s, n) ?? 0;
