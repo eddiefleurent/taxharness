@@ -17,7 +17,7 @@ export function or40pSource(taxYear: number) {
     ["43", "taxableIncome"],
     ["44", "taxWorldwide"],
     ["45", "taxApportioned"],
-    ["55", "taxMinusStandard"],
+    ["55", "taxAfterCredits"],
   ]);
 }
 
@@ -28,6 +28,6 @@ export function or40nSource(taxYear: number) {
     ["42", "deductionsTimesPercentage"],
     ["45", "taxableIncome"],
     ["46", "tax"],
-    ["56", "taxMinusStandard"],
+    ["56", "taxAfterCredits"],
   ]);
 }

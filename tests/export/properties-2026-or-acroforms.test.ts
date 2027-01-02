@@ -128,6 +128,28 @@ describe("Oregon TY2026 official AcroForms", () => {
     });
   }
 
+  const carryforwardCases = [
+    { key: "or_40p", line: "55", before: "or-40-p7-17", credit: "or-40-p9-1", after: "or-40-p9-2" },
+    { key: "or_40n", line: "56", before: "or-40-n-p7-15", credit: "or-40-n-p7-16", after: "or-40-n-p8-1" },
+  ] as const;
+
+  for (const { key, line, before, credit, after } of carryforwardCases) {
+    for (const year of [2025, 2026]) {
+      const path = `assets/forms/${year}/states/${key}.pdf`;
+      it.skipIf(!existsSync(path))(`imports tax after carryforward credits on ${year} ${key} line ${line}`, async () => {
+        const doc = await PDFDocument.load(readFileSync(path));
+        const form = doc.getForm();
+        form.getTextField(before).setText("900");
+        form.getTextField(credit).setText("250");
+        form.getTextField(after).setText("650");
+        expect(await acroformToFiledPacket(await doc.save())).toMatchObject({
+          ok: true,
+          packet: { taxYear: year, lines: expect.arrayContaining([{ form: "State", state: "OR", line, amountCents: 65_000 }]) },
+        });
+      });
+    }
+  }
+
   it.skipIf(!existsSync(pathFor("or_40")))("uses the TY2026 resident template and selects all eight amendment pages", async () => {
     const original = TaxReturnInputSchema.parse(draft(70_000, 2_000));
     const input = TaxReturnInputSchema.parse(draft(72_000, 2_000));
