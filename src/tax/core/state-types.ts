@@ -85,6 +85,7 @@ export interface StateFederalContext {
   federalIncomeTaxCents: number;
   federalIncomeTaxBeforeCreditsCents?: number;
   federalIncomeTaxAfterCreditsCents: number;
+  schedule2Line5TaxCents?: number;
   schedule2Line8TaxCents?: number;
   federalNetInvestmentIncomeCents?: number;
   federalNetInvestmentIncomeTaxCents: number;

@@ -35,18 +35,45 @@ const WFTC_ELIGIBLE_STATUS: Record<FilingStatus, boolean> = { single: true, mfj:
 
 const WFTC_INVESTMENT_LIMIT_CENTS: Record<TaxYear, number> = { 2022: 0, 2023: d(4_050), 2024: d(4_300), 2025: d(4_400), 2026: d(4_500) };
 
-export function moFederalTaxDeductionBaseCents(federal: StateFederalContext): number {
-  return Math.max(
-    0,
-    sumSafeCents([
-      federal.federalIncomeTaxAfterCreditsCents,
-      -(federal.earnedIncomeCreditCents ?? 0),
-      -(federal.educationRefundableCreditCents ?? 0),
-      -(federal.netPremiumTaxCreditCents ?? 0),
-      federal.schedule2Line8TaxCents ?? 0,
-      federal.foreignTaxCreditCents ?? 0,
-    ]),
-  );
+type MoFederalTaxLineInputs = Pick<
+  StateFederalContext,
+  | "federalIncomeTaxAfterCreditsCents"
+  | "earnedIncomeCreditCents"
+  | "educationRefundableCreditCents"
+  | "adoptionRefundableCreditCents"
+  | "netPremiumTaxCreditCents"
+  | "schedule2Line5TaxCents"
+  | "schedule2Line8TaxCents"
+  | "earlyDistributionPenaltyCents"
+  | "foreignTaxCreditCents"
+>;
+
+interface MoFederalTaxLines {
+  line9Cents: number;
+  line10Cents: number;
+  line11Cents: number;
+}
+
+export function moFederalTaxDeductionLines(federal: MoFederalTaxLineInputs, taxYear: TaxYear): MoFederalTaxLines {
+  const rawLine9Cents = sumSafeCents([
+    federal.federalIncomeTaxAfterCreditsCents,
+    -(federal.earnedIncomeCreditCents ?? 0),
+    -(federal.educationRefundableCreditCents ?? 0),
+    -(taxYear >= 2026 ? (federal.adoptionRefundableCreditCents ?? 0) : 0),
+    -(federal.netPremiumTaxCreditCents ?? 0),
+  ]);
+  const line9Cents = taxYear <= 2023 ? Math.max(0, rawLine9Cents) : rawLine9Cents;
+  const eligibleRetirementTaxCents =
+    taxYear >= 2026
+      ? (federal.schedule2Line5TaxCents ?? federal.earlyDistributionPenaltyCents ?? 0)
+      : (federal.schedule2Line8TaxCents ?? 0);
+  const line10Cents = sumSafeCents([eligibleRetirementTaxCents, federal.foreignTaxCreditCents ?? 0]);
+  const line11Cents = Math.max(0, sumSafeCents([line9Cents, line10Cents]));
+  return { line9Cents, line10Cents, line11Cents };
+}
+
+export function moFederalTaxDeductionBaseCents(federal: MoFederalTaxLineInputs, taxYear: TaxYear): number {
+  return moFederalTaxDeductionLines(federal, taxYear).line11Cents;
 }
 
 const MO_RESIDENT_MODULE: StateModule<"MO"> = {
@@ -81,7 +108,7 @@ const MO_RESIDENT_MODULE: StateModule<"MO"> = {
               : 0;
     const federalDeductionCents = Math.min(
       d(5_000) * filerCount(input),
-      math.applyRationalRate(moFederalTaxDeductionBaseCents(federal), BigInt(rate), 1_000_000n),
+      math.applyRationalRate(moFederalTaxDeductionBaseCents(federal, input.taxYear), BigInt(rate), 1_000_000n),
     );
     const taxableIncomeCents = Math.max(0, sumSafeCents([moAgiCents, -standardDeductionCents, -federalDeductionCents]));
     let taxBeforeCreditsCents: number;

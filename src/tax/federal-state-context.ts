@@ -221,6 +221,7 @@ export function assembleFederalStateContext(values: {
       federalIncomeTaxBeforeCreditsCents: values.federalIncomeTaxBeforeCreditsCents,
     }),
     federalIncomeTaxAfterCreditsCents,
+    schedule2Line5TaxCents: sumSafeCents([earlyDistributionPenaltyCents, values.adj.form1099Q?.totalAdditionalTaxCents ?? 0]),
     schedule2Line8TaxCents: sumSafeCents([
       earlyDistributionPenaltyCents,
       values.adj.form5329?.totalPartThreeTaxCents ?? 0,
