@@ -120,10 +120,10 @@ describe("MCP tools/list compaction", () => {
     }
   });
 
-  it("keeps the full 38-tool wire payload under 30,000 bytes across protocol versions and omits optional-only outputSchema", async () => {
+  it("keeps the full 39-tool wire payload under 30,000 bytes across protocol versions and omits optional-only outputSchema", async () => {
     const raw = resolveStdioTools(false);
     const listed = compactToolDefinitions(raw);
-    expect(listed).toHaveLength(38);
+    expect(listed).toHaveLength(39);
     const wireBytes = Buffer.byteLength(JSON.stringify({ tools: listed }));
     expect(wireBytes).toBeLessThanOrEqual(30_000);
     const defaultWire = await handleMcpRequestAsync({ jsonrpc: "2.0", id: 1, method: "tools/list" }, { listedTools: listed });
@@ -146,7 +146,7 @@ describe("MCP tools/list compaction", () => {
     const crossCheck = listed.find((candidate) => candidate.name === "taxharness_cross_check");
     expect(crossCheck?.description).toBe("Compare filed 1040 text or cent filedLines vs return");
     const intentTools = listed.filter((candidate) => Object.hasOwn(record(candidate.inputSchema.properties), "intent"));
-    expect(intentTools).toHaveLength(36);
+    expect(intentTools).toHaveLength(37);
     for (const tool of intentTools) {
       expect(record(tool.inputSchema.properties).intent, tool.name).toEqual({ type: "string" });
     }

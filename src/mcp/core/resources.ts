@@ -9,14 +9,14 @@ const CATALOG_RESOURCE: McpResource = {
   name: "catalog",
   title: "TaxHarness catalog",
   description:
-    "Supported tax years, filing statuses, state codes, and every tool name: the 18 HTTP tools plus the stdio-only packet, ingest, workspace, hub, amendment, and UI bridge tools.",
+    "Supported tax years, filing statuses, state codes, and every tool name: the 19 HTTP tools plus the stdio-only packet, ingest, workspace, hub, amendment, and UI bridge tools.",
   mimeType: "application/json",
 };
 
 const HEADLESS_CATALOG_RESOURCE: McpResource = {
   ...CATALOG_RESOURCE,
   description:
-    "Supported tax years, filing statuses, state codes, and every tool name: the 18 HTTP tools plus the stdio-only packet, ingest, workspace, hub, and amendment tools.",
+    "Supported tax years, filing statuses, state codes, and every tool name: the 19 HTTP tools plus the stdio-only packet, ingest, workspace, hub, and amendment tools.",
 };
 
 export const MCP_RESOURCES: readonly McpResource[] = [

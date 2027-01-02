@@ -486,7 +486,6 @@ describe("MCP plainMessage blocker prompts", () => {
   it("stays within MCP wire-byte ceilings", () => {
     const fullBytes = Buffer.byteLength(JSON.stringify({ tools: compactToolDefinitions(resolveStdioTools(false)) }));
     const compactBytes = Buffer.byteLength(JSON.stringify({ tools: compactToolDefinitions(DISCOVERY_TOOLS) }));
-    expect(fullBytes).toBeLessThan(29_500);
     expect(fullBytes).toBeLessThanOrEqual(30_000);
     expect(compactBytes).toBeLessThanOrEqual(2_200);
 

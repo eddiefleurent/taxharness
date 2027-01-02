@@ -487,9 +487,9 @@ describe("Returns Hub lifecycle, lineage, workpaper, and sidecar MCP parity", ()
     expect(httpBytes).toEqual(mcpBytes);
   });
 
-  it("lists all 38 full-mode tools and validates the capability manifest with all hub capabilities covered", () => {
+  it("lists all 39 full-mode tools and validates the capability manifest with all hub capabilities covered", () => {
     const listed = compactToolDefinitions(resolveStdioTools(false));
-    expect(listed.length).toBe(38);
+    expect(listed.length).toBe(39);
     const summary = validateCapabilityManifest();
     expect(summary.ok).toBe(true);
     for (const id of ["returns-hub", "household-lineage", "audit-workpapers"]) {

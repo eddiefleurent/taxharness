@@ -23,6 +23,7 @@ const portable = [
   "workpaper_verify",
   "explain_line",
   "diff_returns",
+  "scenario_plan",
   "check_gaps",
   "second_opinion",
   "reconcile_equity_comp",

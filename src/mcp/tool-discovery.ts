@@ -45,7 +45,16 @@ const CATEGORY_TOOLS: Readonly<Record<ToolCategory, readonly string[]>> = {
   amend: ["amend_return"],
   hub: ["hub_list", "hub_manage", "hub_archive", "hub_lineage"],
   workpaper: ["workspace_export_workpaper", "workpaper_verify"],
-  reasoning: ["interview", "cross_check", "reconcile_external", "explain_line", "diff_returns", "check_gaps", "second_opinion"],
+  reasoning: [
+    "interview",
+    "cross_check",
+    "reconcile_external",
+    "explain_line",
+    "diff_returns",
+    "scenario_plan",
+    "check_gaps",
+    "second_opinion",
+  ],
   investor: ["reconcile_equity_comp", "fill_wallet_basis", "inspect_wash_sales"],
   ui: ["ui_bridge_start", "ui_bridge_stop"],
 };

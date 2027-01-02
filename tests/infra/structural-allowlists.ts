@@ -209,6 +209,7 @@ const EXPOSED_ENTRIES: readonly [string, string][] = [
         carryover-merge.ts
         filed-packet-evidence.ts
         engine.ts
+        scenario-plan.ts
         filed-1040-text.ts
         form-8606.ts
         prior-return-summary.ts
