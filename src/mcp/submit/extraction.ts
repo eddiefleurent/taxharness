@@ -141,7 +141,14 @@ export async function dispatchLocalSubmitExtraction(
   const priorError = resolveSubmittedPriors(pages, docStates, taxYear, priors, yearsByDigest, appliedPriorPages);
   if (priorError) return localResult(priorError, true);
 
-  const allFindings = reconcileSubmittedPages(docStates, newLots, taxYear, warningsList, assemblyMeta.lifecycles);
+  const allFindings = reconcileSubmittedPages(
+    docStates,
+    newLots,
+    taxYear,
+    warningsList,
+    assemblyMeta.lifecycles,
+    ownerHintsResult.ownerHints,
+  );
   const assembled = assemblePostExtractionRecords({
     sinks: newSinks,
     capitalLots: newLots,

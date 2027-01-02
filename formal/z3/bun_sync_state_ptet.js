@@ -172,7 +172,7 @@ function outOfState(vector) {
     otherStateCredits.push({ otherState: vector.sourceB, incomeTaxedCents: 1_000_000, taxPaidCents: 0, entityLevelPtetPaidCents: vector.ostcBCents });
   }
   const baseInput = {
-    taxYear: 2025,
+    taxYear: vector.taxYear ?? 2025,
     filingStatus: vector.filingStatus,
     state: vector.state,
     partYearStates: [{ state: vector.state, residency: vector.residency, otherStateCredits }],
@@ -184,12 +184,13 @@ function outOfState(vector) {
   const res = vector.useHelper
     ? computeOutOfStatePtetAddback(withConfirmedOstcStates(baseInput, confirmed), vector.state, math)
     : computeOutOfStatePtetAddback(baseInput, vector.state, math, confirmed);
-  const unscoped = vector.useHelper && vector.treatment === 1
+  const unscoped = vector.useHelper && (vector.treatment === 1 || vector.treatment === 3)
     ? computeOutOfStatePtetAddback(baseInput, vector.state, math).outOfStateAddbackCents
     : 0;
   const actual = {
     unscoped,
     outOfStateAddbackCents: res.outOfStateAddbackCents,
+    spouseOutOfStateAddbackCents: res.spouseOutOfStateAddbackCents,
     ostcOnlyA: res.ostcOnlyStates.includes(vector.sourceA) ? 1 : 0,
     ostcOnlyB: res.ostcOnlyStates.includes(vector.sourceB) ? 1 : 0,
     ostcOnlyCount: res.ostcOnlyStates.length,

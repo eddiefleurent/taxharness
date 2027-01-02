@@ -255,29 +255,31 @@ function VerificationReport({ report }: { report: Report }) {
           : (FAILURES[report.error ?? ""] ?? "The bundle failed verification.")}
       </p>
       {report.artifacts.length > 0 && (
-        <table className="workpaper-artifacts">
-          <caption>Files and SHA-256 digests</caption>
-          <thead>
-            <tr>
-              <th scope="col">File</th>
-              <th scope="col">Status</th>
-              <th scope="col">SHA-256</th>
-            </tr>
-          </thead>
-          <tbody>
-            {report.artifacts.map((artifact) => (
-              <tr key={artifact.path}>
-                <th scope="row">{artifact.path}</th>
-                <td>
-                  <Badge tone={artifact.status === "ok" ? "success" : "danger"}>{STATUS_LABEL[artifact.status]}</Badge>
-                </td>
-                <td>
-                  <code>{artifact.actualSha256 ?? artifact.expectedSha256 ?? ""}</code>
-                </td>
+        <div className="hub-table-wrap">
+          <table className="workpaper-artifacts">
+            <caption>Files and SHA-256 digests</caption>
+            <thead>
+              <tr>
+                <th scope="col">File</th>
+                <th scope="col">Status</th>
+                <th scope="col">SHA-256</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {report.artifacts.map((artifact) => (
+                <tr key={artifact.path}>
+                  <th scope="row">{artifact.path}</th>
+                  <td>
+                    <Badge tone={artifact.status === "ok" ? "success" : "danger"}>{STATUS_LABEL[artifact.status]}</Badge>
+                  </td>
+                  <td>
+                    <code>{artifact.actualSha256 ?? artifact.expectedSha256 ?? ""}</code>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
       <p data-testid="workpaper-recompute">
         {report.recomputation.status === "match"

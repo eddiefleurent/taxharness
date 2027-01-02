@@ -1,8 +1,10 @@
 import { maskAccountIds, restoreMaskedAccountIds } from "../../redaction/index.js";
+import { readPendingWorkspaceJournal } from "../../workspace/commit-journal.js";
 import { carryForwardConfirmations } from "../../workspace/confirmations.js";
 import { isRecord } from "../../workspace/fs-safe.js";
 import { LOCAL_COMPLEXITY_LIMITS } from "../../workspace/local-limits.js";
 import { sanitizeStoreError, storeErrorFlags } from "../../workspace/lock.js";
+import { isUncommittedRevision } from "../../workspace/orphan-sweep.js";
 import { applyOperations, parseOperations } from "../../workspace/patch.js";
 import { clearedReviewedWarnings } from "../../workspace/return-edits.js";
 import { readRevision } from "../../workspace/revisions.js";
@@ -27,7 +29,7 @@ import {
   appendWorkspaceEdit,
   CORRUPT_WORKSPACE_ERROR,
   checkExpectedRevision,
-  hubTaxYearForWorkspace,
+  guardHubTaxYearEdit,
   inputAfterEdit,
   loadWorkspaceState,
   normalizeWorkspaceInput,
@@ -150,9 +152,8 @@ function patchWorkspace(args: Record<string, unknown>, root: string, now: () => 
   const candidate = inputAfterEdit(record.input, restoreMaskedAccountIds(record.input, applied.input));
   const after = evaluateWorkspaceInput(candidate);
   if (!after.ok) return fail("Patch rejected; workspace unchanged.", validationFailureExtra(after.issues, head.head));
-  const hubTaxYear = hubTaxYearForWorkspace(root, ref);
-  if (hubTaxYear !== undefined && after.evaluation.data.taxYear !== hubTaxYear)
-    return fail("Cannot change taxYear on a hub-indexed workspace; create a new return instead.", { revision: head.head });
+  const guard = guardHubTaxYearEdit(root, ref, record.input.taxYear, after.evaluation.data.taxYear);
+  if (!guard.ok) return fail(guard.error, { revision: head.head, ...guard.extra });
   const normalized = inputAfterEdit(record.input, normalizeWorkspaceInput(candidate, after.evaluation.data));
   const effective = loadEffectiveWorkspaceInput(loaded.loaded);
   const beforeOutcome = evaluateWorkspaceInput(effective.input);
@@ -319,6 +320,13 @@ export function readWorkspaceInput(raw: unknown, root = defaultWorkspaceRoot(), 
   if (revision === undefined) return readEffectiveWorkspaceInput(loaded.loaded);
   if (typeof revision !== "number" || !Number.isInteger(revision) || revision < 1)
     return { ok: false as const, error: "revision must be a positive integer." };
+  const pendingJournal = readPendingWorkspaceJournal(loaded.loaded.ref.dir);
+  const sweepOpts = pendingJournal
+    ? { uncommittedTargetHead: pendingJournal.targetHead, uncommittedTargets: pendingJournal.sweepRevisions }
+    : undefined;
+  if (isUncommittedRevision(loaded.loaded.head, revision, sweepOpts)) {
+    return { ok: false as const, error: "Workspace revision not found." };
+  }
   const record = readRevision(loaded.loaded.ref, revision);
   return record.ok ? { ok: true as const, input: record.value.input } : { ok: false as const, error: "Workspace revision not found." };
 }

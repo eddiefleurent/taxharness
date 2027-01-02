@@ -6,7 +6,7 @@ import { TAX_YEARS } from "../tax/core/schemas.js";
 import { diffReturns } from "./diff.js";
 import {
   branchExtractionReviews,
-  branchSidecarEntries,
+  inheritedAmendmentSidecarEntries,
   isExtractionReviewEntry,
   pendingWorkspaceExtractionReviews,
 } from "./extraction-review.js";
@@ -153,11 +153,7 @@ export function createHubAmendmentValidated(root: string, request: CreateHubAmen
     }
     input = { ...checked.data };
   }
-  const inheritedWarnings = branchSidecarEntries(parent.value.sidecar, {
-    ref: parent.value.ref,
-    head: { head: parent.value.head },
-    record: { revision: parent.value.head, parent: parent.value.parent },
-  }).map(({ revision: _revision, ...entry }) => ({ ...entry, revision: 1 }));
+  const inheritedWarnings = inheritedAmendmentSidecarEntries(parent.value.sidecar, hubReviewBranch(parent.value));
   const entry = createHubReturn(root, {
     householdId: parent.value.entry.householdId,
     taxYear: parentTaxYear,

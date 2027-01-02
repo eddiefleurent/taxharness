@@ -32,7 +32,7 @@ describe("Declarative PTET rules registry", () => {
       const rule = ptetRuleFor(code);
       expect(rule?.state).toBe(code);
       expect(["addback", "exclusion", "none"]).toContain(rule?.addbackTreatment);
-      expect(["when_ostc_creditable", "all_out_of_state", "none"]).toContain(rule?.outOfStateAddbackTreatment);
+      expect(["when_ostc_creditable", "when_ostc_claimed", "all_out_of_state", "none"]).toContain(rule?.outOfStateAddbackTreatment);
       expect(["refundable", "nonrefundable_carryforward", "nonrefundable_no_carryforward", "none"]).toContain(rule?.creditRefundability);
       expect(["allowed", "substantially_similar", "disallowed"]).toContain(rule?.ostcCreditability);
     }

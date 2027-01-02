@@ -75,6 +75,32 @@ interface Status4Split {
   primaryAgiCents: number;
 }
 
+function arSpouseDependentCareAddbackCents(
+  input: TaxReturnInput,
+  dependentCareAddbackCents: number,
+  applyRate: ApplyRate,
+): readonly [number, number] {
+  if (dependentCareAddbackCents <= 0) return [0, 0];
+  const netBox10For = (owner: "primary" | "spouse") =>
+    sumSafeCents(
+      input.w2s
+        .filter((w) => w.owner === owner)
+        .map((w) =>
+          Math.max(0, sumSafeCents([w.box10DependentCareBenefitsCents ?? 0, -(w.dependentCareBenefitsIncludedInBox1Cents ?? 0)])),
+        ),
+    );
+  const primaryBox10 = netBox10For("primary");
+  const spouseBox10 = netBox10For("spouse");
+  const w2Box10 = sumSafeCents([primaryBox10, spouseBox10]);
+  if (w2Box10 <= 0) return [0, 0];
+  const unattributed = Math.max(0, input.employerDependentCareBenefitsCents);
+  const totalBenefits = sumSafeCents([w2Box10, unattributed]);
+  const attributedPool =
+    unattributed > 0 ? applyRate(dependentCareAddbackCents, BigInt(w2Box10), BigInt(totalBenefits)) : dependentCareAddbackCents;
+  const primaryAddback = applyRate(attributedPool, BigInt(primaryBox10), BigInt(w2Box10));
+  return [primaryAddback, sumSafeCents([attributedPool, -primaryAddback])];
+}
+
 export function status4SplitTaxCents(
   input: TaxReturnInput,
   netAgiCents: number,
@@ -86,6 +112,7 @@ export function status4SplitTaxCents(
   primaryCapitalGainLossCents = 0,
   spouseCapitalGainLossCents = 0,
   ltcgExemptionCents = 0,
+  dependentCareAddbackCents = 0,
 ): Status4Split | null {
   if (filerCount(input) !== 2) return null;
   const posPrimaryCap = Math.max(0, primaryCapitalGainLossCents);
@@ -98,14 +125,21 @@ export function status4SplitTaxCents(
     ltcgExemptionCents > 0 && wSum > 0 ? Math.min(posPrimaryCap, applyRate(ltcgExemptionCents, BigInt(wPrimary), BigInt(wSum))) : 0;
   const spouseCapExcl = Math.min(posSpouseCap, Math.max(0, sumSafeCents([ltcgExemptionCents, -basePrimaryExcl])));
   const primaryCapExcl = Math.min(posPrimaryCap, Math.max(0, sumSafeCents([ltcgExemptionCents, -spouseCapExcl])));
+  const [primaryDependentCareAddbackCents, spouseDependentCareAddbackCents] = arSpouseDependentCareAddbackCents(
+    input,
+    dependentCareAddbackCents,
+    applyRate,
+  );
   const primaryAttributed = sumSafeCents([
     arSpouseEarnedCents(input, "primary", applyRate),
+    primaryDependentCareAddbackCents,
     primaryRetirementAfterExemptionCents,
     primaryCapitalGainLossCents,
     -primaryCapExcl,
   ]);
   const spouseAttributed = sumSafeCents([
     arSpouseEarnedCents(input, "spouse", applyRate),
+    spouseDependentCareAddbackCents,
     spouseRetirementAfterExemptionCents,
     spouseCapitalGainLossCents,
     -spouseCapExcl,
