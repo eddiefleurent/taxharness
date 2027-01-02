@@ -1,7 +1,7 @@
 import { sumSafeCents } from "../tax/core/money.js";
 import type { CapitalLot } from "../tax/core/schemas.js";
 import { isCapitalOr1099DaHeaderRow, parseCapitalRows, readCsv } from "./broker-csv.js";
-import { type BrokerDialect, columnsFor, detectBrokerDialect } from "./broker-dialects.js";
+import { type BrokerDialect, columnsFor, DTI_HEADERS, detectBrokerDialect, normalizeHeader } from "./broker-dialects.js";
 import { createRowBudget, enforceRowsBounds, type ParserBounds, type RowBudget, resolveParserBounds } from "./row-limit.js";
 import { parseTxf } from "./txf.js";
 
@@ -97,7 +97,8 @@ function missingColumns(header: string[]): string[] {
   if (cols.description < 0 && cols.symbol < 0 && cols.assetName < 0) missing.push("description");
   if (cols.sold < 0) missing.push("date sold");
   if (cols.proceeds < 0) missing.push("proceeds");
-  if (cols.basis < 0 && !cols.has1099DaFormHeaders) missing.push("cost basis");
+  const hasDtiHeader = header.some((cell) => DTI_HEADERS.has(normalizeHeader(cell)));
+  if (cols.basis < 0 && !cols.has1099DaFormHeaders && !hasDtiHeader) missing.push("cost basis");
   return missing;
 }
 

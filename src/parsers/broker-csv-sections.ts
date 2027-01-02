@@ -8,6 +8,7 @@ import {
   createActiveSection,
   inferDefaultSource,
 } from "./broker-csv-checks.js";
+import { createCsvIncomeSectionProcessor } from "./broker-csv-income-section.js";
 import {
   type BrokerDialect,
   type CapitalColumns,
@@ -195,6 +196,7 @@ export function createCsvSectionProcessor(
   const warnings: string[] = [];
   const warnedMissingCoverage = new Set<ActiveSection>();
   const warnedOtherForms = new Set<string>();
+  const incomeProcessor = createCsvIncomeSectionProcessor(broker, options);
   let nextBlockId = 0;
   let activeBlock: ActiveCsvBlock | undefined;
   let firstDialect: BrokerDialect | undefined;
@@ -280,6 +282,7 @@ export function createCsvSectionProcessor(
 
     if (isHeader) {
       if (activeBlock && row.join("\u0000").toLowerCase() === activeBlock.headerKey) return;
+      incomeProcessor.closeSection();
       openBlock(row, nextBlockId++, true);
       return;
     }
@@ -304,6 +307,7 @@ export function createCsvSectionProcessor(
       applySectionBanner(sectionState, banner, i, isDigitalContext);
       if (sectionState.context === "other" && sectionState.otherForm) {
         activeBlock = undefined;
+        incomeProcessor.closeSection();
         if (!warnedOtherForms.has(sectionState.otherForm)) {
           warnedOtherForms.add(sectionState.otherForm);
           warnings.push(`${label}: unsupported ${sectionState.otherForm} section ignored; enter manually if applicable`);
@@ -312,20 +316,20 @@ export function createCsvSectionProcessor(
       }
       if (banner.context === "div" || banner.context === "int") {
         activeBlock = undefined;
-        const formLabel = banner.context === "div" ? "1099-DIV" : "1099-INT";
-        if (!warnedOtherForms.has(formLabel)) {
-          warnedOtherForms.add(formLabel);
-          warnings.push(`${label}: unsupported untagged ${formLabel} section ignored; enter manually if applicable`);
-        }
+        incomeProcessor.openSection(banner.context, row, label);
         return;
       }
+      incomeProcessor.closeSection();
       if (prevHeaders && (!banner.context || banner.context === "b" || banner.context === "da")) {
         openBlock(prevHeaders, nextBlockId++, false);
       }
       return;
     }
 
-    if (!activeBlock) return;
+    if (!activeBlock) {
+      incomeProcessor.onRow(row, i);
+      return;
+    }
     const { preparedRow, appliedFallbackNotReported } = prepareRow(activeBlock, row);
     const beforeCount = capitalLots.length;
     parseRow(
@@ -351,7 +355,16 @@ export function createCsvSectionProcessor(
     }
   };
 
-  const finalize = (): CapitalCsvResult => ({ capitalLots, warnings, dialect: firstDialect });
+  const finalize = (): CapitalCsvResult => {
+    const income = incomeProcessor.finalize();
+    return {
+      capitalLots,
+      ...(income.form1099Ints.length > 0 ? { form1099Ints: income.form1099Ints } : {}),
+      ...(income.form1099Divs.length > 0 ? { form1099Divs: income.form1099Divs } : {}),
+      warnings: [...warnings, ...income.warnings],
+      dialect: firstDialect,
+    };
+  };
 
   return { onRow, finalize };
 }

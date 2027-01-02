@@ -5,7 +5,14 @@ import { createIbkrCsvAccumulator, isIbkrMultiSectionCsv } from "./broker-csv-ib
 import { parseCapitalLotRow } from "./broker-csv-lot-row.js";
 import { createCsvPrescanner, createCsvSectionProcessor } from "./broker-csv-sections.js";
 import { parseCapitalCsvStream } from "./broker-csv-stream.js";
-import { BASIS_HEADER_SET, DA_FORM_HEADERS, DESCRIPTION_HEADER_SET, normalizeHeader, PROCEEDS_HEADER_SET } from "./broker-dialects.js";
+import {
+  BASIS_HEADER_SET,
+  DA_FORM_HEADERS,
+  DESCRIPTION_HEADER_SET,
+  DTI_HEADERS,
+  normalizeHeader,
+  PROCEEDS_HEADER_SET,
+} from "./broker-dialects.js";
 import { findIbkrOrderCategoriesByHeader } from "./ibkr-cent-total.js";
 import { enforceRowsBounds, resolveParserBounds } from "./row-limit.js";
 
@@ -41,7 +48,9 @@ function matchesCapitalHeaderRow(row: string[], allow1099DaWithoutBasis: boolean
     if (!hasDescription && DESCRIPTION_HEADER_SET.has(normalized)) hasDescription = true;
     if (!hasProceeds && PROCEEDS_HEADER_SET.has(normalized)) hasProceeds = true;
     if (!hasBasis && BASIS_HEADER_SET.has(normalized)) hasBasis = true;
-    if (allow1099DaWithoutBasis && !has1099DaFormHeader && DA_FORM_HEADERS.has(normalized)) has1099DaFormHeader = true;
+    if (allow1099DaWithoutBasis && !has1099DaFormHeader && (DA_FORM_HEADERS.has(normalized) || DTI_HEADERS.has(normalized))) {
+      has1099DaFormHeader = true;
+    }
     if (!hasDescription) {
       if (normalized === "currency") hasCurrency = true;
       else if (normalized === "datereceived" || normalized === "datedisposed") hasCurrencyDate = true;

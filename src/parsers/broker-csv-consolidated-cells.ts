@@ -111,14 +111,22 @@ function resolveIdentityColumns(headerIndex: ReadonlyMap<string, number>, mapped
   };
 }
 
-export function resolveConsolidatedDivColumns(headers: readonly string[]): ConsolidatedDivColumns {
+export function resolveConsolidatedDivColumns(headers: readonly string[], tagged = true): ConsolidatedDivColumns {
   const headerIndex = indexHeaderColumns(headers);
-  const mappedIndices = new Set<number>([0]);
+  const mappedIndices = tagged ? new Set<number>([0]) : new Set<number>();
   const mapCol = (...names: string[]) => resolveMappedIndex(headerIndex, mappedIndices, names);
   return {
     ...resolveIdentityColumns(headerIndex, mappedIndices),
-    box1a: mapCol("ordinarydiv", "totalordinarydividends"),
-    box1b: mapCol("qualifieddiv", "qualifieddividends"),
+    box1a: mapCol(
+      "ordinarydiv",
+      "ordinarydividends",
+      "totalordinarydividends",
+      "1aordinarydividends",
+      "box1aordinarydividends",
+      "1atotalordinarydividends",
+      "box1atotalordinarydividends",
+    ),
+    box1b: mapCol("qualifieddiv", "qualifieddividends", "1bqualifieddividends", "box1bqualifieddividends"),
     box2a: mapCol("totalcapgain", "capitalgaindistributions"),
     box2b: resolveMappedIndex(headerIndex, mappedIndices, BOX2B_COLS),
     box2d: resolveMappedIndex(headerIndex, mappedIndices, BOX2D_COLS),
@@ -133,13 +141,13 @@ export function resolveConsolidatedDivColumns(headers: readonly string[]): Conso
   };
 }
 
-export function resolveConsolidatedIntColumns(headers: readonly string[]): ConsolidatedIntColumns {
+export function resolveConsolidatedIntColumns(headers: readonly string[], tagged = true): ConsolidatedIntColumns {
   const headerIndex = indexHeaderColumns(headers);
-  const mappedIndices = new Set<number>([0]);
+  const mappedIndices = tagged ? new Set<number>([0]) : new Set<number>();
   const mapCol = (...names: string[]) => resolveMappedIndex(headerIndex, mappedIndices, names);
   return {
     ...resolveIdentityColumns(headerIndex, mappedIndices),
-    box1: mapCol("intincome", "interestincome"),
+    box1: mapCol("intincome", "interestincome", "taxableinterest", "1interestincome", "box1interestincome"),
     box2: mapCol("earlywithdrawalpenalty", "earlywdpenalty"),
     box3: mapCol("intusbonds", "ustreasuryinterest"),
     box4: mapCol("fedtaxwh", "federalincometaxwithheld"),

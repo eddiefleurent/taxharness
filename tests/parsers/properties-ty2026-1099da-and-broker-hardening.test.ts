@@ -2,6 +2,7 @@ import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { parseMoneyCents } from "../../src/parsers/amount.js";
 import { parseBrokerCsv, parseCapitalCsv, parseCapitalRows, readCsv } from "../../src/parsers/broker-csv.js";
+import { validateBrokerCsv } from "../../src/parsers/broker-export-validate.js";
 import { parseExcel1099 } from "../../src/parsers/excel.js";
 import { sumSafeCents } from "../../src/tax/core/money.js";
 import { calculateReturn } from "../../src/tax/engine.js";
@@ -457,6 +458,129 @@ describe("TY2026 Form 1099-DA and multi-broker CSV/XLSX parser hardening", () =>
           expect(res.warnings.some((w) => /invalid acquired date/i.test(w))).toBe(true);
           expect(res.warnings.some((w) => /invalid sold date/i.test(w))).toBe(true);
         }
+      },
+    });
+  });
+
+  it("accepts DTI purchase-history CSVs as crypto acquisitions while recognizing gross-proceeds-only DTI disposition tables", async () => {
+    const dtis = [
+      { code: "4H95J0R2X", name: "Bitcoin" },
+      { code: "X9J9K872S", name: "Ethereum" },
+      { code: "20J63Z4N3", name: "Solana" },
+    ] as const;
+
+    await runAsyncProperty({
+      name: "dti purchase imports and gross-proceeds-only 1099-da tables",
+      runs: 20,
+      baseSeed: 0x2026_da05,
+      generate: (rng) => ({
+        asset: rng.pick(dtis),
+        dtiHeader: rng.pick(["DTI", "DTI Code", "Digital Token Identifier"] as const),
+        basis: rng.cents(1_000, 200_000),
+        proceeds: rng.cents(1_000, 200_000),
+      }),
+      check: async ({ asset, dtiHeader, basis, proceeds }) => {
+        const purchaseCsv = [
+          `Date Acquired,Asset,Quantity,Cost Basis,${q(dtiHeader)}`,
+          `2026-01-15,${asset.name},0.5,${q(usd(basis))},${asset.code}`,
+        ].join("\n");
+        const acqRes = parseCsvAllModes(purchaseCsv, "Brokerage", "purchases.csv");
+        expect(acqRes.capitalLots).toHaveLength(0);
+        expect(acqRes.capitalAcquisitions).toHaveLength(1);
+        expect(acqRes.capitalAcquisitions?.[0]).toMatchObject({
+          source: "crypto",
+          symbol: asset.code,
+          quantity: 0.5,
+          dateAcquired: "2026-01-15",
+          costBasisCents: basis,
+        });
+
+        const saleHeader = [dtiHeader, "Asset Name", "Quantity", "Date Acquired", "Date Sold", "Proceeds"];
+        const saleRow = [asset.code, asset.name, "0.5", "2024-01-10", "2025-11-15", usd(proceeds)];
+        const saleCsv = [saleHeader.map(q).join(","), saleRow.map(q).join(",")].join("\n");
+        const csvSale = parseCsvAllModes(saleCsv, "Brokerage", "dti-sales.csv");
+        const xlsxSale = await parseExcel1099(makeXlsx([{ name: "Dispositions", rows: [saleHeader, saleRow] }]), {
+          broker: "Brokerage",
+          filename: "dti-sales.xlsx",
+        });
+        for (const res of [csvSale, xlsxSale]) {
+          expect(res.capitalLots).toHaveLength(1);
+          expect(res.capitalLots[0]).toMatchObject({
+            source: "crypto",
+            symbol: asset.code,
+            proceedsCents: proceeds,
+            costBasisCents: 0,
+            covered: false,
+          });
+          expect(res.warnings.some((w) => /missing cost basis/i.test(w))).toBe(true);
+        }
+        const validated = validateBrokerCsv(saleCsv, "robinhood", "dti-sales.csv");
+        expect(validated.ok).toBe(true);
+        expect(validated.missingColumns).toEqual([]);
+        expect(validated.lotCount).toBe(1);
+      },
+    });
+  });
+
+  it("parses untagged 1099-DIV and 1099-INT tables and box rows after capital lots and warns on unrecognized income sections", () => {
+    runProperty({
+      name: "untagged 1099-div and 1099-int sections after capital lots",
+      runs: 24,
+      baseSeed: 0x2026_da06,
+      generate: (rng) => ({
+        form: rng.pick(["DIV", "INT"] as const),
+        layout: rng.pick(["two_col_table", "multi_col_table", "box_rows"] as const),
+        banner: rng.pick(["bare", "form_prefix"] as const),
+        payer: rng.pick(["Vanguard", "Total Energies", "Ally Bank"] as const),
+        proceeds: rng.cents(1_000, 100_000),
+        basis: rng.cents(1_000, 100_000),
+        primaryCents: rng.cents(500, 50_000),
+        secondaryCents: rng.cents(100, 20_000),
+      }),
+      check: ({ form, layout, banner, payer, proceeds, basis, primaryCents, secondaryCents }) => {
+        const heading = banner === "bare" ? `1099-${form}` : `Form 1099-${form}`;
+        const lines = [
+          "Description,Date Acquired,Date Sold,Proceeds,Cost Basis,Covered",
+          `10 MSFT,2025-01-10,2026-04-20,${q(usd(proceeds))},${q(usd(basis))},Yes`,
+          heading,
+        ];
+        if (layout === "two_col_table") {
+          lines.push(form === "DIV" ? "Payer,Ordinary Div" : "Payer,Interest Income");
+          lines.push(`${q(payer)},${q(usd(primaryCents))}`);
+          lines.push(`Grand Total,${q(usd(primaryCents))}`);
+        } else if (layout === "multi_col_table") {
+          lines.push(form === "DIV" ? "Payer,Ordinary Dividends,Qualified Dividends" : "Payer,Interest Income,US Treasury Interest");
+          lines.push(`${q(payer)},${q(usd(primaryCents))},${q(usd(secondaryCents))}`);
+        } else {
+          lines.push(`Payer,${q(payer)}`);
+          lines.push(form === "DIV" ? `Ordinary Dividends,${q(usd(primaryCents))}` : `Interest Income,${q(usd(primaryCents))}`);
+          if (form === "DIV") lines.push(`Qualified Dividends,${q(usd(secondaryCents))}`);
+          else lines.push(`US Treasury Interest,${q(usd(secondaryCents))}`);
+        }
+        const res = parseCsvAllModes(lines.join("\n"), "Brokerage", "mixed.csv");
+        expect(res.capitalLots).toHaveLength(1);
+        expect(res.capitalLots[0]?.proceedsCents).toBe(proceeds);
+        if (form === "DIV") {
+          expect(res.form1099Divs).toHaveLength(1);
+          expect(res.form1099Divs?.[0]?.payer).toBe(payer);
+          expect(res.form1099Divs?.[0]?.box1aOrdinaryDividendsCents).toBe(primaryCents);
+          if (layout !== "two_col_table") expect(res.form1099Divs?.[0]?.box1bQualifiedDividendsCents).toBe(secondaryCents);
+        } else {
+          expect(res.form1099Ints).toHaveLength(1);
+          expect(res.form1099Ints?.[0]?.payer).toBe(payer);
+          expect(res.form1099Ints?.[0]?.box1InterestCents).toBe(primaryCents);
+          if (layout !== "two_col_table") expect(res.form1099Ints?.[0]?.box3UsTreasuryInterestCents).toBe(secondaryCents);
+        }
+        const unsupportedCsv = [
+          "Description,Date Acquired,Date Sold,Proceeds,Cost Basis,Covered",
+          `10 MSFT,2025-01-10,2026-04-20,${q(usd(proceeds))},${q(usd(basis))},Yes`,
+          heading,
+          "Custom Field,Notes",
+          "Unmapped Entry,See Statement",
+        ].join("\n");
+        const unsupportedRes = parseCsvAllModes(unsupportedCsv, "Brokerage", "mixed-unsupported.csv");
+        expect(unsupportedRes.capitalLots).toHaveLength(1);
+        expect(unsupportedRes.warnings.some((w) => new RegExp(`1099-${form}`, "i").test(w) && /unsupported|ignored/i.test(w))).toBe(true);
       },
     });
   });

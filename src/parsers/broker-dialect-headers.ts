@@ -130,15 +130,15 @@ export const DA_FORM_HEADERS = new Set([
   "1099dastatus",
 ]);
 
+export const DTI_HEADERS = new Set(["dti", "dticode", "digitaltokenidentifier"]);
+
 export const DA_SPECIFIC_HEADERS = new Set([
   ...DA_FORM_HEADERS,
+  ...DTI_HEADERS,
   "digitalasset",
   "digitalassetcode",
   "digitalassetname",
   "costbasissource",
-  "dti",
-  "dticode",
-  "digitaltokenidentifier",
 ]);
 
 export const CRYPTO_HEADERS = new Set([
@@ -148,9 +148,7 @@ export const CRYPTO_HEADERS = new Set([
   "digitalasset",
   "digitalassetcode",
   "digitalassetname",
-  "dti",
-  "dticode",
-  "digitaltokenidentifier",
+  ...DTI_HEADERS,
   "wallet",
   "txhash",
   "txid",
