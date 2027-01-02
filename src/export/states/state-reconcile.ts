@@ -16,9 +16,10 @@ import { MD_502_2026_FIELD_OVERRIDES, MD_502_FIELDS } from "./md-502-field-map.j
 import { mi1040FieldForYear, mi1040TotalDueFieldForYear } from "./mi-year-amounts.js";
 import { mo1040FieldForYear } from "./mo-field-map.js";
 import { mtForm2FieldsForYear } from "./mt-form2-field-map.js";
+import { ne1040nFieldForYear } from "./ne-1040n-field-names.js";
 import { ohScheduleField2026 } from "./oh-schedule-lines.js";
 import { mtPyNrLines } from "./pynr-mountain-east-lines.js";
-import { MT_FORM2_2026_STATUS_RADIOS, MT_FORM2_SCH2_FIELDS } from "./pynr-mt-ne-field-maps.js";
+import { MT_FORM2_2026_STATUS_RADIOS, MT_FORM2_SCH2_FIELDS, ne1040nSch3FieldsForYear } from "./pynr-mt-ne-field-maps.js";
 import { ga500Sch3FieldsForYear } from "./pynr-oh-ga-mi-dc-field-maps.js";
 import {
   MD_505_2026_ITEMIZED_CHECKBOX,
@@ -196,6 +197,27 @@ function resolveStateReconcileDescriptor(spec: StateTemplateSpec, taxYear?: numb
         subtract: check.subtract?.map(ref),
         equals: check.equals && (typeof check.equals !== "string" && "length" in check.equals ? check.equals.map(ref) : ref(check.equals)),
       })),
+    };
+  }
+  if (spec.key === "ne_1040n" && taxYear === 2026) {
+    const rename = (field: string) => ne1040nFieldForYear(field, taxYear);
+    const ref = (value: StateFieldRef) => (typeof value === "string" ? rename(value) : value);
+    return {
+      ...spec.reconcile,
+      fields: spec.reconcile.fields?.map((check) => ({ ...check, field: rename(check.field) })),
+      arithmetic: spec.reconcile.arithmetic?.map((check) => ({
+        ...check,
+        add: check.add.map(ref),
+        subtract: check.subtract?.map(ref),
+        equals: check.equals && (typeof check.equals !== "string" && "length" in check.equals ? check.equals.map(ref) : ref(check.equals)),
+      })),
+    };
+  }
+  if (spec.key === "ne_1040n_sch3" && taxYear === 2026) {
+    const F = ne1040nSch3FieldsForYear(taxYear);
+    return {
+      ...spec.reconcile,
+      arithmetic: [...(spec.reconcile.arithmetic ?? []), { label: "ne_ratio_numerator", add: [F.ratioNumeratorA], equals: F.neAgi3 }],
     };
   }
   if (spec.key === "oh_it1040" && is2026OrLater) {

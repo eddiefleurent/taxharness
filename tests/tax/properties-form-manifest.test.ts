@@ -223,6 +223,8 @@ describe("single declarative PDF form manifest invariants", () => {
       "mi_schnr",
       "ia_1040",
       "ia_126",
+      "ne_1040n",
+      "ne_1040n_sch3",
     ]);
     expect(stateAmendment2026).toEqual(["az_140x", "wi_schedule_ar", "ga_500x", "ia_102"]);
     expect(voucher2026).toContain("f4868");
@@ -243,6 +245,7 @@ describe("single declarative PDF form manifest invariants", () => {
       "MO",
       "MI",
       "IA",
+      "NE",
     ]);
     expect(new Set(all2026Keys).size).toBe(all2026Keys.length);
     expect(Object.keys(manifest2026.downloads).sort()).toEqual([...all2026Keys].sort());

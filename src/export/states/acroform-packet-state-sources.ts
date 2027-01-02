@@ -14,13 +14,14 @@ import { MS_80105_FIELDS } from "./ms-field-map.js";
 import { MT_FORM2_FIELDS } from "./mt-form2-field-map.js";
 import { NC_D400_FIELDS } from "./nc-field-maps.js";
 import { ND_ND1_FIELDS } from "./nd-ri-field-maps.js";
+import { ne1040nFieldForYear } from "./ne-1040n-field-names.js";
 import { NE_1040N_FIELDS } from "./ne-ky-in-field-maps.js";
 import { NY_IT201_FIELDS } from "./ny-field-maps.js";
 import { ohScheduleField2026 } from "./oh-schedule-lines.js";
 import { OK_511_FIELDS } from "./ok-sc-wv-field-maps.js";
 import { OR_40_FIELDS } from "./or-field-map.js";
 import { DC_D40_PART_YEAR_FIELDS } from "./pynr-mi-dc-field-maps.js";
-import { MT_FORM2_SCH2_FIELDS } from "./pynr-mt-ne-field-maps.js";
+import { MT_FORM2_SCH2_FIELDS, NE_1040N_SCH3_FIELDS, ne1040nSch3FieldsForYear } from "./pynr-mt-ne-field-maps.js";
 import { GA_500_SCH3_FIELDS } from "./pynr-oh-ga-mi-dc-field-maps.js";
 import { RI_RI1040_FIELDS } from "./ri-field-map.js";
 import { CA_540_FIELDS, MA_FORM1_FIELDS, VA_760_FIELDS } from "./state-field-maps.js";
@@ -317,8 +318,15 @@ export const STATE_FORM_SOURCES: readonly FormSource[] = [
   ]),
 ];
 
-export function applyOhIt1040Fields2026(entry: FormSource): FormSource {
-  return entry.key === "oh_it1040" ? { ...entry, signature: entry.signature.map(ohScheduleField2026) } : entry;
+export function applyStateFields2026(entry: FormSource, taxYear: number): FormSource {
+  if (entry.key === "oh_it1040") return { ...entry, signature: entry.signature.map(ohScheduleField2026) };
+  if (taxYear !== 2026) return entry;
+  if (entry.key === "ne_1040n") return { ...entry, signature: entry.signature.map((field) => ne1040nFieldForYear(field, taxYear)) };
+  if (entry.key === "ne_1040n_sch3") {
+    const field = ne1040nSch3FieldsForYear(taxYear).ratioNumeratorA;
+    return { ...entry, signature: entry.signature.map((name) => (name === NE_1040N_SCH3_FIELDS.ratioNumeratorA ? field : name)) };
+  }
+  return entry;
 }
 
 export function applyMo1040FieldsForYear(entry: FormSource, taxYear: number): FormSource {
@@ -345,7 +353,7 @@ export function stateFormSourcesForYear(taxYear: number): readonly FormSource[] 
   if (taxYear < 2026) return STATE_FORM_SOURCES;
   return STATE_FORM_SOURCES.map((entry) => {
     if (entry.key === "de_pit_res") return dePitResSourceForYear(taxYear);
-    const renamed = applyOhIt1040Fields2026(taxYear === 2026 ? applyMi1040Fields2026(entry) : entry);
+    const renamed = applyStateFields2026(taxYear === 2026 ? applyMi1040Fields2026(entry) : entry, taxYear);
     return applyMo1040FieldsForYear(renamed, taxYear);
   });
 }

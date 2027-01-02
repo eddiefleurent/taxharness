@@ -16,7 +16,8 @@
     "OH": { "fullYear": "IT 1040", "partYear": "IT 1040 + Schedule IT NRC", "nonresident": "IT 1040 + Schedule IT NRC" },
     "MO": { "fullYear": "MO-1040", "partYear": "MO-1040 + MO-NRI", "nonresident": "MO-1040 + MO-NRI" },
     "MI": { "fullYear": "MI-1040", "partYear": "MI-1040 + Schedule NR", "nonresident": "MI-1040 + Schedule NR" },
-    "IA": { "fullYear": "IA 1040", "partYear": "IA 1040 + IA 126", "nonresident": "IA 1040 + IA 126" }
+    "IA": { "fullYear": "IA 1040", "partYear": "IA 1040 + IA 126", "nonresident": "IA 1040 + IA 126" },
+    "NE": { "fullYear": "1040N", "partYear": "1040N + Schedule III", "nonresident": "1040N + Schedule III" }
   },
   "federal": {
     "core": {
@@ -115,7 +116,9 @@
       "mi_1040": "MI",
       "mi_schnr": "MI",
       "ia_1040": "IA",
-      "ia_126": "IA"
+      "ia_126": "IA",
+      "ne_1040n": "NE",
+      "ne_1040n_sch3": "NE"
     },
     "creditSchedules": {},
     "amendment": {
@@ -139,7 +142,8 @@
         "de_pit_res",
         "oh_it1040",
         "mo_1040",
-        "mi_1040"
+        "mi_1040",
+        "ne_1040n"
       ],
       "residency": [
         "nj_1040",
@@ -165,7 +169,9 @@
         "mi_1040",
         "mi_schnr",
         "ia_1040",
-        "ia_126"
+        "ia_126",
+        "ne_1040n",
+        "ne_1040n_sch3"
       ]
     }
   },
@@ -799,6 +805,20 @@
       "category": "state_amendment",
       "url": "https://revenue.iowa.gov/media/2785/download?inline=",
       "sha256": "da8702e92f4870d53166ef6b8eadfe210b9407d36c6a9456a524027a054a077f"
+    },
+    "ne_1040n": {
+      "file": "states/ne_1040n.pdf",
+      "jurisdiction": "NE",
+      "category": "state_official",
+      "url": "https://revenue.nebraska.gov/sites/default/files/doc/tax-forms/2026/f_1040n.pdf",
+      "sha256": "eb3b5a314d6acbcac2355cf16bbc21e097e8d186997709ba238f60e86dbbeda4"
+    },
+    "ne_1040n_sch3": {
+      "file": "states/ne_1040n_sch3.pdf",
+      "jurisdiction": "NE",
+      "category": "state_official",
+      "url": "https://revenue.nebraska.gov/sites/default/files/doc/tax-forms/2026/f_1040n_schs.pdf",
+      "sha256": "eeaec4a4a380a362d45dcd2dc7a51b2d49affdb0dd0ca9149c951f1a27bb133c"
     }
   }
 }

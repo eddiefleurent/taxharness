@@ -1,3 +1,4 @@
+import { ne1040nFieldForYear } from "../states/ne-1040n-field-names.js";
 import { NJ_1040X_FIELDS as NJ } from "./state-amendment-nj-map.js";
 
 export interface LineSumTerm {
@@ -23,6 +24,18 @@ const term = (field: string, sign: 1 | -1 = 1, negField?: string, centsField?: s
 });
 const terms = (fields: readonly string[]): LineSumTerm[] => fields.map((f) => term(f));
 const sumCheck = (label: string, left: readonly LineSumTerm[], right: readonly LineSumTerm[]): LineSumCheck => ({ label, left, right });
+
+export function neAmendmentLineSumsForYear(taxYear: number): readonly LineSumCheck[] {
+  if (taxYear !== 2026) return RESIDENT_AMENDMENT_LINE_SUMS.NE;
+  const rename = (field: string) => ne1040nFieldForYear(field, taxYear);
+  const renameTerm = (item: LineSumTerm): LineSumTerm => ({ ...item, field: rename(item.field) });
+  return RESIDENT_AMENDMENT_LINE_SUMS.NE.map((check) => ({
+    ...check,
+    label: check.label.replace(/Line (\d+)/g, (_match, line: string) => `Line ${rename(line)}`),
+    left: check.left.map(renameTerm),
+    right: check.right.map(renameTerm),
+  }));
+}
 const coq = (n: number, sign: 1 | -1 = 1) => term(`Form Question ${n}`, sign);
 const RI_P2 = "topmostSubform[0].Page2[0].";
 const riTerm = (name: string, sign: 1 | -1 = 1, centsName?: string): LineSumTerm =>

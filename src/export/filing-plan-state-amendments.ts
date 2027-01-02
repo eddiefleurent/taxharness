@@ -32,6 +32,11 @@ const mtAmendmentAttachment = (taxYear?: number): string => {
   return `Form 2 with Amended box checked, Lines ${paidLine} and ${overpaymentLine}, and Schedule V completed.`;
 };
 
+const neAmendmentAttachment = (taxYear?: number): string => {
+  const lineRange = (taxYear ?? 2025) >= 2026 ? "53-56" : "52-55";
+  return `Form 1040N with Amended box checked, Lines ${lineRange}, and page 3 explanation.`;
+};
+
 function rule(
   filingMode: StateAmendmentFilingMode,
   formNumber: string,
@@ -311,7 +316,9 @@ export function stateAmendmentAttachmentsFor(
   residency: "full_year" | "part_year" | "nonresident" = "full_year",
   taxYear?: number,
 ): readonly string[] {
-  if (code.toUpperCase() === "MT") return with3(mtAmendmentAttachment(taxYear));
+  const upper = code.toUpperCase();
+  if (upper === "MT") return with3(mtAmendmentAttachment(taxYear));
+  if (upper === "NE") return with2(neAmendmentAttachment(taxYear));
   const entry = stateAmendmentRuleFor(code);
   if (!entry) return [];
   if (residency !== "full_year" && entry.nonresidentRequiredAttachments) return entry.nonresidentRequiredAttachments;
