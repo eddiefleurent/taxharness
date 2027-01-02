@@ -242,6 +242,7 @@ for (let i = 0; i < cases.length; i += 1) {
     );
     assertEq(i, c.kind, "adbExcludedCents", adb.result.excludedCents, e.adbExcludedCents);
     assertEq(i, c.kind, "adbTaxableExcessCents", adb.result.taxableExcessCents, e.adbTaxableExcessCents);
+    assertEq(i, c.kind, "ltcEnteredCents", med.ltcEnteredCents, e.ltcAllowedCents + e.ltcDisallowedCents);
     assertEq(i, c.kind, "ltcAllowedCents", med.ltcAllowedCents, e.ltcAllowedCents);
     assertEq(i, c.kind, "ltcDisallowedCents", med.ltcDisallowedCents, e.ltcDisallowedCents);
     assertEq(i, c.kind, "homeImprovementsAllowedCents", med.homeImprovementsAllowedCents, e.homeImprovementsAllowedCents);

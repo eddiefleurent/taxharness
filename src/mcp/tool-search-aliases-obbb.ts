@@ -1,0 +1,33 @@
+export const OBBB_DEDUCTION_ALIASES: readonly string[] = [
+  "obbb",
+  "obbba",
+  "schedule 1-a",
+  "schedule 1a",
+  "1-a",
+  "no tax on tips",
+  "tips",
+  "tips deduction",
+  "qualified tips",
+  "overtime",
+  "no tax on overtime",
+  "overtime deduction",
+  "qualified overtime",
+  "auto loan interest",
+  "car loan interest",
+  "senior deduction",
+  "non-itemizer charitable",
+  "charitable deduction",
+  "charitable",
+];
+
+export const OBBB_EXPLAIN_ALIASES: readonly string[] = [
+  "obbb",
+  "obbba",
+  "schedule 1-a",
+  "schedule 1a",
+  "1-a",
+  "no tax on tips",
+  "no tax on overtime",
+  "auto loan interest",
+  "senior deduction",
+];

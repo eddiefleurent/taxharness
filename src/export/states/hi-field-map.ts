@@ -102,6 +102,9 @@ function pairs(list: ReadonlyArray<readonly [string, number]>): Record<string, s
   return Object.fromEntries(list.map(([field, cents]) => [field, w(cents)]));
 }
 
+export const hiN11AdditionsCents = (s: StateReturnResult): number =>
+  sumSafeCents([muniAddbackCentsOf(s), ptetAddbackCentsOf(s), stateLineCents(s, "IRC129-ADD") ?? 0]);
+
 export function mapHiN11Fields(input: TaxReturnInputDraft, s: StateReturnResult, r: TaxCalculationResult): FormFieldValues {
   const F = HI_N11_FIELDS;
   const joint = isJoint(input);
@@ -114,7 +117,9 @@ export function mapHiN11Fields(input: TaxReturnInputDraft, s: StateReturnResult,
   const hiAgi = lineOf(s, "20");
   const muniAddback = muniAddbackCentsOf(s);
   const ptetAddback = ptetAddbackCentsOf(s);
-  const totalAdditions = sumSafeCents([muniAddback, ptetAddback]);
+  const dependentCareAddback = lineOf(s, "IRC129-ADD");
+  const otherAdditions = sumSafeCents([ptetAddback, dependentCareAddback]);
+  const totalAdditions = hiN11AdditionsCents(s);
   const ptetCredit = ptetCreditAppliedCentsOf(s);
   const line12 = sumSafeCents([fedAgi, totalAdditions]);
   const totalSubtractions = Math.max(sumSafeCents([pension, ssSubtraction, treasury]), sumSafeCents([line12, -hiAgi]));
@@ -189,7 +194,7 @@ export function mapHiN11Fields(input: TaxReturnInputDraft, s: StateReturnResult,
     [F.federalAgi, fedAgi],
     [F.additionsWages, 0],
     [F.additionsBonds, muniAddback],
-    [F.additionsOther, ptetAddback],
+    [F.additionsOther, otherAdditions],
     [F.totalAdditions, totalAdditions],
     [F.line12, line12],
     [F.pensionSubtraction, pension],

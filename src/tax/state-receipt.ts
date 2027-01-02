@@ -77,10 +77,21 @@ export function stateReceipt(state: StateReturnResult | ApportionedStateReturn, 
   }
 
   const neCapCents = state.code === "NE" ? lineAmountCents(state, "8f") : 0;
+  const dcOosPtetAddbackCents = state.code === "DC" ? (state.outOfStatePtetAddbackCents ?? 0) : 0;
   const wi = state.code === "WI" ? wiCredits(state, residency === "full_year") : undefined;
   const ga529Cents = state.code === "GA" ? lineAmountCents(state, "S1 9") || lineAmountCents(state, "Sch 3 S1 9") : 0;
   const ga529Line = input.taxYear >= 2026 ? 10 : 9;
   const gaCredits = state.code === "GA" ? gaAppliedCredits(state.lines) : undefined;
+  if (dcOosPtetAddbackCents > 0) {
+    inputs.push(
+      fact(
+        "state.DC.out_of_state_ptet_addback",
+        "Out-of-state PTET federal deduction add-back (Form D-40)",
+        dcOosPtetAddbackCents,
+        "D.C. Code § 47-1803.02(a)(1)",
+      ),
+    );
+  }
   if (ga529Cents > 0) {
     inputs.push(
       fact(
@@ -170,6 +181,11 @@ export function stateReceipt(state: StateReturnResult | ApportionedStateReturn, 
     steps,
     notes: [
       `Residency: ${RESIDENCY_LABELS[residency]}.`,
+      ...(dcOosPtetAddbackCents > 0
+        ? [
+            "Federally deducted out-of-state pass-through entity taxes paid to states for which a D.C. Code § 47-1806.04(a) credit is claimed are added back to District AGI under D.C. Code § 47-1803.02(a)(1).",
+          ]
+        : []),
       ...(ga529Cents > 0
         ? [
             residency === "full_year"

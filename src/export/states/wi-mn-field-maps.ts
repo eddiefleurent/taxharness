@@ -311,11 +311,14 @@ export function mapWiForm1Fields(input: TaxReturnInputDraft, s: StateReturnResul
   };
 }
 
+export const mnM1AdditionsCents = (s: StateReturnResult): number =>
+  sumSafeCents([stateLineCents(s, "M1M-1") ?? 0, stateLineCents(s, "M1M-129") ?? 0, ptetAddbackCentsOf(s)]);
+
 export function mapMnM1Fields(input: TaxReturnInputDraft, s: StateReturnResult, r: TaxCalculationResult): FormFieldValues {
   const F = MN_M1_FIELDS;
   const line = (n: string): number => stateLineCents(s, n) ?? 0;
   const fedAgi = r.federal.agiCents;
-  const additions = sumSafeCents([line("M1M-1"), ptetAddbackCentsOf(s)]);
+  const additions = mnM1AdditionsCents(s);
   const afterAdditions = sumSafeCents([fedAgi, additions]);
   const deduction = line("4");
   const subtractions = sumSafeCents([line("3"), line("3a"), line("3b")]);

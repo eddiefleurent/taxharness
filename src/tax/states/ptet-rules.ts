@@ -2,7 +2,7 @@ import type { TaxYear } from "../core/schemas.js";
 import type { FilingStateCode } from "./types.js";
 
 export type PtetAddbackTreatment = "addback" | "exclusion" | "none";
-export type PtetOutOfStateAddbackTreatment = "when_ostc_creditable" | "all_out_of_state" | "none";
+export type PtetOutOfStateAddbackTreatment = "when_ostc_creditable" | "when_ostc_claimed" | "all_out_of_state" | "none";
 export type PtetCreditRefundability = "refundable" | "nonrefundable_carryforward" | "nonrefundable_no_carryforward" | "none";
 export type PtetOstcCreditability = "allowed" | "substantially_similar" | "disallowed";
 
@@ -13,6 +13,7 @@ export interface StatePtetRule {
   readonly sunsetYear?: number;
   readonly addbackTreatment: PtetAddbackTreatment;
   readonly outOfStateAddbackTreatment: PtetOutOfStateAddbackTreatment;
+  readonly outOfStateAddbackFirstEffectiveYear?: number;
   readonly creditRefundability: PtetCreditRefundability;
   readonly carryforwardYears?: number;
   readonly ostcCreditability: PtetOstcCreditability;
@@ -41,11 +42,13 @@ const noPtetRule = (
   state: FilingStateCode,
   ostcCreditability: PtetOstcCreditability,
   outOfStateAddbackTreatment: PtetOutOfStateAddbackTreatment = "none",
+  outOfStateAddbackFirstEffectiveYear?: number,
 ): StatePtetRule => ({
   state,
   hasPtet: false,
   addbackTreatment: "none",
   outOfStateAddbackTreatment,
+  ...(outOfStateAddbackFirstEffectiveYear !== undefined ? { outOfStateAddbackFirstEffectiveYear } : {}),
   creditRefundability: "none",
   ostcCreditability,
 });
@@ -57,7 +60,7 @@ export const PTET_RULES: Partial<Record<FilingStateCode, StatePtetRule>> = {
   CA: ptetRule("CA", 2021, "addback", "all_out_of_state", "nonrefundable_carryforward", "substantially_similar", 5),
   CO: ptetRule("CO", 2018, "addback", "when_ostc_creditable", "refundable", "allowed"),
   CT: ptetRule("CT", 2018, "none", "when_ostc_creditable", "refundable", "substantially_similar"),
-  DC: noPtetRule("DC", "disallowed"),
+  DC: noPtetRule("DC", "disallowed", "when_ostc_claimed", 2026),
   DE: noPtetRule("DE", "disallowed"),
   GA: ptetRule("GA", 2022, "exclusion", "none", "none", "allowed"),
   HI: ptetRule("HI", 2023, "addback", "none", "nonrefundable_no_carryforward", "disallowed"),
@@ -111,6 +114,9 @@ export function ptetOstcCreditabilityFor(state: FilingStateCode): PtetOstcCredit
   return PTET_RULES[state]?.ostcCreditability ?? "disallowed";
 }
 
-export function ptetOutOfStateAddbackTreatmentFor(state: FilingStateCode): PtetOutOfStateAddbackTreatment {
-  return PTET_RULES[state]?.outOfStateAddbackTreatment ?? "none";
+export function ptetOutOfStateAddbackTreatmentFor(state: FilingStateCode, taxYear: TaxYear = 2025): PtetOutOfStateAddbackTreatment {
+  const rule = PTET_RULES[state];
+  if (!rule) return "none";
+  if (rule.outOfStateAddbackFirstEffectiveYear !== undefined && taxYear < rule.outOfStateAddbackFirstEffectiveYear) return "none";
+  return rule.outOfStateAddbackTreatment;
 }

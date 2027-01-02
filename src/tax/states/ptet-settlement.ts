@@ -20,6 +20,7 @@ import {
   type PtetOstcCreditability,
   type PtetOutOfStateAddbackTreatment,
   ptetOstcCreditabilityFor,
+  ptetOutOfStateAddbackTreatmentFor,
   ptetRuleFor,
 } from "./ptet-rules.js";
 import { emptyNcD400, uncalculatedStateResult } from "./tier-zero.js";
@@ -77,7 +78,7 @@ export function computeStatePtetSummary(
   const elections = matchingK1PtetElections(input, stateCode);
   const activeInYear = isPtetActiveInYear(stateCode, input.taxYear);
   const addbackTreatment: PtetAddbackTreatment = rule?.addbackTreatment ?? "none";
-  const outOfStateAddbackTreatment: PtetOutOfStateAddbackTreatment = rule?.outOfStateAddbackTreatment ?? "none";
+  const outOfStateAddbackTreatment: PtetOutOfStateAddbackTreatment = ptetOutOfStateAddbackTreatmentFor(stateCode, input.taxYear);
   const creditRefundability: PtetCreditRefundability = rule?.creditRefundability ?? "none";
   const outOfStateAddbackCents = computeOutOfStatePtetAddback(input, stateCode, math, confirmedOstcStates).outOfStateAddbackCents;
   if (elections.length === 0 || !activeInYear) {
