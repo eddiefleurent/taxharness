@@ -17,11 +17,10 @@ import type { StateAmendmentFieldInput } from "../states/state-field-map-kit.js"
 import { sha256Hex } from "../workpaper/workpaper-bundle.js";
 import {
   CA_540_AMENDED_CHECKBOX,
-  CA_SCHX_FIELDS,
   IL_1040X_FIELDS,
   mapCa540AmendedFields,
-  mapCaSchXFields,
   mapIl1040XFields,
+  planCaSchXEntry,
 } from "./state-amendment-ca-il-maps.js";
 import { mapNj1040XFields, NJ_1040X_FIELDS } from "./state-amendment-nj-map.js";
 import { mapNyIt201XFields, NY_IT201X_FIELDS } from "./state-amendment-ny-nj-maps.js";
@@ -91,23 +90,10 @@ function planOfficialStateAmendedForms(args: {
   }
   const amendInput = amendmentFieldInputFor(stateReport, report);
   if (code === "CA") {
-    const schX = mapCaSchXFields(afterState, stateReport, report);
     const f540 = mapCa540AmendedFields(input, afterState, after);
     return {
       entries: [
-        {
-          templateKey: "ca_schx",
-          label: "CA Schedule X",
-          values: schX,
-          pageIndices: [0],
-          reconcileFields: [
-            [CA_SCHX_FIELDS.amountOwedAmended, schX.text[CA_SCHX_FIELDS.amountOwedAmended] ?? "0"],
-            [CA_SCHX_FIELDS.priorOverpayment, schX.text[CA_SCHX_FIELDS.priorOverpayment] ?? "0"],
-            [CA_SCHX_FIELDS.priorPaid, schX.text[CA_SCHX_FIELDS.priorPaid] ?? "0"],
-            [CA_SCHX_FIELDS.additionalOwed, schX.text[CA_SCHX_FIELDS.additionalOwed] ?? "0"],
-            [CA_SCHX_FIELDS.additionalRefund, schX.text[CA_SCHX_FIELDS.additionalRefund] ?? "0"],
-          ],
-        },
+        planCaSchXEntry(input.taxYear, afterState, stateReport, report),
         {
           templateKey: "ca_540",
           label: "CA Form 540 (Amended)",

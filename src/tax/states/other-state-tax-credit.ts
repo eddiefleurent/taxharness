@@ -79,7 +79,8 @@ function evaluateOstcPair(
   };
   const rule = OSTC_RULES[claimingRow.entry.state];
   if (EXCISE_ONLY_OSTC_EXCLUDED_SOURCES.has(otherRow.entry.state) || rule?.excludedSources?.has(otherRow.entry.state)) return;
-  if (claimingRow.state.status !== "calculated" || claimingRow.ratio.num <= 0n || claimingRow.apportionedTaxBeforeCreditsCents <= 0) {
+  const claimingSupported = claimingRow.state.status === "calculated" || claimingRow.state.status === "no_income_tax";
+  if (!claimingSupported || claimingRow.ratio.num <= 0n || claimingRow.apportionedTaxBeforeCreditsCents <= 0) {
     return;
   }
   const { eligiblePtetCents, ptetNetAdjustmentCents } = resolveOstcPtetAdjustment(
@@ -108,11 +109,11 @@ function evaluateOstcPair(
     claimingTaxOnOverlap = claimingTaxOnIncomeCents(claimingRow, otherRow.entry.state, doubleTaxed, rule, input.taxYear, federal, math);
     overlapRatio = claimingTotalIncome > 0 ? Math.min(1, doubleTaxed / claimingTotalIncome) : 0;
     const wiScale = capMethod === "wisconsin" ? expectDefined(rule?.ratioScale) : undefined;
+    const proratesExplicitOtherTax = capMethod === "wisconsin" || capMethod === "washington";
     if (explicitTaxPaid !== undefined) {
-      otherTaxOnOverlap =
-        wiScale !== undefined
-          ? prorateCentsByIncome(explicitTaxPaid, doubleTaxed, stateAdjustedIncomeCents(otherRow, federal, math), math, wiScale)
-          : explicitTaxPaid;
+      otherTaxOnOverlap = proratesExplicitOtherTax
+        ? prorateCentsByIncome(explicitTaxPaid, doubleTaxed, stateAdjustedIncomeCents(otherRow, federal, math), math, wiScale)
+        : explicitTaxPaid;
     } else {
       const otherTotalIncome = stateAdjustedIncomeCents(otherRow, federal, math);
       otherTaxOnOverlap = Math.max(
@@ -243,14 +244,15 @@ export function computeOtherStateTaxCredits(
   const incomeResidents = residents.filter((row) => !EXCISE_ONLY_OSTC_EXCLUDED_SOURCES.has(row.entry.state));
   const incomeNonresidents = nonresidents.filter((row) => !EXCISE_ONLY_OSTC_EXCLUDED_SOURCES.has(row.entry.state));
   const singleNr = incomeNonresidents.length === 1;
-  const singleRes = incomeResidents.length === 1;
+  const singleResFor = (res: OstcDraftRow): boolean =>
+    EXCISE_ONLY_OSTC_EXCLUDED_SOURCES.has(res.entry.state) ? residents.length === 1 : incomeResidents.length === 1;
   const hasEligiblePtet = (claimingState: FilingStateCode, otherRow: OstcDraftRow, entityLevelPtetPaidCents?: number): boolean =>
     resolveOutOfStatePtetForOstc(claimingState, otherRow.entry.state, input, entityLevelPtetPaidCents, math).eligiblePtetPaidCents > 0;
   const computeResNrOverlap = (res: OstcDraftRow, nr: OstcDraftRow): Rational => {
     if (EXCISE_ONLY_OSTC_EXCLUDED_SOURCES.has(res.entry.state)) return ZERO;
     const nrRatioOf = (row: OstcDraftRow) =>
       row.ostcPreExclusionRatio &&
-      hasEligiblePtet(res.entry.state, row, resolveExplicitOstc(res, row, singleNr, singleRes).entityLevelPtetPaidCents)
+      hasEligiblePtet(res.entry.state, row, resolveExplicitOstc(res, row, singleNr, singleResFor(res)).entityLevelPtetPaidCents)
         ? row.ostcPreExclusionRatio
         : row.ratio;
     const totalRes = incomeResidents.reduce((total, row) => addR(total, row.ratio), ZERO);
@@ -272,7 +274,7 @@ export function computeOtherStateTaxCredits(
         : undefined;
     for (const nr of nonresidents) {
       const reverseCredit = isReverseCreditPair(res.entry.state, nr.entry.state);
-      const explicit = resolveExplicitOstc(res, nr, singleNr, singleRes);
+      const explicit = resolveExplicitOstc(res, nr, singleNr, singleResFor(res));
       const hasExplicit =
         explicit.doubleTaxedIncomeCents !== undefined ||
         explicit.actualOtherStateTaxPaidCents !== undefined ||
@@ -313,7 +315,6 @@ export function computeOtherStateTaxCredits(
   }
 
   const incomePartYears = partYears.filter((row) => !EXCISE_ONLY_OSTC_EXCLUDED_SOURCES.has(row.entry.state));
-  const singlePyPair = incomePartYears.length === 2;
   for (const [index, a] of partYears.entries()) {
     for (const b of partYears.slice(index + 1)) {
       const aToB = a.entry.otherStateCredits?.find((item) => item.otherState === b.entry.state);
@@ -323,8 +324,12 @@ export function computeOtherStateTaxCredits(
         if (bToA) evaluateOstcPair(ctx, b, a, remRes, remRes, bToA, false, ZERO);
         continue;
       }
-      const aTop = singlePyPair && (a.entry.doubleTaxedIncomeCents !== undefined || a.entry.actualOtherStateTaxPaidCents !== undefined);
-      const bTop = singlePyPair && (b.entry.doubleTaxedIncomeCents !== undefined || b.entry.actualOtherStateTaxPaidCents !== undefined);
+      const pairAllowsTop =
+        EXCISE_ONLY_OSTC_EXCLUDED_SOURCES.has(a.entry.state) || EXCISE_ONLY_OSTC_EXCLUDED_SOURCES.has(b.entry.state)
+          ? partYears.length === 2
+          : incomePartYears.length === 2;
+      const aTop = pairAllowsTop && (a.entry.doubleTaxedIncomeCents !== undefined || a.entry.actualOtherStateTaxPaidCents !== undefined);
+      const bTop = pairAllowsTop && (b.entry.doubleTaxedIncomeCents !== undefined || b.entry.actualOtherStateTaxPaidCents !== undefined);
       if (aTop || bTop) {
         const claiming = aTop ? a : b;
         const other = aTop ? b : a;
