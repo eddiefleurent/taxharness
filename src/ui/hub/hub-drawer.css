@@ -10,7 +10,9 @@
   min-width: 0;
   height: 100%;
   box-sizing: border-box;
+  overflow-x: hidden;
   overflow-y: auto;
+  overflow-wrap: anywhere;
   padding: 1rem;
   display: flex;
   flex-direction: column;
@@ -28,6 +30,8 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 0.5rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .hub-drawer-header {
   justify-content: space-between;
@@ -44,6 +48,8 @@
 .hub-preview,
 .hub-save,
 .hub-stale {
+  min-width: 0;
+  overflow-wrap: anywhere;
   border: 1px solid var(--border, #d0d7de);
   border-radius: 0.5rem;
   padding: 0.625rem;
@@ -55,8 +61,10 @@
 }
 .hub-preview-totals div {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
-  gap: 1rem;
+  gap: 0.25rem 1rem;
+  min-width: 0;
 }
 .hub-preview-totals dd {
   margin: 0;
@@ -110,12 +118,34 @@ fieldset.hub-return-actions {
   margin: 0;
 }
 .hub-diff {
+  min-width: 0;
+  overflow-wrap: anywhere;
   border: 1px solid var(--border, #d0d7de);
   border-radius: 0.5rem;
   padding: 0.625rem;
   display: flex;
   flex-direction: column;
   gap: 0.5rem;
+}
+.hub-table-wrap {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+@media (max-width: 640px) {
+  .hub-drawer .btn,
+  .hub-drawer select,
+  .hub-drawer input:not([type="checkbox"]):not([type="radio"]) {
+    min-height: 2.75rem;
+  }
+  .hub-archived-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-height: 2.75rem;
+  }
 }
 .hub-diff h3:focus {
   outline: 2px solid var(--ring);

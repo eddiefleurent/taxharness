@@ -10,7 +10,7 @@ import { HI_N15_FIELDS, ID_43_FIELDS } from "./pynr-hi-id-field-maps.js";
 import { OR_40N_FIELDS, OR_40P_FIELDS } from "./pynr-or-field-maps.js";
 import { CO_DR0104PN_FIELDS } from "./pynr-pa-co-or-field-maps.js";
 import { RI_1040NR_FIELDS } from "./pynr-ri-field-map.js";
-import { WI_1NPR_FIELDS } from "./pynr-wi-mn-ut-field-maps.js";
+import { MN_M1NR_FIELDS, WI_1NPR_FIELDS } from "./pynr-wi-mn-ut-field-maps.js";
 import { stateLineCents } from "./state-field-map-kit.js";
 import type { StateArithmeticReconcileCheck, StateFieldRef } from "./state-pdf-plan.js";
 import { MA_FORM1_NRPY_FIELDS, NJ_1040NR_FIELDS } from "./state-pynr-field-maps.js";
@@ -169,7 +169,62 @@ const PYNR_BALANCE_CHECKS: Partial<Record<BaseOfficialStateTemplateKey, readonly
       pair(MD_505_FIELDS.totalDueDollars55, MD_505_FIELDS.totalDueCents55),
     ),
   ],
-  ms_80205: [pynrBal(MS_80205_FIELDS.totalPayments30, MS_80205_FIELDS.totalTaxDue25, MS_80205_FIELDS.refund35, MS_80205_FIELDS.totalDue38)],
+  mn_m1nr: [
+    {
+      label: "mn_m1nr_col_a_total",
+      add: [MN_M1NR_FIELDS.otherIncomeA, MN_M1NR_FIELDS.bondInterestA],
+      equals: MN_M1NR_FIELDS.totalIncomeA,
+      toleranceCents: 100,
+    },
+    {
+      label: "mn_m1nr_worldwide_agi",
+      add: [MN_M1NR_FIELDS.totalIncomeA],
+      subtract: [MN_M1NR_FIELDS.totalAdjustmentsA],
+      equals: MN_M1NR_FIELDS.worldwideAgi,
+      clampMinZero: true,
+      toleranceCents: 100,
+      when: (_i, _s, r) => r.federal.agiCents >= 0,
+    },
+  ],
+  ms_80205: [
+    pynrBal(MS_80205_FIELDS.totalPayments30, MS_80205_FIELDS.totalTaxDue25, MS_80205_FIELDS.refund35, MS_80205_FIELDS.totalDue38),
+    {
+      label: "ms_net_tax",
+      add: [MS_80205_FIELDS.incomeTaxDue20],
+      subtract: [MS_80205_FIELDS.otherCredits21],
+      equals: MS_80205_FIELDS.netIncomeTax22,
+      clampMinZero: true,
+      toleranceCents: 100,
+    },
+    {
+      label: "ms_agi_split",
+      add: [MS_80205_FIELDS.msAgiTaxpayer16A, MS_80205_FIELDS.msAgiSpouse16B],
+      equals: MS_80205_FIELDS.msAgi13a,
+      toleranceCents: 100,
+    },
+    {
+      label: "ms_taxable_a",
+      add: [MS_80205_FIELDS.msAgiTaxpayer16A],
+      subtract: [MS_80205_FIELDS.deductionTaxpayer17A, MS_80205_FIELDS.exemptionsTaxpayer18A],
+      equals: MS_80205_FIELDS.taxableTaxpayer19A,
+      clampMinZero: true,
+      toleranceCents: 100,
+    },
+    {
+      label: "ms_taxable_b",
+      add: [MS_80205_FIELDS.msAgiSpouse16B],
+      subtract: [MS_80205_FIELDS.deductionSpouse17B, MS_80205_FIELDS.exemptionsSpouse18B],
+      equals: MS_80205_FIELDS.taxableSpouse19B,
+      clampMinZero: true,
+      toleranceCents: 100,
+    },
+    {
+      label: "ms_taxable_total",
+      add: [MS_80205_FIELDS.taxableTaxpayer19A, MS_80205_FIELDS.taxableSpouse19B],
+      expectedCents: (_i, s) => s.taxableIncomeCents,
+      toleranceCents: 100,
+    },
+  ],
   nj_1040nr: [
     pynrBal(
       pair(NJ_1040NR_FIELDS.totalPaymentsDollars, NJ_1040NR_FIELDS.totalPaymentsCents),

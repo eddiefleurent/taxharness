@@ -36,6 +36,7 @@ export { gaItemizes } from "./jurisdictions/ga-itemizing.js";
 export { MD_LARGE_SCHEDULE, mdExemptionBreakdown } from "./jurisdictions/md-exemptions.js";
 export { isMdDependentTaxpayer } from "./jurisdictions/md-local-credits.js";
 export { mdLocalTaxRateDigits } from "./jurisdictions/md-local-rates.js";
+export { moFederalTaxDeductionLines } from "./jurisdictions/mo.js";
 export { njW2WagesCents } from "./jurisdictions/nj-wages.js";
 export { assessNyLocalDuration } from "./jurisdictions/ny-local-duration.js";
 export { type OhBusinessIncome, ohBusinessIncome } from "./jurisdictions/oh-business-income.js";

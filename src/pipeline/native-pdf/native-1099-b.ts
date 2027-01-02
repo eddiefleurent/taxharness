@@ -11,7 +11,7 @@ function saleLot(row: Sale, id: string, hints?: W2OwnerHints): CapitalLot {
   const sourceRow = detail ?? summary;
   const quantity = Number(detail?.quantity?.replaceAll(",", ""));
   const box = row.form8949Box;
-  const owner = recipientOwner(row, hints) ?? (row.ownerHint === "joint" ? "joint" : undefined);
+  const owner = row.ownerHint === "joint" ? "joint" : recipientOwner(row, hints);
   const fedWithheldCents = sourceRow?.fedWithheldCents;
   const st = sourceRow ? reportedStates(sourceRow)[0] : undefined;
   const baseLot: CapitalLot = {

@@ -22,6 +22,7 @@ import {
   seHealthInsuranceProbePatch,
   seRetirementProbePatch,
 } from "./tax-break-probes.js";
+import type { TaxBreakPatchHintContext } from "./tax-break-shapes.js";
 import type { ProbePatch } from "./tax-break-simulator.js";
 
 const SE_HEALTH_PROBE_CAP_CENTS = 12_000 * 100;
@@ -33,7 +34,14 @@ interface ModeledFederalDiscoveryInput {
   joint: boolean;
   yearParams: ReturnType<typeof individualBreaksParamsFor>;
   taxLimitCents: number;
-  addSimulated: (id: string, title: string, question: string, inputField: string, patch: ProbePatch) => void;
+  addSimulated: (
+    id: string,
+    title: string,
+    question: string,
+    inputField: string,
+    patch: ProbePatch,
+    hintContext?: TaxBreakPatchHintContext,
+  ) => void;
 }
 
 export function discoverModeledFederalTaxBreaks(arg: ModeledFederalDiscoveryInput): void {
@@ -87,6 +95,7 @@ export function discoverModeledFederalTaxBreaks(arg: ModeledFederalDiscoveryInpu
           seRetQuestion,
           "seRetirement",
           seRetirementProbePatch(seOwner, maxEmployeeCents, employerProbeCents),
+          spouseOnlySe ? { owner: "spouse" } : undefined,
         );
       }
     }
@@ -94,12 +103,16 @@ export function discoverModeledFederalTaxBreaks(arg: ModeledFederalDiscoveryInpu
     const seHealthClaimed = (result.federal.individualBreaks?.seHealthInsurance?.deductionCents ?? 0) > 0;
     const seHealthProbeCents = Math.min(netAdjustedSeCents, SE_HEALTH_PROBE_CAP_CENTS);
     if (input.seHealthInsurance === undefined && !seHealthClaimed && seHealthProbeCents > 0) {
+      const seHealthQuestion = spouseOnlySe
+        ? 'Did your spouse pay health, dental, or qualified long-term care insurance premiums while self-employed without eligibility for an employer-subsidized plan? Set seHealthInsurance.owner to "spouse" so the deduction uses your spouse\'s self-employment earnings.'
+        : "Did you pay health, dental, or qualified long-term care insurance premiums while self-employed without eligibility for an employer-subsidized plan?";
       addSimulated(
         "se_health_insurance",
         "Self-Employed Health Insurance Deduction (Form 7206)",
-        "Did you pay health, dental, or qualified long-term care insurance premiums while self-employed without eligibility for an employer-subsidized plan?",
+        seHealthQuestion,
         "seHealthInsurance",
         seHealthInsuranceProbePatch(seOwner, seHealthProbeCents),
+        spouseOnlySe ? { owner: "spouse" } : undefined,
       );
     }
   }
@@ -117,6 +130,7 @@ export function discoverModeledFederalTaxBreaks(arg: ModeledFederalDiscoveryInpu
       homeOfficeQuestion,
       "homeOffice",
       homeOfficeProbePatch(spouseOnlyHomeOffice),
+      spouseOnlyHomeOffice ? { owner: "spouse" } : undefined,
     );
   }
 
@@ -162,12 +176,17 @@ export function discoverModeledFederalTaxBreaks(arg: ModeledFederalDiscoveryInpu
 
   const f5695 = yearParams.form5695;
   if (input.form5695 === undefined && taxLimitCents > 0 && (f5695.partIPropertyActive || f5695.partIIActive)) {
+    const form5695ClaimFields = [
+      ...(f5695.partIPropertyActive ? ["solarElectricCostCents"] : []),
+      ...(f5695.partIIActive ? ["insulationAndAirSealingCostCents", "heatPumpCostCents"] : []),
+    ];
     addSimulated(
       "residential_energy_credits",
       "Residential Energy Credits (Form 5695)",
       "Did you install qualifying solar, battery storage, heat pump, insulation, window, or other home energy improvements this year?",
       "form5695",
       form5695ProbePatch(f5695.partIPropertyActive, taxLimitCents),
+      { claimFields: form5695ClaimFields },
     );
   }
 }

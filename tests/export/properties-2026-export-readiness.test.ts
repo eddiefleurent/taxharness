@@ -76,6 +76,7 @@ const ANCHOR_VERIFIED_2026_FORM_KEYS = [
   "f1116",
   "f2106",
   "f2441",
+  "f2555",
   "f3903",
   "f4137",
   "f461",
@@ -106,6 +107,8 @@ const ANCHOR_VERIFIED_2026_FORM_KEYS = [
   "f8959",
   "f8960",
   "f8962",
+  "f8995",
+  "f8995a",
   "f982",
   "f1040v",
   "f1040x",
@@ -222,8 +225,8 @@ describe("2026 export gate and readiness matrix", () => {
     expect(summary.formsByMappingStatus.verified).toBe(0);
 
     expect(summary.stateParameters.total).toBe(all2026Params.length);
-    expect(summary.stateParameters.confirmedCount).toBe(8);
-    expect(summary.stateParameters.blockingCount).toBe(6);
+    expect(summary.stateParameters.confirmedCount).toBe(12);
+    expect(summary.stateParameters.blockingCount).toBe(2);
     expect(summary.stateParameters.confirmed.map((p) => p.code).sort()).toEqual([
       "AR_ADDITIONAL_CREDIT_2026_ESTIMATE",
       "AR_LOW_INCOME_TABLE_2026_ESTIMATE",
@@ -231,16 +234,16 @@ describe("2026 export gate and readiness matrix", () => {
       "CA_CALEITC_YCTC_2026_ESTIMATE",
       "DC_STANDARD_DEDUCTION_2026_ESTIMATE",
       "MD_CDCC_AGI_CAP_2026_ESTIMATE",
+      "MI_SENIOR_INVESTMENT_CAP_2026_ESTIMATE",
       "NY_IT214_2026_ESTIMATE",
+      "OR_KIDS_CREDIT_2026_ESTIMATE",
       "OR_MULTNOMAH_PFA_2026_RATE_REVIEW",
+      "OR_TAX_TABLES_2026_ESTIMATE",
+      "OR_WFHDC_2026_ESTIMATE",
     ]);
     expect(summary.stateParameters.blocking.map((p) => p.code).sort()).toEqual([
       "DC_CHILDLESS_EITC_2026_ESTIMATE",
       "ID_ZERO_TAX_THRESHOLD_2026_ESTIMATE",
-      "MI_SENIOR_INVESTMENT_CAP_2026_ESTIMATE",
-      "OR_KIDS_CREDIT_2026_ESTIMATE",
-      "OR_TAX_TABLES_2026_ESTIMATE",
-      "OR_WFHDC_2026_ESTIMATE",
     ]);
     expect(summary.blockingItemsCount).toBe(summary.blockingFormCount + summary.stateParameters.blockingCount);
   });
@@ -401,7 +404,7 @@ describe("2026 export gate and readiness matrix", () => {
           ],
         },
         expectedStates: ["OR", "AR", "ID"],
-        expectedWarningCodes: ["OR_TAX_TABLES_2026_ESTIMATE", "ID_ZERO_TAX_THRESHOLD_2026_ESTIMATE"],
+        expectedWarningCodes: ["ID_ZERO_TAX_THRESHOLD_2026_ESTIMATE"],
       },
     ];
 

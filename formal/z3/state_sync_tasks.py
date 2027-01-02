@@ -10,6 +10,7 @@ import state_payment_cases
 import state_casualty_loss
 import state_community_property
 import state_dependent_care_benefits
+import state_pre_obbba_dependent_care
 import itemized_deductions_state
 import state_estimated_payments
 import state_withholding
@@ -28,6 +29,7 @@ STATE_SYNC_EVALUATORS = {
     "stateCasualtyLoss": state_casualty_loss.expected,
     "stateCommunityProperty": state_community_property.expected,
     "stateDependentCareBenefits": state_dependent_care_benefits.expected,
+    "statePreObbbaDependentCare": state_pre_obbba_dependent_care.expected,
     "stateItemizedDeductions": itemized_deductions_state.expected,
     "stateEstimatedPayments": state_estimated_payments.expected,
     "stateWithholding": state_withholding.expected,
@@ -56,6 +58,7 @@ STATE_SYNC_SPECS = (
     ("stateCasualtyLoss", "state casualty loss rows"),
     ("stateCommunityProperty", "state community property rows"),
     ("stateDependentCareBenefits", "state dependent care benefits rows"),
+    ("statePreObbbaDependentCare", "state pre-OBBBA dependent care rows"),
     ("stateItemizedDeductions", "state itemized deductions rows"),
     ("stateEstimatedPayments", "state estimated payments rows across both modes"),
     ("stateWithholding", "state withholding rows across both modes"),
@@ -86,6 +89,7 @@ def state_sync_cases() -> dict[str, list[dict]]:
         "stateCasualtyLoss": state_casualty_loss.cases(),
         "stateCommunityProperty": state_community_property.cases(),
         "stateDependentCareBenefits": state_dependent_care_benefits.cases(),
+        "statePreObbbaDependentCare": state_pre_obbba_dependent_care.cases(),
         "stateItemizedDeductions": itemized_deductions_state.cases(),
         "stateEstimatedPayments": state_estimated_payments.cases(),
         "stateWithholding": state_withholding.cases(),

@@ -45,6 +45,7 @@
       "f1116": true,
       "f2106": true,
       "f2441": true,
+      "f2555": true,
       "f3903": true,
       "f4137": true,
       "f461": true,
@@ -75,6 +76,8 @@
       "f8959": true,
       "f8960": true,
       "f8962": true,
+      "f8995": true,
+      "f8995a": true,
       "f982": true
     },
     "paymentVoucher": {
@@ -129,13 +132,17 @@
       "ne_1040n": "NE",
       "ne_1040n_sch3": "NE"
     },
-    "creditSchedules": {},
+    "creditSchedules": {
+      "ca_540_s": "CA",
+      "ny_it112r": "NY"
+    },
     "amendment": {
       "az_140x": "AZ",
       "wi_schedule_ar": "WI",
       "ga_500x": "GA",
       "ia_102": "IA",
-      "md_502x": "MD"
+      "md_502x": "MD",
+      "ca_schx": "CA"
     },
     "packetSources": {
       "fullYear": [
@@ -331,6 +338,13 @@
       "category": "supporting",
       "fetchMode": "tax_year",
       "sha256": "c2ce8c73aba7257f08716ea4345b47c1284fda17b05d77807b5ac7582447a360"
+    },
+    "f2555": {
+      "file": "f2555.pdf",
+      "jurisdiction": "US",
+      "category": "supporting",
+      "fetchMode": "tax_year",
+      "sha256": "a88984fa3dd5b5846cc446032aaa2e0a6489d5efc8ac63f62632613c7e3d6b11"
     },
     "f3903": {
       "file": "f3903.pdf",
@@ -541,6 +555,20 @@
       "category": "supporting",
       "fetchMode": "tax_year",
       "sha256": "19388aeb13202fbffcc118935845fdf8d5499d17e832a4476997e65a3a8cca53"
+    },
+    "f8995": {
+      "file": "f8995.pdf",
+      "jurisdiction": "US",
+      "category": "supporting",
+      "fetchMode": "tax_year",
+      "sha256": "0fb592629ef37955168192667511df712cc2a78393568b01f0f0d9d2ebb1a5b2"
+    },
+    "f8995a": {
+      "file": "f8995a.pdf",
+      "jurisdiction": "US",
+      "category": "supporting",
+      "fetchMode": "tax_year",
+      "sha256": "decfeeead6b659be691f6b65c366ba2c4134d649111fbf56d5cd21184be1a400"
     },
     "f982": {
       "file": "f982.pdf",
@@ -884,6 +912,27 @@
       "category": "state_amendment",
       "url": "https://www.marylandcomptroller.gov/content/dam/mdcomp/tax/forms/2026/502x.pdf",
       "sha256": "96e6f089e0eda0a5a42dd8d21445b33f6d50a36aabb81ee2ef88480cd7cb9a5f"
+    },
+    "ca_540_s": {
+      "file": "states/ca_540_s.pdf",
+      "jurisdiction": "CA",
+      "category": "state_official",
+      "url": "https://www.ftb.ca.gov/forms/2026/2026-540-s.pdf",
+      "sha256": "f932c29e89c986c56c2beee72680f3619b19716594ad119b8d635858a1339f1c"
+    },
+    "ny_it112r": {
+      "file": "states/ny_it112r.pdf",
+      "jurisdiction": "NY",
+      "category": "state_official",
+      "url": "https://www.tax.ny.gov/pdf/2026/inc/it112r_2026_fill_in.pdf",
+      "sha256": "b1c6b360cf4bd57188b303c65d98322c622e20411c23506e2887041b0b159d05"
+    },
+    "ca_schx": {
+      "file": "states/ca_schx.pdf",
+      "jurisdiction": "CA",
+      "category": "state_amendment",
+      "url": "https://www.ftb.ca.gov/forms/2026/2026-540-x.pdf",
+      "sha256": "fed03ee5b5a9a67ba07f6199ce458a501aec3aa3acb843502f0eace5f7f0103f"
     }
   }
 }

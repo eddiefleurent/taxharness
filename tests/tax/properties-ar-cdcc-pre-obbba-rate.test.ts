@@ -238,6 +238,87 @@ describe("Arkansas CDCC pre-OBBBA rate schedule (Ark. Code Ann. § 26-51-502(a))
     expect(lineOf(negativeExpenses.state.lines, "7")).toBe(lineOf(noCare.state.lines, "7"));
   });
 
+  it("uses AR2441 $5,000 exclusion cap for 2026 joint filers with > $5,000 federally excluded care benefits (reduced and zeroed federal base)", () => {
+    const makeJointBenefitsDraft = (box10Dollars: number, expensesDollars: number): TaxReturnInputDraft => ({
+      taxYear: 2026,
+      state: "AR",
+      filingStatus: "mfj",
+      roundingMode: "cents",
+      w2s: [{ ...makeW2("p", "primary", 30_000), box10DependentCareBenefitsCents: d(box10Dollars) }, makeW2("s", "spouse", 20_000)],
+      dependentCareExpensesCents: d(expensesDollars),
+      dependentCareQualifyingPersons: 2,
+      federalDependentCredits: makeDependents(2),
+    });
+
+    const reducedFed = calculateReturn(makeJointBenefitsDraft(5_500, 6_000));
+    const reducedFedNoCare = calculateReturn({
+      ...makeJointBenefitsDraft(0, 0),
+      w2s: [makeW2("p", "primary", 30_500), makeW2("s", "spouse", 20_000)],
+    });
+    expect(reducedFed.invariants).toEqual([]);
+    expect(reducedFed.federal.form2441?.eligibleExpensesCents).toBe(d(500));
+    expect(lineOf(reducedFed.state.lines, "IRC129-ADD")).toBe(d(500));
+    expect(lineOf(reducedFed.state.lines, "7") - lineOf(reducedFedNoCare.state.lines, "7")).toBe(d(40));
+
+    const zeroedFed = calculateReturn(makeJointBenefitsDraft(6_000, 6_000));
+    const zeroedFedNoCare = calculateReturn({
+      ...makeJointBenefitsDraft(0, 0),
+      w2s: [makeW2("p", "primary", 31_000), makeW2("s", "spouse", 20_000)],
+    });
+    expect(zeroedFed.invariants).toEqual([]);
+    expect(zeroedFed.federal.form2441?.eligibleExpensesCents).toBe(0);
+    expect(zeroedFed.federal.childAndDependentCareCreditCents).toBe(0);
+    expect(lineOf(zeroedFed.state.lines, "IRC129-ADD")).toBe(d(1_000));
+    expect(lineOf(zeroedFed.state.lines, "7") - lineOf(zeroedFedNoCare.state.lines, "7")).toBe(d(40));
+
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 22_000, max: 80_000 }),
+        fc.integer({ min: 22_000, max: 80_000 }),
+        fc.integer({ min: 5_050, max: 7_500 }),
+        fc.integer({ min: 0, max: 2_500 }),
+        fc.constantFrom(1, 2),
+        (primaryWages, spouseWages, box10Dollars, extraExpensesDollars, persons) => {
+          const expensesDollars = box10Dollars + extraExpensesDollars;
+          const withBenefits = calculateReturn({
+            taxYear: 2026,
+            state: "AR",
+            filingStatus: "mfj",
+            roundingMode: "cents",
+            w2s: [
+              { ...makeW2("p", "primary", primaryWages), box10DependentCareBenefitsCents: d(box10Dollars) },
+              makeW2("s", "spouse", spouseWages),
+            ],
+            dependentCareExpensesCents: d(expensesDollars),
+            dependentCareQualifyingPersons: persons,
+            federalDependentCredits: makeDependents(persons),
+          });
+          const addbackDollars = box10Dollars - 5_000;
+          const baselineNoCare = calculateReturn({
+            taxYear: 2026,
+            state: "AR",
+            filingStatus: "mfj",
+            roundingMode: "cents",
+            w2s: [makeW2("p", "primary", primaryWages + addbackDollars), makeW2("s", "spouse", spouseWages)],
+            dependentCareExpensesCents: 0,
+            dependentCareQualifyingPersons: persons,
+            federalDependentCredits: makeDependents(persons),
+          });
+          expect(withBenefits.invariants).toEqual([]);
+          expect(baselineNoCare.invariants).toEqual([]);
+          const arCapDollars = persons >= 2 ? 6_000 : 3_000;
+          const arEligibleDollars = Math.max(0, Math.min(expensesDollars - 5_000, arCapDollars - 5_000, primaryWages, spouseWages));
+          const preObbbaAgiDollars = primaryWages + spouseWages + addbackDollars;
+          const preObbbaRatePct = statutoryPreObbbaRatePercent(preObbbaAgiDollars);
+          const expectedCdccCents = Math.round((Math.round((d(arEligibleDollars) * preObbbaRatePct) / 100) * 20) / 100);
+          expect(lineOf(withBenefits.state.lines, "7") - lineOf(baselineNoCare.state.lines, "7")).toBe(expectedCdccCents);
+          expect(baselineNoCare.state.totalTaxCents - withBenefits.state.totalTaxCents).toBe(expectedCdccCents);
+        },
+      ),
+      { numRuns: 50, seed: 0x41_52_129 },
+    );
+  });
+
   it("satisfies independent pre-OBBBA oracle across randomized AGI, filing statuses, dependents, and expenses", () => {
     fc.assert(
       fc.property(

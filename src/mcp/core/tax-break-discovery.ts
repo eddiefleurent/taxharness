@@ -30,6 +30,7 @@ import {
   studentLoanProbePatch,
   traditionalIraProbePatch,
 } from "./tax-break-probes.js";
+import type { TaxBreakPatchHintContext } from "./tax-break-shapes.js";
 import { evaluateTaxBreakCandidate, type ProbePatch } from "./tax-break-simulator.js";
 
 export type { EligibleTaxBreak } from "./tax-break-discovery-states.js";
@@ -122,8 +123,23 @@ function discoverFederalBreaks(ctx: Ctx): EligibleTaxBreak[] {
   const anyClaimable = input.primaryClaimable === true || (joint && input.spouseClaimable === true);
   const yearParams = individualBreaksParamsFor(input.taxYear);
   const rounding = taperRoundingFor(makeLineMath(input.roundingMode));
-  const addSimulated = (id: string, title: string, question: string, inputField: string, patch: ProbePatch) => {
-    const evaluated = evaluateTaxBreakCandidate(input, result, { id, title, scope: "federal", question, inputField, patch });
+  const addSimulated = (
+    id: string,
+    title: string,
+    question: string,
+    inputField: string,
+    patch: ProbePatch,
+    hintContext?: TaxBreakPatchHintContext,
+  ) => {
+    const evaluated = evaluateTaxBreakCandidate(input, result, {
+      id,
+      title,
+      scope: "federal",
+      question,
+      inputField,
+      patch,
+      ...(hintContext !== undefined ? { hintContext } : {}),
+    });
     if (evaluated) breaks.push(evaluated);
   };
 
@@ -134,11 +150,9 @@ function discoverFederalBreaks(ctx: Ctx): EligibleTaxBreak[] {
     const tier: 0 | 1 | 2 | 3 = rawTier >= 3 ? 3 : rawTier === 2 ? 2 : rawTier === 1 ? 1 : 0;
     const completed = (eicRules.jointThresholds ? eicParams.completedPhaseoutJointCents : eicParams.completedPhaseoutOtherCents)[tier];
     const mfsBlocked = eicRules.mfsRestricted && (tier === 0 || input.mfsLivedApartAllYear === false);
-    const ageBlocked =
-      tier === 0 &&
-      input.primaryAge !== undefined &&
-      (input.primaryAge < 25 || input.primaryAge > 64) &&
-      (!joint || (input.spouseAge !== undefined && (input.spouseAge < 25 || input.spouseAge > 64)));
+    const primaryAgeBlocked = (input.primaryAge !== undefined && input.primaryAge < 25) || isPrimaryAtLeastAge(input, 65);
+    const spouseAgeBlocked = (input.spouseAge !== undefined && input.spouseAge < 25) || isSpouseAtLeastAge(input, 65);
+    const ageBlocked = tier === 0 && primaryAgeBlocked && (!joint || spouseAgeBlocked);
     if (
       !ctx.hasSection911Benefit &&
       !mfsBlocked &&
@@ -253,14 +267,18 @@ function discoverFederalBreaks(ctx: Ctx): EligibleTaxBreak[] {
     const depCount = input.federalDependentCredits?.dependents?.length ?? 0;
     const coverage = joint || depCount > 0 ? "family" : "self";
     const baseLimitCents = coverage === "family" ? params.federal.hsa.family : params.federal.hsa.self;
+    const spouseOnlyHsa = !primaryHsaEligible && spouseHsaEligible;
+    const medicareNote =
+      (primaryHsaEligible && isPrimaryAtLeastAge(input, 65)) || (spouseHsaEligible && isSpouseAtLeastAge(input, 65))
+        ? " Note: enrolling in Medicare (typical at age 65+) disqualifies new HSA contributions."
+        : "";
+    const hsaQuestion = spouseOnlyHsa
+      ? `Only your spouse is HSA-eligible on this return. Was your spouse covered by an HSA-eligible high-deductible health plan and able to make direct HSA contributions? Set hsa.spouseCoverage and hsa.spouseDirectContributionsCents (and set hsa.eligibleMonths and hsa.directContributionsCents to 0).${medicareNote}`
+      : `Were you covered by an HSA-eligible high-deductible health plan and able to make direct HSA contributions?${medicareNote}`;
     addSimulated(
       "hsa_contribution",
       "HSA Contribution Deduction (Form 8889)",
-      `Were you covered by an HSA-eligible high-deductible health plan and able to make direct HSA contributions?${
-        (primaryHsaEligible && isPrimaryAtLeastAge(input, 65)) || (spouseHsaEligible && isSpouseAtLeastAge(input, 65))
-          ? " Note: enrolling in Medicare (typical at age 65+) disqualifies new HSA contributions."
-          : ""
-      }`,
+      hsaQuestion,
       "hsa",
       hsaProbePatch({
         coverage,
@@ -271,6 +289,7 @@ function discoverFederalBreaks(ctx: Ctx): EligibleTaxBreak[] {
         primaryAtLeast55: isPrimaryAtLeastAge(input, 55),
         spouseAtLeast55: isSpouseAtLeastAge(input, 55),
       }),
+      spouseOnlyHsa ? { owner: "spouse" } : undefined,
     );
   }
 

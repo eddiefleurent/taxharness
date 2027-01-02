@@ -4,6 +4,7 @@ import { PdfSourceLink } from "../shared/PdfSourceLink.js";
 import type { ConfirmedWarningItem, ReviewQueueItem } from "./review-queue.js";
 
 export function ReviewQueueRail({
+  id,
   items,
   confirmedWarnings = [],
   activeIndex,
@@ -18,6 +19,7 @@ export function ReviewQueueRail({
   onCorrectSpouseOwners,
   onSwitchToWholeDollars,
 }: {
+  id?: string;
   items: readonly ReviewQueueItem[];
   confirmedWarnings?: readonly ConfirmedWarningItem[];
   activeIndex: number;
@@ -37,13 +39,13 @@ export function ReviewQueueRail({
   const clampedIndex = items.length > 0 ? Math.min(Math.max(activeIndex, 0), items.length - 1) : 0;
 
   return (
-    <aside className="review-queue-rail" aria-label="Review queue" data-testid="review-queue-rail">
+    <aside id={id} className="review-queue-rail" aria-label="Review queue" data-testid="review-queue-rail">
       <div className="review-queue-rail-head">
-        <h3 className="review-queue-rail-title">
+        <h3 className="review-queue-rail-title" aria-live="polite" aria-atomic="true">
           {items.length > 0 ? `Review Queue · ${clampedIndex + 1} of ${items.length}` : "Review Queue · All clear"}
         </h3>
         {items.length > 0 && (
-          <div className="review-queue-rail-nav">
+          <nav className="review-queue-rail-nav" aria-label="Review queue navigation">
             <Button
               variant="outline"
               size="sm"
@@ -64,7 +66,7 @@ export function ReviewQueueRail({
             >
               Next
             </Button>
-          </div>
+          </nav>
         )}
       </div>
 

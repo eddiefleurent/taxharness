@@ -89,6 +89,13 @@ export const STATE_ADDITIONS_CHECKS: Partial<Record<BaseOfficialStateTemplateKey
   ],
   ga_500: [addCheck("ga_agi", GA_500_FIELDS.federalAgi, GA_500_FIELDS.adjustments, GA_500_FIELDS.gaAgi)],
   hi_n11: [
+    {
+      label: "hi_total_additions",
+      add: [HI_N11_FIELDS.additionsWages, HI_N11_FIELDS.additionsBonds, HI_N11_FIELDS.additionsOther],
+      equals: HI_N11_FIELDS.totalAdditions,
+      toleranceCents: 100,
+      when: isFullYearState,
+    },
     addCheck("hi_additions", HI_N11_FIELDS.federalAgi, HI_N11_FIELDS.totalAdditions, HI_N11_FIELDS.line12),
     subCheck("hi_agi", [HI_N11_FIELDS.line12], [HI_N11_FIELDS.totalSubtractions], HI_N11_FIELDS.hiAgi),
     nonNeg("hi_total_subtractions", HI_N11_FIELDS.totalSubtractions),
@@ -164,6 +171,13 @@ export const STATE_ADDITIONS_CHECKS: Partial<Record<BaseOfficialStateTemplateKey
     subCheck("mo_agi", [MO_MO1040_FIELDS.totalIncomeY], [MO_MO1040_FIELDS.subtractionsY], MO_MO1040_FIELDS.moAgiY, isFullYearState, true),
     nonNeg("mo_subtractions", MO_MO1040_FIELDS.subtractionsY),
     muniMin("mo_muni_add", MO_MO1040_FIELDS.additionsY),
+    {
+      label: "mo_fed_tax_total",
+      add: [MO_MO1040_FIELDS.fedTaxFromReturn, MO_MO1040_FIELDS.fedOtherTax],
+      equals: MO_MO1040_FIELDS.fedTotalTax,
+      clampMinZero: true,
+      toleranceCents: 0,
+    },
   ],
   ms_80105: [
     subCheck(

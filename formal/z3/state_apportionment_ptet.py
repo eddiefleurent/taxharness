@@ -1,6 +1,6 @@
 """Explicit-credit replay fixtures for the PTET confirmation state machine."""
 
-from z3 import And, If, IntVal
+from z3 import And, If, IntVal, Or
 
 from common import concrete_values, z3_line, zmax, zmin
 from state_apportionment_amounts import MISSING, transition
@@ -60,8 +60,11 @@ def _credits(v, slots, ostc_warnings=None):
             scale = 10_000
             share = z3_round_half_up_nonneg(zmin(IntVal(item["doubleTaxedIncomeCents"]), denominator) * scale, denominator)
             cap = If(denominator > 0, z3_apply(IntVal(row["ostcEligibleTaxCents"]), share, IntVal(scale), v["mode"]), 0)
-            credit = If(And(not row["barsOtherStateCredit"], slot["state"]["status"] == "calculated"),
-                        zmax(IntVal(0), zmin(cap, zmin(available, paid))), 0)
+            claiming_ok = Or(
+                slot["state"]["status"] == "calculated",
+                And(slot["state"]["status"] == "no_income_tax", IntVal(row["ostcEligibleTaxCents"]) > 0),
+            )
+            credit = If(And(not row["barsOtherStateCredit"], claiming_ok), zmax(IntVal(0), zmin(cap, zmin(available, paid))), 0)
             fields = concrete_values(dict(credit=credit, entity=entity))
             available -= credit
             if fields["credit"] > 0:
