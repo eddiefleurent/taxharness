@@ -130,6 +130,7 @@ export function line33(ctx: Ctx): LineProvenance {
       : [],
     fed.estimatedPaymentsCents,
   );
+  const irc1341CreditCents = fed.irc1341?.schedule3Line13zCreditCents ?? 0;
   const credits = [
     ["excess-ss", "Excess Social Security tax credit", "Schedule 3 line 11", fed.excessSocialSecurityCreditCents],
     ["actc", "Additional child tax credit", "Form 1040 line 28; Schedule 8812", fed.additionalChildTaxCreditCents],
@@ -151,8 +152,25 @@ export function line33(ctx: Ctx): LineProvenance {
     ),
     amountCents: Number(cents),
   }));
-  const listed = fed.totalWithheldCents + fed.estimatedPaymentsCents + credits.reduce((s, c) => s + c.amountCents, 0);
-  const otherCents = fed.totalPaymentsCents - listed;
+  if (irc1341CreditCents !== 0) {
+    credits.push({
+      id: t.component(
+        "irc1341",
+        {
+          ruleId: "1040.33.irc1341",
+          citation: "Schedule 3 line 13b; IRC §1341",
+          statement: "IRC 1341 claim-of-right credit",
+          zeroStatement: "No IRC 1341 claim-of-right credit -> $0",
+          zeroReason: "Engine reported none",
+        },
+        [t.fact("irc1341", "IRC 1341 claim-of-right credit", "input.irc1341Repayment", irc1341CreditCents)],
+        irc1341CreditCents,
+      ),
+      amountCents: irc1341CreditCents,
+    });
+  }
+  const listed = sumSafeCents([fed.totalWithheldCents, fed.estimatedPaymentsCents, ...credits.map((c) => c.amountCents)]);
+  const otherCents = sumSafeCents([fed.totalPaymentsCents, -listed]);
   const other = t.component(
     "other-refundable",
     {
