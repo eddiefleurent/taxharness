@@ -1,4 +1,3 @@
-import type * as PdfLib from "pdf-lib";
 import { type PdfContentBudgetStats, validatePdfContentBudget } from "./pdf-preflight-content-budget.js";
 import {
   createIndirectObjectResolver,
@@ -7,10 +6,21 @@ import {
   readIndirectRef,
 } from "./pdf-preflight-indirect.js";
 import {
+  assertBoundedRawStreamInflation,
+  countPdfPageObjects,
+  hasEncryptDictionary,
+  hasPdfHeader,
+  INGEST_MAX_PDF_FILTER_STAGES,
+  INGEST_MAX_PDF_INFLATED_BYTES,
+  INGEST_MAX_PDF_STREAM_BYTES,
+  inflateSpans,
+  PdfPageCountError,
+  type PdfPageCountErrorReason,
+  typeValueScanner,
+} from "./pdf-preflight-inflate.js";
+import {
   findEnclosingDict,
   findTopLevelDictEnd,
-  isAsciiLetter,
-  matchesAt,
   type ParsedDictInfo,
   parseTopLevelDict,
   readPdfName,
@@ -18,12 +28,10 @@ import {
   skipComment,
   skipHexString,
   skipLiteralString,
-  skipWsAndComments,
 } from "./pdf-preflight-lexer.js";
 import {
   advancePastDict,
   classifyStreamKind,
-  decodeStreamFilters,
   hasStreamKeywordAfter,
   INGEST_MAX_PDF_IMAGE_DIMENSION,
   INGEST_MAX_PDF_IMAGE_PIXELS,
@@ -34,14 +42,11 @@ import {
   scanStreamCompressedTypeMarkers,
   streamBodyAfter,
   validateImageDimensions,
-  validateImageFilterNames,
   validateStreamFilters,
 } from "./pdf-preflight-streams.js";
 import { type ByteRange, validateXrefStreamOffsets } from "./pdf-preflight-xref.js";
 import { parseXrefAuxDict, resolveXrefStageDecodeParms, validateXRefDictInfo } from "./pdf-preflight-xref-decode.js";
 
-const PDF_HEADER_BYTES = Uint8Array.from("%PDF-", (ch) => ch.charCodeAt(0));
-const PDF_HEADER_SEARCH_LIMIT = 1024;
 export const INGEST_MAX_FILES = 100;
 export const INGEST_MAX_FILE_BYTES = 64 * 1024 * 1024;
 export const INGEST_MAX_TOTAL_BYTES = 128 * 1024 * 1024;
@@ -51,21 +56,26 @@ export const INGEST_MAX_UNPACKED_ZIP_FILES = 500;
 export const INGEST_MAX_UNPACKED_ZIP_BYTES = 128 * 1024 * 1024;
 export const INGEST_MAX_PDF_PAGE_TREE_NODES = 100_000;
 export const INGEST_MAX_PDF_PAGE_TREE_DEPTH = 64;
-export const INGEST_MAX_PDF_STREAM_BYTES = 16 * 1024 * 1024;
-export const INGEST_MAX_PDF_INFLATED_BYTES = 64 * 1024 * 1024;
 export const INGEST_MAX_PDF_OBJECT_STREAMS = 1024;
 export const INGEST_MAX_PDF_COMPRESSED_BYTES = 15 * 1024 * 1024;
 export const INGEST_MAX_PDF_XREF_ENTRIES = 100_000;
 export const INGEST_MAX_PDF_XREF_WIDTH = 8;
-export const INGEST_MAX_PDF_FILTER_STAGES = 4;
 export { INGEST_MAX_PDF_NESTING_DEPTH } from "./pdf-preflight-lexer.js";
-export { INGEST_MAX_PDF_IMAGE_DIMENSION, INGEST_MAX_PDF_IMAGE_PIXELS, INGEST_MAX_PDF_STREAMS, INGEST_MAX_PDF_TOTAL_IMAGE_PIXELS };
-export type PdfPageCountErrorReason = "unreadable" | "encrypted" | "too_large" | "too_complex" | "unsupported_xfa";
-export class PdfPageCountError extends Error {
-  constructor(readonly reason: PdfPageCountErrorReason) {
-    super(`pdf_page_count_${reason}`);
-  }
-}
+export {
+  assertBoundedRawStreamInflation,
+  countPdfPageObjects,
+  hasEncryptDictionary,
+  INGEST_MAX_PDF_FILTER_STAGES,
+  INGEST_MAX_PDF_IMAGE_DIMENSION,
+  INGEST_MAX_PDF_IMAGE_PIXELS,
+  INGEST_MAX_PDF_INFLATED_BYTES,
+  INGEST_MAX_PDF_STREAM_BYTES,
+  INGEST_MAX_PDF_STREAMS,
+  INGEST_MAX_PDF_TOTAL_IMAGE_PIXELS,
+  PdfPageCountError,
+  type PdfPageCountErrorReason,
+};
+
 function failPreflight(reason: Exclude<PdfPageCountErrorReason, "unsupported_xfa">): never {
   throw new PdfPageCountError(reason);
 }
@@ -74,42 +84,6 @@ const throwTooLarge: () => never = () => failPreflight("too_large");
 const throwUnreadable: () => never = () => failPreflight("unreadable");
 const validateXRefDict = (info: ParsedDictInfo): void =>
   validateXRefDictInfo(info, INGEST_MAX_PDF_XREF_ENTRIES, INGEST_MAX_PDF_XREF_WIDTH, throwTooComplex, throwUnreadable);
-
-function hasPdfHeader(bytes: Uint8Array): boolean {
-  const limit = Math.min(bytes.length, PDF_HEADER_SEARCH_LIMIT) - PDF_HEADER_BYTES.length;
-  for (let i = 0; i <= limit; i++) if (matchesAt(bytes, i, PDF_HEADER_BYTES)) return true;
-  return false;
-}
-export function hasEncryptDictionary(bytes: Uint8Array): boolean {
-  for (let i = 0; i < bytes.length; i++) if (bytes[i] === SLASH && readPdfName(bytes, i)?.name === "Encrypt") return true;
-  return false;
-}
-function typeValueScanner(bytes: Uint8Array) {
-  const budget = { remaining: bytes.length * 2 + 65536 };
-  return (from: number, limit = bytes.length): number => {
-    const cursor = skipWsAndComments(bytes, from, limit, budget);
-    if (budget.remaining <= 0) throw new PdfPageCountError("too_complex");
-    return cursor;
-  };
-}
-export function countPdfPageObjects(bytes: Uint8Array): number {
-  const valueAfter = typeValueScanner(bytes);
-  let count = 0;
-  for (let i = 0; i < bytes.length; i++) {
-    if (bytes[i] !== SLASH) continue;
-    const key = readPdfName(bytes, i);
-    if (key?.name !== "Type") continue;
-    const cursor = valueAfter(key.end);
-    if (bytes[cursor] !== SLASH) continue;
-    const val = readPdfName(bytes, cursor);
-    if (val?.name === "Page") {
-      const after = bytes[val.end];
-      if (after === undefined || !isAsciiLetter(after)) count++;
-      i = val.end - 1;
-    }
-  }
-  return count;
-}
 
 interface PreflightScanResult {
   compressed: boolean;
@@ -281,77 +255,6 @@ function scanCompressedStructures(bytes: Uint8Array, maxTotalBytes: number): Pre
   return { compressed, spans, excludedRanges, seenStreamStarts, resolveDeclaredLength };
 }
 
-type PdfFilterLib = Pick<typeof PdfLib, "PDFArray" | "PDFName">;
-
-function readRawStreamFlateFilters(pdfLib: PdfFilterLib, stm: PdfLib.PDFRawStream): string[] {
-  const { PDFArray, PDFName } = pdfLib;
-  const filter = stm.dict.lookup(PDFName.of("Filter"));
-  if (filter === undefined) return [];
-  const decodeFlateName = (entry: unknown): string => {
-    if (!(entry instanceof PDFName)) throw new PdfPageCountError("too_complex");
-    const name = entry.decodeText();
-    if (name !== "FlateDecode" && name !== "Fl") throw new PdfPageCountError("too_complex");
-    return name;
-  };
-  if (filter instanceof PDFName) return [decodeFlateName(filter)];
-  if (filter instanceof PDFArray) {
-    if (filter.size() > INGEST_MAX_PDF_FILTER_STAGES) throw new PdfPageCountError("too_complex");
-    return Array.from({ length: filter.size() }, (_, i) => decodeFlateName(filter.lookup(i)));
-  }
-  throw new PdfPageCountError("too_complex");
-}
-
-export async function assertBoundedRawStreamInflation(
-  pdfLib: PdfFilterLib,
-  stm: PdfLib.PDFRawStream,
-  remainingBudget: number,
-): Promise<number> {
-  const filters = readRawStreamFlateFilters(pdfLib, stm);
-  const result = await decodeStreamFilters("ObjStm", stm.contents, filters, INGEST_MAX_PDF_STREAM_BYTES, remainingBudget);
-  if (result.kind !== "ok") throw new PdfPageCountError(result.kind);
-  return result.bytes;
-}
-
-async function inflateSpans(
-  bytes: Uint8Array,
-  spans: readonly StreamSpan[],
-  unreadableReason: () => PdfPageCountErrorReason,
-): Promise<void> {
-  let total = 0;
-  let loaded: PdfLib.PDFDocument | undefined;
-  for (const span of [...spans].sort((a, b) => Number(Boolean(a.filterRef)) - Number(Boolean(b.filterRef)))) {
-    if (span.filterRef) {
-      const { PDFArray, PDFDocument, PDFName, PDFRef } = await import("pdf-lib");
-      try {
-        loaded ??= await PDFDocument.load(bytes, { updateMetadata: false, capNumbers: true });
-      } catch {
-        throw new PdfPageCountError(unreadableReason());
-      }
-      const [object, generation] = span.filterRef.split(" ").map(Number);
-      if (object === undefined || generation === undefined) throwTooComplex();
-      const resolved = loaded.context.lookup(PDFRef.of(object, generation));
-      const filters: string[] = [];
-      if (resolved instanceof PDFName) filters.push(resolved.decodeText());
-      else if (resolved instanceof PDFArray) {
-        if (resolved.size() > INGEST_MAX_PDF_FILTER_STAGES) throwTooComplex();
-        for (let i = 0; i < resolved.size(); i++) {
-          const entry = resolved.lookup(i);
-          if (!(entry instanceof PDFName)) throwTooComplex();
-          filters.push(entry.decodeText());
-        }
-      } else throwTooComplex();
-      span.filters = validateImageFilterNames(filters, INGEST_MAX_PDF_FILTER_STAGES, throwTooComplex);
-    }
-    const body = bytes.subarray(span.start, span.end);
-    const remaining = INGEST_MAX_PDF_INFLATED_BYTES - total;
-    const limit = span.kind === "Image" ? 32 * 1024 * 1024 : INGEST_MAX_PDF_STREAM_BYTES;
-    const result = await decodeStreamFilters(span.kind, body, span.filters, limit, remaining, false, span.decodeParms);
-    if (result.kind !== "ok") throw new PdfPageCountError(result.kind === "unreadable" ? unreadableReason() : result.kind);
-    total += result.bytes;
-    if (total > INGEST_MAX_PDF_INFLATED_BYTES) throw new PdfPageCountError("too_large");
-  }
-}
-
 function preflightStructureInternal(bytes: Uint8Array, maxTotalBytes: number): PreflightScanResult {
   if (bytes.byteLength === 0 || !hasPdfHeader(bytes)) throw new PdfPageCountError("unreadable");
   if (bytes.byteLength > maxTotalBytes) throw new PdfPageCountError("too_large");
@@ -384,6 +287,8 @@ export async function preflightEncryptedPdfStructure(bytes: Uint8Array, maxTotal
     bytes,
     structures.spans.filter((span) => span.kind === "XRef"),
     () => "unreadable",
+    throwTooComplex,
+    () => import("pdf-lib"),
   );
   return { compressed: structures.compressed };
 }
@@ -394,7 +299,13 @@ export async function preflightPdfBytes(
 ): Promise<{ compressed: boolean }> {
   const structures = preflightStructureInternal(bytes, maxTotalBytes);
   await validateXref(bytes, structures);
-  await inflateSpans(bytes, structures.spans, () => (hasEncryptDictionary(bytes) ? "encrypted" : "unreadable"));
+  await inflateSpans(
+    bytes,
+    structures.spans,
+    () => (hasEncryptDictionary(bytes) ? "encrypted" : "unreadable"),
+    throwTooComplex,
+    () => import("pdf-lib"),
+  );
   if (!options?.skipContentBudget) await validatePdfContentBudget(await import("pdf-lib"), bytes, failPreflight, options?.budgetStats);
   return { compressed: structures.compressed };
 }
