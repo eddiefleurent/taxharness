@@ -1,6 +1,6 @@
 import { sumSafeCents } from "../../tax/core/money.js";
 import type { TaxReturnInputDraft } from "../../tax/core/schemas.js";
-import { federalStandardDeductionForReturn } from "../../tax/index.js";
+import { federalStandardDeductionForReturn, nonItemizerCharitableDeductionCents, scheduleOneADeductionsCents } from "../../tax/index.js";
 import type { TaxCalculationResult } from "../../tax/results.js";
 
 type ScheduleADraft = NonNullable<TaxReturnInputDraft["scheduleA"]>;
@@ -52,11 +52,10 @@ const ITEMIZED_AMOUNT_FIELDS: readonly ScheduleAMoneyField[] = [
   "medicalExpensesCents",
   "otherItemizedCents",
 ];
-const OBBB_MONEY_FIELDS: readonly ObbbMoneyField[] = [
+const SCHEDULE_1A_MONEY_FIELDS: readonly ObbbMoneyField[] = [
   "qualifiedTipsCents",
   "qualifiedOvertimeCents",
   "qualifiedAutoLoanInterestCents",
-  "nonItemizerCharitableCashCents",
 ];
 
 interface DeductionIssue {
@@ -77,6 +76,7 @@ export interface DeductionComparison {
   deductionCents: number;
   schedule1a: readonly Schedule1ALine[];
   schedule1aTotalCents: number;
+  nonItemizerCharitableCents: number;
 }
 
 function withScheduleA(input: TaxReturnInputDraft, next: ScheduleADraft): TaxReturnInputDraft {
@@ -173,7 +173,6 @@ export function deductionComparison(
         { key: "overtime", label: "No tax on overtime", cents: obbb.overtimeDeductionCents },
         { key: "autoLoan", label: "Car loan interest", cents: obbb.autoLoanInterestDeductionCents },
         { key: "senior", label: "Senior deduction (65 or older)", cents: obbb.seniorDeductionCents },
-        { key: "charity", label: "Charitable cash for non-itemizers", cents: obbb.nonItemizerCharitableDeductionCents },
       ]
     : [];
   return {
@@ -182,7 +181,8 @@ export function deductionComparison(
     used: federal.deductionUsed,
     deductionCents: federal.deductionCents,
     schedule1a,
-    schedule1aTotalCents: federal.obbbDeductionsCents,
+    schedule1aTotalCents: scheduleOneADeductionsCents(federal),
+    nonItemizerCharitableCents: nonItemizerCharitableDeductionCents(federal),
   };
 }
 
@@ -192,8 +192,11 @@ export function validateDeductions(input: TaxReturnInputDraft): DeductionIssue[]
   for (const field of SCHEDULE_A_MONEY_FIELDS) {
     if ((scheduleA?.[field] ?? 0) < 0) issues.push({ field, message: "Itemized amounts cannot be negative." });
   }
-  for (const field of OBBB_MONEY_FIELDS) {
+  for (const field of SCHEDULE_1A_MONEY_FIELDS) {
     if ((input.obbbDeductions?.[field] ?? 0) < 0) issues.push({ field, message: "Schedule 1-A amounts cannot be negative." });
+  }
+  if ((input.obbbDeductions?.nonItemizerCharitableCashCents ?? 0) < 0) {
+    issues.push({ field: "nonItemizerCharitableCashCents", message: "Non-itemizer charitable cash gifts cannot be negative." });
   }
   const total = scheduleA?.mortgageAverageBalanceCents;
   const split = sumSafeCents([

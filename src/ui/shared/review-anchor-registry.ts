@@ -69,6 +69,7 @@ export const SCHEDULE_C_ANCHOR = SCHEDULE_C_BUSINESSES_ANCHOR;
 export const SCHEDULE_E_ANCHOR = SCHEDULE_E_PROPERTIES_ANCHOR;
 export const QBI_ANCHOR = sectionAnchor(BUSINESS_RENTAL_SECTION_ID, "qbi");
 export const SCHEDULE_A_ANCHOR = sectionAnchor("review-section-obbb", "scheduleA");
+export const NON_ITEMIZER_CHARITABLE_ANCHOR = sectionAnchor("review-section-obbb", "nonItemizerCharitable");
 export const MFS_SPOUSE_ITEMIZING_ANCHOR = sectionAnchor("review-section-obbb", "spouseItemizes");
 export const MFS_LIVED_APART_ANCHOR = sectionAnchor("review-section-obbb", "mfsLivedApartAllYear");
 export const HSA_FORM_8889_ANCHOR = sectionAnchor("review-section-breaks", "hsa");

@@ -33,6 +33,9 @@ export function findAnchorElement(anchorId: string): HTMLElement | null {
   if (anchorId.startsWith("review-section-household-education-")) {
     return document.getElementById("review-section-household-education");
   }
+  if (anchorId.startsWith("review-section-obbb-")) {
+    return document.getElementById("review-section-obbb");
+  }
   return null;
 }
 
