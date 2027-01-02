@@ -130,15 +130,22 @@ describe("Northeast and DC resident returns", () => {
     };
     for (const status of FILING_STATUSES) {
       const early = TAX_YEARS.filter((year) => year <= 2023).map((year) => stateTax(wageReturn("CT", year, status, agiByStatus[status])));
-      const late = TAX_YEARS.filter((year) => year >= 2024).map((year) => stateTax(wageReturn("CT", year, status, agiByStatus[status])));
+      const mid = TAX_YEARS.filter((year) => year === 2024 || year === 2025).map((year) =>
+        stateTax(wageReturn("CT", year, status, agiByStatus[status])),
+      );
+      const ty2026 = stateTax(wageReturn("CT", 2026, status, agiByStatus[status]));
       expect(early).toEqual([775, 775]);
-      expect(late).toEqual([525, 525, 525]);
-      expect(late[0]!).toBeLessThan(early[0]!);
+      expect(mid).toEqual([525, 525]);
+      expect(ty2026).toBe(500);
+      expect(mid[0]!).toBeLessThan(early[0]!);
+      expect(ty2026).toBeLessThan(early[0]!);
     }
-    for (const year of [2024, 2025, 2026] as const) {
+    for (const year of [2024, 2025] as const) {
       expect(stateTax(wageReturn("CT", year, "single", dollars(28_000)))).toBe(28_560);
       expect(stateTax(wageReturn("CT", year, "single", dollars(106_000)))).toBe(538_500);
     }
+    expect(stateTax(wageReturn("CT", 2026, "single", dollars(28_000)))).toBe(28_400);
+    expect(stateTax(wageReturn("CT", 2026, "single", dollars(106_000)))).toBe(538_500);
     for (const year of [2022, 2023] as const) {
       expect(stateTax(wageReturn("CT", year, "single", dollars(28_000)))).toBe(38_335);
       expect(stateTax(wageReturn("CT", year, "single", dollars(106_000)))).toBe(561_000);

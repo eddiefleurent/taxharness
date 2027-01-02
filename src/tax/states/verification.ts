@@ -21,9 +21,9 @@ const booklet = (...verifiedStatuses: readonly StateVerificationFilingStatus[]):
 
 export const STATE_VERIFICATION: Partial<Record<FilingStateCode, StateVerificationRecord>> = {
   AL: booklet("single", "mfj"),
-  AR: booklet("single", "mfj"),
+  AR: booklet("single", "mfj", "hoh"),
   AZ: booklet("single", "mfj"),
-  CA: booklet("single", "hoh", "mfs"),
+  CA: booklet("single", "mfj", "hoh", "mfs"),
   CO: booklet("single", "mfj", "qss"),
   CT: booklet("single", "mfj", "hoh", "mfs"),
   DC: booklet("single", "hoh"),
@@ -33,7 +33,7 @@ export const STATE_VERIFICATION: Partial<Record<FilingStateCode, StateVerificati
   IA: booklet("single", "mfj", "hoh", "qss"),
   ID: booklet("single", "mfj"),
   IL: booklet("single", "mfj", "hoh"),
-  IN: booklet("single", "mfj"),
+  IN: booklet("single", "mfj", "hoh"),
   KS: booklet("single", "hoh"),
   KY: booklet("single", "mfj"),
   LA: booklet("single", "mfj"),

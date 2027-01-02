@@ -167,6 +167,7 @@ export function stateReceipt(state: StateReturnResult | ApportionedStateReturn, 
   const lowerState = state.name.toLowerCase();
   const formLabel = lowerForm === lowerState || lowerForm.startsWith(`${lowerState} `) ? form : `${state.name} ${form}`;
   const citationPrefix = statutes ? `${statutes.statute}; ` : "";
+  const publication = statutes?.publication ? `; ${statutes.publication}` : "";
   const formInstructions = input.roundingMode === "wholeDollar" ? statutes?.wholeDollarPublication : undefined;
   return {
     id: `state.${state.code}`,
@@ -174,7 +175,7 @@ export function stateReceipt(state: StateReturnResult | ApportionedStateReturn, 
     line: "Tax summary",
     label,
     amountCents: state.totalTaxCents,
-    citation: `${citationPrefix}${formInstructions ?? `${formLabel} instructions`}; ${residency === "full_year" ? "residency and tax computation" : "residency, income allocation, and tax computation"}`,
+    citation: `${citationPrefix}${formInstructions ?? `${formLabel} instructions`}; ${residency === "full_year" ? "residency and tax computation" : "residency, income allocation, and tax computation"}${publication}`,
     statute: statutes?.statute,
     ruleId: `state.${state.code}.total_tax.${residency}`,
     evidenceTier: "estimate",

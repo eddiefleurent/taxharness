@@ -92,6 +92,22 @@ export function bigDecimalRatio(ratio: number, scale: bigint, allowAboveOne = fa
   return bigRoundRatio(num, den, scale, allowAboveOne);
 }
 
+export type StepSpec = readonly [startDollars: number, widthDollars: number, stepDollars: number, maxDollars: number];
+
+export function bigCeilDiv(num: number, den: number): number {
+  if (num <= 0) return 0;
+  return Number((BigInt(num) + BigInt(den) - 1n) / BigInt(den));
+}
+
+export function bigStepped(amountCents: number, spec: StepSpec): number {
+  const start = spec[0] * 100;
+  const width = spec[1] * 100;
+  const step = spec[2] * 100;
+  const max = spec[3] * 100;
+  if (amountCents <= start) return 0;
+  return Math.min(max, bigCeilDiv(amountCents - start, width) * step);
+}
+
 export function bigBrackets(
   taxableCents: number,
   edgesCents: readonly number[],

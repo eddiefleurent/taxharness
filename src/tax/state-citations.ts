@@ -4,6 +4,7 @@ import type { StateCode } from "./core/schemas.js";
 interface StateTaxStatute {
   statute: string;
   ostcStatute?: string;
+  publication?: string;
   wholeDollarPublication?: string;
 }
 
@@ -63,6 +64,12 @@ export const STATE_TAX_STATUTES: Record<FilingStateCode, StateTaxStatute> = {
 
 export function stateTaxStatutes(code: StateCode, taxYear?: number): StateTaxStatute | undefined {
   if (taxYear === 2026) {
+    if (code === "CT") {
+      return {
+        ...STATE_TAX_STATUTES.CT,
+        publication: "2026 Connecticut Income Tax Tables (https://portal.ct.gov/-/media/drs/forms/2026/income/2026-income-tax-tables.pdf)",
+      };
+    }
     if (code === "ME") {
       return {
         ...STATE_TAX_STATUTES.ME,
