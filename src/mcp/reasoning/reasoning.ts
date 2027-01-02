@@ -40,18 +40,18 @@ const DIFF_SIDE_SCHEMA = {
     workspace: WORKSPACE_PROPERTY,
     revision: { type: "integer", minimum: 1 },
   },
-  additionalProperties: false,
 };
 
 const LOCAL_DIFF_TOOL: McpToolDefinition = {
   ...DIFF_RETURNS_TOOL,
-  description: "Compare returns (what-if); input|inputPath|workspace",
+  description: "Compare what-if returns",
   inputSchema: {
     ...DIFF_RETURNS_TOOL.inputSchema,
+    $defs: { s: DIFF_SIDE_SCHEMA },
     properties: {
       ...(isRecord(DIFF_RETURNS_TOOL.inputSchema.properties) ? DIFF_RETURNS_TOOL.inputSchema.properties : {}),
-      before: DIFF_SIDE_SCHEMA,
-      after: DIFF_SIDE_SCHEMA,
+      before: { $ref: "#/$defs/s" },
+      after: { $ref: "#/$defs/s" },
     },
   },
 };

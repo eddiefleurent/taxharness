@@ -2,6 +2,7 @@ import { UI_BRIDGE_TOOL_NAMES } from "./bridge/tools.js";
 import type { McpToolCallResult, McpToolDefinition } from "./core/protocol.js";
 import { toolResult } from "./core/result.js";
 import { compactToolDefinitions, SCHEMA_DESCRIPTION_TOOLS } from "./core/tool-list.js";
+import { DETAIL_SCHEMA_PROPERTY } from "./core/tool-schemas.js";
 import { MAX_TOOL_NAME_LENGTH, unknownTaxharnessToolError } from "./core/unknown-tool.js";
 import { validateStdioToolArgs } from "./io/stdio-envelope.js";
 import { CODE_LIMITS, type CodeLimits } from "./sandbox/code-execute.js";
@@ -66,16 +67,16 @@ const MAX_NAMES_ITEMS = 20;
 function buildToolSearchTool(categories: readonly ToolCategory[]): McpToolDefinition {
   return {
     name: "taxharness_tool_search",
-    title: "Search TaxHarness tools",
-    description: `Search TaxHarness tools by question or keyword. Areas: ${categories.join(", ")}. No query: browse every tool by area. Gives compact argKeys; pass detail: "full" or includeSchema: true for nested JSON Schema. Run one with taxharness_tool_call; batch reads in taxharness_code_execute.`,
+    title: "Search tools",
+    description: `Find TaxHarness tools by keyword. Areas: ${categories.join(", ")}. Omit query to browse all. Returns argKeys; pass detail='full' or includeSchema:true for JSON Schema. Call via taxharness_tool_call; batch reads in taxharness_code_execute.`,
     inputSchema: {
       type: "object",
       properties: {
         query: { type: "string", maxLength: MAX_SEARCH_QUERY_LENGTH },
         names: { type: "array", items: { type: "string", maxLength: MAX_TOOL_NAME_LENGTH }, maxItems: MAX_NAMES_ITEMS },
-        category: { type: "string", enum: [...categories] },
+        category: { enum: [...categories] },
         includeSchema: { type: "boolean" },
-        detail: { type: "string", enum: ["compact", "full"], default: "compact" },
+        detail: DETAIL_SCHEMA_PROPERTY,
         verbose: { type: "boolean" },
       },
       additionalProperties: false,
@@ -88,9 +89,9 @@ const TOOL_SEARCH_TOOL: McpToolDefinition = buildToolSearchTool(TOOL_CATEGORIES)
 
 const TOOL_CALL_TOOL: McpToolDefinition = {
   name: "taxharness_tool_call",
-  title: "Call a TaxHarness tool",
+  title: "Call tool",
   description:
-    "Run a TaxHarness tool by exact name with its arguments. Same validation, path guards and result as a direct call. Get names and args from taxharness_tool_search.",
+    "Run a tool by exact name + arguments (same validation, guards, result as direct call). Find names/args via taxharness_tool_search.",
   inputSchema: {
     type: "object",
     properties: { name: { type: "string", maxLength: MAX_TOOL_NAME_LENGTH }, arguments: { type: "object" } },

@@ -30,7 +30,6 @@ export const amendmentSchema = {
     filedValues: filedValueProperty,
     amendment: {
       type: "object",
-      additionalProperties: false,
       required: ["original", "previouslyAdjusted", "paidCents", "overpaymentCents", "reason", "confirmed"],
       properties: {
         original: {

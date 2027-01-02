@@ -12,7 +12,6 @@ const OPERATION_SCHEMA = {
   type: "object",
   properties: {
     op: {
-      type: "string",
       enum: ["set", "add", "update", "remove", "merge"],
       description: "set/merge:field+value;add:collection+record;update:collection+id|index+changes;remove:collection+id|index",
     },
@@ -21,12 +20,12 @@ const OPERATION_SCHEMA = {
     collection: {
       type: "string",
       description:
-        "Array; 1099-INT: box1InterestCents, box3UsTreasuryInterestCents, box4FedWithheldCents, box6ForeignTaxPaidCents, box8TaxExemptInterestCents, box17StateWithholdingCents",
+        "Array;1099-INT:box1InterestCents,box3UsTreasuryInterestCents,box4FedWithheldCents,box6ForeignTaxPaidCents,box8TaxExemptInterestCents,box17StateWithholdingCents",
     },
     id: { type: "string", description: "Id" },
     index: { type: "integer", minimum: 0, description: "0-based" },
     record: { description: "Item" },
-    changes: { description: "Merge; null deletes" },
+    changes: { description: "null deletes" },
   },
   required: ["op"],
 };
@@ -34,7 +33,7 @@ const OPERATION_SCHEMA = {
 export const WORKSPACE_TOOLS: readonly McpToolDefinition[] = [
   {
     name: "taxharness_workspace_open",
-    description: "input|inputPath|taxYear+filingStatus+state(or partYearStates)|rollForwardFrom|rollForwardFromPacket",
+    description: "inputPath|filingStatus|state|partYearStates|rollForwardFrom",
     inputSchema: {
       type: "object",
       properties: {
@@ -43,23 +42,16 @@ export const WORKSPACE_TOOLS: readonly McpToolDefinition[] = [
         rollForwardFromPacket: { type: "object" },
         input: { type: "object" },
         inputPath: { type: "string" },
-        taxYear: { type: "integer", enum: [...TAX_YEARS], description: "Blank return needs filingStatus and state or partYearStates" },
-        filingStatus: { type: "string", enum: ["single", "mfj", "hoh", "mfs"] },
-        state: {
-          type: "string",
-          description: 'Blank taxYear opens only (not input); required unless partYearStates; use "none" for no state',
-        },
-        roundingMode: {
-          type: "string",
-          enum: [...RoundingModeSchema.options],
-          description: "Blank taxYear default wholeDollar; roll-forward keeps workspace rounding; prior packet defaults cents",
-        },
+        taxYear: { enum: [...TAX_YEARS], description: "Blank: filingStatus+state|partYearStates" },
+        filingStatus: { enum: ["single", "mfj", "hoh", "mfs"] },
+        state: { type: "string", description: "Blank taxYear; unless partYearStates; 'none'" },
+        roundingMode: { enum: [...RoundingModeSchema.options], description: "Default: wholeDollar(blank), kept(roll), cents(packet)" },
         partYearStates: {
           type: "array",
-          description: "Replaces state; optional residentDays/stateSourceIncomeCents",
+          description: "Replaces state; opt residentDays/stateSourceIncomeCents",
           items: {
             type: "object",
-            properties: { state: { type: "string" }, residency: { type: "string", enum: ["full_year", "part_year", "nonresident"] } },
+            properties: { state: { type: "string" }, residency: { enum: ["full_year", "part_year", "nonresident"] } },
             required: ["state", "residency"],
           },
           minItems: 1,
@@ -96,7 +88,7 @@ export const WORKSPACE_TOOLS: readonly McpToolDefinition[] = [
       type: "object",
       properties: {
         workspace: WORKSPACE_PROPERTY,
-        steps: { type: "integer", minimum: 1, maximum: 100, default: 1 },
+        steps: { type: "integer", minimum: 1, maximum: 100 },
         expectedRevision: { type: "integer" },
         intent: INTENT_SCHEMA_PROPERTY,
       },
@@ -112,7 +104,7 @@ export const WORKSPACE_TOOLS: readonly McpToolDefinition[] = [
       type: "object",
       properties: {
         workspace: WORKSPACE_PROPERTY,
-        steps: { type: "integer", minimum: 1, maximum: 100, default: 1 },
+        steps: { type: "integer", minimum: 1, maximum: 100 },
         expectedRevision: { type: "integer" },
         intent: INTENT_SCHEMA_PROPERTY,
       },
@@ -131,7 +123,7 @@ export const WORKSPACE_TOOLS: readonly McpToolDefinition[] = [
         includeInput: { type: "boolean" },
         includeFields: { type: "boolean" },
         includeHistory: { type: "boolean" },
-        historyLimit: { type: "integer", minimum: 1, maximum: 500, default: 20 },
+        historyLimit: { type: "integer", minimum: 1, maximum: 500 },
         intent: INTENT_SCHEMA_PROPERTY,
       },
       required: ["workspace"],
@@ -182,7 +174,7 @@ export const WORKSPACE_TOOLS: readonly McpToolDefinition[] = [
         workspace: WORKSPACE_PROPERTY,
         expectedRevision: { type: "integer" },
         resolveUnreadPageIndices: { type: "array", items: { type: "integer" } },
-        resolveUnreadPages: { type: "array", items: { type: "object" } },
+        resolveUnreadPages: { type: "array" },
         confirmW2Owners: {
           type: "array",
           items: {
@@ -190,11 +182,10 @@ export const WORKSPACE_TOOLS: readonly McpToolDefinition[] = [
             properties: {
               id: { type: "string" },
               index: { type: "integer", minimum: 0, maximum: 25_000 },
-              owner: { type: "string", enum: ["primary", "spouse"] },
+              owner: { enum: ["primary", "spouse"] },
             },
             required: ["owner"],
             oneOf: [{ required: ["id"] }, { required: ["index"] }],
-            additionalProperties: false,
           },
         },
         confirmWarnings: {
@@ -208,13 +199,8 @@ export const WORKSPACE_TOOLS: readonly McpToolDefinition[] = [
           type: "object",
           properties: { sourceYear: { type: "integer" }, entryCount: { type: "integer", minimum: 0 } },
           required: ["sourceYear", "entryCount"],
-          additionalProperties: false,
         },
-        filingProgress: {
-          type: "object",
-          description: "federal or state code",
-          additionalProperties: { type: "string", enum: [...filingStages] },
-        },
+        filingProgress: { type: "object", description: "federal or state code", additionalProperties: { enum: [...filingStages] } },
         intent: INTENT_SCHEMA_PROPERTY,
       },
       required: ["workspace"],

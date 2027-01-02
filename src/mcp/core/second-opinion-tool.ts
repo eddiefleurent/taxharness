@@ -8,31 +8,27 @@ import { isRecord, toolResult } from "./result.js";
 import { type ComplexityLimits, sanitizeIssues } from "./sanitize.js";
 import { COMPACT_TAX_INPUT_PROPERTY, READ_ONLY_ANNOTATIONS } from "./tool-schemas.js";
 
-const taxInput = { ...COMPACT_TAX_INPUT_PROPERTY, required: ["taxYear", "filingStatus", "state", "roundingMode"] };
-
 export const SECOND_OPINION_TOOL: McpToolDefinition = {
   name: "taxharness_second_opinion",
-  title: "Audit filed packet",
-  description: "Audit filed lines; replay input+inputsConfirmed",
+  title: "Audit packet",
+  description: "Audit filed lines",
   annotations: READ_ONLY_ANNOTATIONS,
   inputSchema: {
     type: "object",
     additionalProperties: false,
     required: ["input", "packet"],
     properties: {
-      input: taxInput,
+      input: COMPACT_TAX_INPUT_PROPERTY,
       packet: {
         type: "object",
-        additionalProperties: false,
         required: ["taxYear", "lines"],
         properties: {
           taxYear: { type: "integer", description: "Must match workspace year" },
           schedule2Layout: {
-            type: "string",
             enum: ["legacy", "ty2026"],
             description: "Schedule 2 line layout for 2026 packets (use legacy for older extracted JSON with lines 11/12/13)",
           },
-          input: taxInput,
+          input: COMPACT_TAX_INPUT_PROPERTY,
           inputsConfirmed: { type: "boolean" },
           lines: {
             type: "array",
@@ -41,21 +37,19 @@ export const SECOND_OPINION_TOOL: McpToolDefinition = {
             items: {
               type: "object",
               required: ["form", "line", "amountCents"],
-              additionalProperties: false,
               properties: {
-                form: { type: "string", enum: PACKET_FORMS },
+                form: { enum: PACKET_FORMS },
                 state: { type: "string" },
                 line: { type: "string", maxLength: 64 },
                 amountCents: { type: "integer" },
                 evidence: {
                   type: "object",
-                  additionalProperties: false,
                   required: ["page", "printedLabel", "legibility"],
                   properties: {
                     page: { type: "integer", minimum: 1, maximum: 500 },
                     printedLabel: { type: "string", maxLength: 160 },
-                    legibility: { type: "string", enum: ["clear", "degraded"] },
-                    sourceKind: { type: "string", enum: ["acroform", "local_mcp", "manual"] },
+                    legibility: { enum: ["clear", "degraded"] },
+                    sourceKind: { enum: ["acroform", "local_mcp", "manual"] },
                   },
                 },
               },

@@ -75,10 +75,9 @@ export const FILER_JSON_SCHEMA = {
     zip: textProperty,
     routingNumber: textProperty,
     accountNumber: textProperty,
-    accountType: { type: "string", enum: ["checking", "savings"] },
+    accountType: { enum: ["checking", "savings"] },
   },
   required: ["firstName", "lastName", "ssn", "streetAddress", "city", "state", "zip"],
-  additionalProperties: false,
 };
 
 const FILER_KEYS = Object.keys(FilerSchema.shape).join(", ");

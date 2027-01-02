@@ -4,7 +4,17 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-const OMITTED_LIST_KEYS = new Set(["maxLength", "minLength", "minimum", "maximum", "maxItems", "minItems", "pattern", "format"]);
+const OMITTED_LIST_KEYS = new Set([
+  "maxLength",
+  "minLength",
+  "minimum",
+  "maximum",
+  "maxItems",
+  "minItems",
+  "pattern",
+  "format",
+  "examples",
+]);
 export const SCHEMA_DESCRIPTION_TOOLS: ReadonlySet<string> = new Set([
   "taxharness_template",
   "taxharness_cross_check",

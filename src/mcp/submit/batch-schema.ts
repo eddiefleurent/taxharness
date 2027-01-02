@@ -38,13 +38,13 @@ export const control = z
 export const SUBMIT_BATCH_SCHEMA = {
   type: "object",
   properties: {
-    action: { type: "string", enum: ["start", "append", "finalize", "read", "discard"] },
+    action: { enum: ["start", "append", "finalize", "read", "discard"] },
     documentId: { type: "string" },
     token: { type: "string" },
     documents: { type: "array", minItems: 1, maxItems: 5 },
     offset: { type: "integer", minimum: 0 },
     taxYear: { type: "integer" },
-    filingStatus: { type: "string", enum: ["single", "mfj", "hoh", "mfs"] },
+    filingStatus: { enum: ["single", "mfj", "hoh", "mfs"] },
     state: { type: "string", maxLength: 4 },
     primaryNames: OWNER_NAMES_SCHEMA,
     spouseNames: OWNER_NAMES_SCHEMA,
@@ -54,5 +54,4 @@ export const SUBMIT_BATCH_SCHEMA = {
     includeInput: { type: "boolean" },
   },
   required: ["action"],
-  additionalProperties: false,
 };

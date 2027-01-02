@@ -5,6 +5,7 @@ import { MCP_PROTOCOL_VERSION_META, type McpToolAnnotations, type McpToolDefinit
 import { handleMcpRequestAsync } from "../../src/mcp/core/server.js";
 import { compactToolDefinitions } from "../../src/mcp/core/tool-list.js";
 import { MCP_TOOLS } from "../../src/mcp/core/tools.js";
+import { argumentSummary } from "../../src/mcp/search-compact.js";
 import { resolveStdioTools } from "../../src/mcp/server.js";
 import { createStdioToolDispatcher } from "../../src/mcp/stdio-dispatch.js";
 import { DISCOVERY_TOOLS } from "../../src/mcp/tool-discovery.js";
@@ -324,6 +325,35 @@ describe("MCP tools/list compaction", () => {
           }
         },
       ),
+    );
+  });
+
+  it("summarizes local $defs/$ref schemas identically to inlined schemas in argumentSummary", () => {
+    const diffTool = resolveStdioTools(false).find((tool) => tool.name === "taxharness_diff_returns");
+    expect(diffTool?.name).toBe("taxharness_diff_returns");
+    if (!diffTool) throw new Error("missing taxharness_diff_returns");
+    const summary = argumentSummary(diffTool.inputSchema);
+    expect(summary.argKeys.before).toBe("{input?,inputPath?,workspace?,revision?}");
+    expect(summary.argKeys.after).toBe("{input?,inputPath?,workspace?,revision?}");
+    const propKey = fc.constantFrom("input", "inputPath", "workspace", "revision");
+    const subSchema = fc
+      .subarray(["input", "inputPath", "workspace", "revision"], { minLength: 1, maxLength: 4 })
+      .chain((keys) => fc.subarray(keys).map((required) => ({ keys, required })));
+    fc.assert(
+      fc.property(subSchema, fc.constantFrom("s", "side", "ref1"), propKey, ({ keys, required }, defName, extraKey) => {
+        const shared = {
+          type: "object",
+          properties: Object.fromEntries(keys.map((key) => [key, { type: "string" }])),
+          ...(required.length > 0 ? { required } : {}),
+        };
+        const inlined = { type: "object", properties: { before: shared, after: shared, [extraKey]: { type: "boolean" } } };
+        const deduplicated = {
+          type: "object",
+          $defs: { [defName]: shared },
+          properties: { before: { $ref: `#/$defs/${defName}` }, after: { $ref: `#/$defs/${defName}` }, [extraKey]: { type: "boolean" } },
+        };
+        expect(argumentSummary(deduplicated)).toEqual(argumentSummary(inlined));
+      }),
     );
   });
 });
