@@ -13,9 +13,9 @@ const dependent = {
   dependents: [{ age: 3, qualifyingChildUnder17: true, meetsCitizenshipRequirement: true, tin: "work_ssn" as const }],
 };
 
-it("allows NY MFS child care only with the lived-apart fact", () => {
+it("allows NY and NYC MFS child care only with the dependent care MFS exception", () => {
   runProperty({
-    name: "NY MFS IT-216 eligibility",
+    name: "NY and NYC MFS IT-216 eligibility",
     runs: 24,
     baseSeed: 0x213216,
     generate: (rng) => ({ taxYear: rng.pick([2025, 2026] as const), hundreds: rng.int(1, 30) }),
@@ -31,10 +31,24 @@ it("allows NY MFS child care only with the lived-apart fact", () => {
       };
       const credit = (extra: Partial<TaxReturnInputDraft>) =>
         calculateReturn({ ...draft, ...extra }).state.lines.find((line) => line.line === "64")?.amountCents ?? 0;
+      const nycResidency = { nycFullYearResident: true };
+      const nyExpected = hundreds * (taxYear === 2025 ? 3_850 : 5_500);
+      const nycExpected = Math.floor((nyExpected * 3 + 2) / 4);
       expect(credit({})).toBe(0);
-      expect(credit({ mfsLivedApartAllYear: false })).toBe(0);
-      expect(credit({ mfsLivedApartAllYear: true })).toBe(hundreds * (taxYear === 2025 ? 3_850 : 5_500));
-      expect(credit({ mfsLivedApartAllYear: true, dependentCareExpensesCents: 0 })).toBe(0);
+      expect(credit({ mfsLivedApartAllYear: true, dependentCareMfsException: false })).toBe(0);
+      expect(credit({ nyLocalResidency: nycResidency, mfsLivedApartAllYear: true, dependentCareMfsException: false })).toBe(0);
+      expect(credit({ dependentCareMfsException: true, mfsLivedApartAllYear: false })).toBe(nyExpected);
+      expect(credit({ nyLocalResidency: nycResidency, dependentCareMfsException: true, mfsLivedApartAllYear: false })).toBe(
+        nyExpected + nycExpected,
+      );
+      expect(
+        credit({
+          nyLocalResidency: nycResidency,
+          dependentCareMfsException: true,
+          mfsLivedApartAllYear: false,
+          dependentCareExpensesCents: 0,
+        }),
+      ).toBe(0);
     },
   });
 });
