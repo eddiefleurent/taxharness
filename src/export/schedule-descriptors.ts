@@ -130,6 +130,7 @@ export function describeSchedule1(f: Federal1040Result): Schedule1Descriptor {
   const partTwoLines: ScheduleDescriptorLine[] = [
     { line: "Sch 1 L11", label: "Educator expenses", amountCents: breaks.educatorExpenseDeductionCents },
     { line: "Sch 1 L12", label: "Certain business expenses (Form 2106)", amountCents: f.form2106?.schedule1Line12Cents ?? 0 },
+    { line: "Sch 1 L13", label: "Health savings account deduction (Form 8889)", amountCents: f.hsa?.deductionCents ?? 0 },
     {
       line: "Sch 1 L14",
       label: "Moving expenses for members of the Armed Forces (Form 3903)",

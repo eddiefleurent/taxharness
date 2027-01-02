@@ -103,7 +103,11 @@ export function buildFilingPlanSections(
       adjustmentCents: adjustments,
       gainLossCents: net,
     } = sumColumns(group.map(exactLotColumns));
-    capItems.push({ label: `Box ${box} (${group.length} lots) Proceeds`, amountCents: proceeds, amountUsd: formatUsd(proceeds) });
+    capItems.push({
+      label: `Box ${box} (${group.length} ${group.length === 1 ? "lot" : "lots"}) Proceeds`,
+      amountCents: proceeds,
+      amountUsd: formatUsd(proceeds),
+    });
     capItems.push({ label: `Box ${box} Cost basis`, amountCents: basis, amountUsd: formatUsd(basis) });
     if (adjustments !== 0)
       capItems.push({ label: `Box ${box} Form 8949 adjustments`, amountCents: adjustments, amountUsd: formatUsd(adjustments) });
@@ -111,18 +115,29 @@ export function buildFilingPlanSections(
   }
   const lotWithholding = lotWithholdingFields(filterOwner(parsedInput.capitalLots));
   capItems.push(...lotWithholding);
+  const hasSecuritiesBoxes = (["A", "B", "C", "D", "E", "F"] as const).some((box) => (boxGroups.get(box)?.length ?? 0) > 0);
+  const hasDigitalAssetBoxes = (["G", "H", "I", "J", "K", "L"] as const).some((box) => (boxGroups.get(box)?.length ?? 0) > 0);
+  const hasDigitalAssets = hasDigitalAssetBoxes || lotWithholding.some((item) => item.label.startsWith("1099-DA "));
+  const capitalNotes: string[] = [];
+  if (lots.length > 0) {
+    if (hasSecuritiesBoxes) {
+      capitalNotes.push(
+        "Box A/D lots with no adjustments can be entered as broker summary totals or uploaded as Form 8949 PDF; Box B/E or wash-sale lots require lot-by-lot or Form 8949 attachment.",
+      );
+    }
+    if (hasDigitalAssetBoxes) {
+      capitalNotes.push(
+        "Digital-asset transactions (Form 1099-DA / Boxes G–L) are reported separately on Form 8949 (Boxes G/J: basis reported to IRS; Boxes H/K: basis not reported to IRS; Boxes I/L: not reported on Form 1099-DA).",
+      );
+    }
+    capitalNotes.push(`Schedule D allowable gain/(loss): ${formatUsd(f.scheduleD.allowableCapitalGainLossCents)}`);
+  }
   sections.push({
     id: "capital_gains",
-    title: "Capital Gains & Losses (1099-B / Form 8949)",
+    title: hasDigitalAssets ? "Capital Gains & Losses (1099-B / 1099-DA / Form 8949)" : "Capital Gains & Losses (1099-B / Form 8949)",
     wizardOrder: 5,
     present: lots.length > 0 || lotWithholding.length > 0 || f.scheduleD.allowableCapitalGainLossCents !== 0,
-    notes:
-      lots.length > 0
-        ? [
-            "Box A/D lots with no adjustments can be entered as broker summary totals or uploaded as Form 8949 PDF; Box B/E or wash-sale lots require lot-by-lot or Form 8949 attachment.",
-            `Schedule D allowable gain/(loss): ${formatUsd(f.scheduleD.allowableCapitalGainLossCents)}`,
-          ]
-        : [],
+    notes: capitalNotes,
     items: capItems,
   });
 
@@ -141,7 +156,9 @@ export function buildFilingPlanSections(
   });
   if (f.scheduleCNetProfitCents !== 0) seItems.push(moneyField("Schedule C net profit", f.scheduleCNetProfitCents));
   if (f.seTaxCents > 0) seItems.push(moneyField("Self-employment tax (Schedule SE)", f.seTaxCents));
-  if (f.qbiDeductionCents > 0) seItems.push(moneyField("QBI deduction (Form 8995)", f.qbiDeductionCents));
+  if (f.qbiDeductionCents > 0) {
+    seItems.push(moneyField(`QBI deduction (${f.qbiAboveThreshold ? "Form 8995-A" : "Form 8995"})`, f.qbiDeductionCents));
+  }
   sections.push({
     id: "self_employment",
     title: "Self-Employment / Schedule C",

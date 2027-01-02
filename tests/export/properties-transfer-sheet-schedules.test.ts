@@ -68,6 +68,8 @@ describe("Transfer Sheet year-aware schedule parity and supporting breakdowns", 
         expect(rowCents(sheet, "Form 1040", "Sch 1 L8a")).toBeLessThan(0);
         expect(Math.abs(rowCents(sheet, "Form 1040", "Sch 1 L8a"))).toBe(parsed(s1.text, F.line8aNetOperatingLoss));
         expect(rowCents(sheet, "Form 1040", "Sch 1 L8z")).toBe(parsed(s1.text, F.line8zOtherIncome));
+        expect(rowCents(sheet, "Form 1040", "Sch 1 L13")).toBe(parsed(s1.text, F.line13HsaDeduction));
+        expect(rowCents(sheet, "Form 1040", "Sch 1 L13")).toBe(rowCents(sheet, "Form 8889", "13 (Sch 1 L13)"));
         expect(rowCents(sheet, "Form 1040", "Sch 1 L16")).toBe(parsed(s1.text, F.line16SeRetirement));
         expect(rowCents(sheet, "Form 1040", "Sch 1 L17")).toBe(parsed(s1.text, F.line17SeHealthInsurance));
         expect(rowCents(sheet, "Form 1040", "Sch 1 L20")).toBe(parsed(s1.text, F.line20IraDeduction));
@@ -76,7 +78,7 @@ describe("Transfer Sheet year-aware schedule parity and supporting breakdowns", 
         const partTwoSum = sumSafeCents([
           rowCents(sheet, "Form 1040", "Sch 1 L11"),
           rowCents(sheet, "Form 1040", "Sch 1 L12"),
-          rowCents(sheet, "Form 8889", "13 (Sch 1 L13)"),
+          rowCents(sheet, "Form 1040", "Sch 1 L13"),
           rowCents(sheet, "Form 1040", "Sch 1 L14"),
           rowCents(sheet, "Form 1040", "Sch 1 L15"),
           rowCents(sheet, "Form 1040", "Sch 1 L16"),
