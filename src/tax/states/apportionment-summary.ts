@@ -163,10 +163,13 @@ export function collectConfirmedOstcPtetStates(
   for (const row of drafts) {
     const stateCode = row.entry.state;
     if (row.entry.residency === "nonresident") continue;
-    if (ptetOutOfStateAddbackTreatmentFor(stateCode) !== "when_ostc_creditable") continue;
+    const treatment = ptetOutOfStateAddbackTreatmentFor(stateCode, input.taxYear);
+    if (treatment !== "when_ostc_creditable" && treatment !== "when_ostc_claimed") continue;
     const claimedSources = new Set<FilingStateCode>();
     for (const item of creditsByState.get(stateCode) ?? []) {
-      if (item.creditCents > 0 && (item.entityLevelPtetPaidCents ?? 0) > 0) claimedSources.add(item.otherState);
+      if (item.creditCents > 0 && (treatment === "when_ostc_claimed" || (item.entityLevelPtetPaidCents ?? 0) > 0)) {
+        claimedSources.add(item.otherState);
+      }
     }
     if (claimedSources.size === 0) continue;
     if (computeOutOfStatePtetAddback(input, stateCode, math, claimedSources).outOfStateAddbackCents > 0) {

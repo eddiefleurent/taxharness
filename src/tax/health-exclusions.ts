@@ -1,4 +1,5 @@
-import { capLtcPremiumsCents, healthGivingParamsFor } from "./core/individual-breaks-params.js";
+import { capLtcPremiumsCents } from "./core/health-giving-calculators.js";
+import { healthGivingParamsFor } from "./core/individual-breaks-params.js";
 import type { LineMath } from "./core/line-math.js";
 import { formatUsd, sumSafeCents } from "./core/money.js";
 import type { ReturnTaxParams } from "./core/params.js";

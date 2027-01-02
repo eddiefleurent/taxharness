@@ -37,6 +37,8 @@ from federal_state_allocations import federal_state_allocations_sync_expected
 from safe_harbor_calculators import safe_harbor_calculators_sync_expected
 from section_501c18d import section_501c18d_sync_expected
 from form_1099r_helpers import form_1099r_helpers_sync_expected
+from form_8962_helpers import form_8962_helpers_sync_expected
+from health_giving_calculators import health_giving_calculators_sync_expected
 from core_federal_sync_tasks import CORE_FEDERAL_SYNC_EVALUATORS
 from capital_deferral_sync_tasks import CAPITAL_DEFERRAL_SYNC_EVALUATORS
 from credit_carryover_sync_tasks import CREDIT_CARRYOVER_SYNC_CHUNK_SIZES, CREDIT_CARRYOVER_SYNC_EVALUATORS
@@ -46,6 +48,7 @@ from capital_assets_sync_tasks import CAPITAL_ASSETS_SYNC_CHUNK_SIZES, CAPITAL_A
 from business_property_sync_tasks import BUSINESS_PROPERTY_SYNC_CHUNK_SIZES, BUSINESS_PROPERTY_SYNC_EVALUATORS
 from individual_return_sync_tasks import INDIVIDUAL_RETURN_SYNC_CHUNK_SIZES, INDIVIDUAL_RETURN_SYNC_EVALUATORS
 from state_sync_tasks import STATE_SYNC_EVALUATORS
+from graduated_ab_sync_tasks import GRADUATED_AB_SYNC_EVALUATORS
 
 _WORKSHEET_MODULES = frozenset({"scheduleA", "hsa", "dependent", "se", "form8582"})
 _CHUNK_SIZES: dict[str, int] = {
@@ -83,6 +86,8 @@ _DIRECT_EVALUATORS = {
     "eic": eic_expected,
     "form461": form_461_sync_expected, "schedule8812WorksheetB": _worksheet_b_sync_expected, "formCollectionExpansion": form_collection_expansion_sync_expected, "federalStateAllocations": federal_state_allocations_sync_expected,
     "safeHarborCalculators": safe_harbor_calculators_sync_expected, "section501c18d": section_501c18d_sync_expected, "form1099rHelpers": form_1099r_helpers_sync_expected,
+    "form8962Helpers": form_8962_helpers_sync_expected, "healthGivingCalculators": health_giving_calculators_sync_expected,
+    **GRADUATED_AB_SYNC_EVALUATORS,
     **LOSS_AMENDMENT_EVALUATORS, **RECONCILER_EVALUATORS, **CORE_FEDERAL_SYNC_EVALUATORS, **CREDITS_FORMS_SYNC_EVALUATORS, **CAPITAL_DEFERRAL_SYNC_EVALUATORS,
     **CREDIT_CARRYOVER_SYNC_EVALUATORS,
     **BUSINESS_DEDUCTIONS_SYNC_EVALUATORS,
@@ -183,7 +188,8 @@ def build_sync_jobs(
         *((k, extra_forms[k], False) for k in INDIVIDUAL_RETURN_SYNC_EVALUATORS),
         *((k, extra_forms[k], False) for k in STATE_SYNC_EVALUATORS),
         ("form461", extra_forms["form461"], False), ("schedule8812WorksheetB", extra_forms["schedule8812WorksheetB"], False), ("formCollectionExpansion", extra_forms["formCollectionExpansion"], False), ("federalStateAllocations", extra_forms["federalStateAllocations"], False),
-        *((k, extra_forms[k], False) for k in ("safeHarborCalculators", "section501c18d", "form1099rHelpers")),
+        *((k, extra_forms[k], False) for k in ("safeHarborCalculators", "section501c18d", "form1099rHelpers", "form8962Helpers", "healthGivingCalculators")),
+        *((k, extra_forms[k], False) for k in GRADUATED_AB_SYNC_EVALUATORS),
     ]
     jobs: list[tuple[str, int, list[dict], dict[tuple[int, str], dict] | None]] = []
     for kind, cases, needs_tables in series:

@@ -54,7 +54,7 @@ export const STATE_TAX_STATUTES: Record<FilingStateCode, StateTaxStatute> = {
   UT: { statute: "Utah Code Ann. § 59-10-104, § 59-10-1018", ostcStatute: "Utah Code Ann. § 59-10-1003" },
   VA: { statute: "Va. Code § 58.1-320", ostcStatute: "Va. Code § 58.1-332" },
   VT: { statute: "32 V.S.A. § 5822", ostcStatute: "32 V.S.A. § 5825" },
-  WA: { statute: "Wash. Rev. Code § 82.87 (no broad personal income tax)" },
+  WA: { statute: "Wash. Rev. Code § 82.87 (no broad personal income tax)", ostcStatute: "Wash. Rev. Code § 82.87.100(2)" },
   WI: { statute: "Wis. Stat. § 71.06", ostcStatute: "Wis. Stat. § 71.07(7)" },
   WV: { statute: "W. Va. Code § 11-21-4e", ostcStatute: "W. Va. Code § 11-21-20" },
   WY: { statute: "No broad personal income tax enacted (Wyo. Const. art. 15, § 18)" },

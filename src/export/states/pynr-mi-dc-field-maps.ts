@@ -6,7 +6,14 @@ import type { FormFieldValues } from "../field-format.js";
 import { DC_D40_FIELDS, dcSubtractionParts, mapDcD40Fields } from "./id-dc-mt-field-maps.js";
 import { mapMi1040Fields } from "./il-pa-oh-ga-mi-field-maps.js";
 import { mi1040FieldsForYear } from "./mi-year-amounts.js";
-import { apportionedCentsByRatio, apportionmentRatioOf, stateLineCents, wholeDollarDigits } from "./state-field-map-kit.js";
+import {
+  apportionedCentsByRatio,
+  apportionmentRatioOf,
+  otherStateCreditCentsOf,
+  ptetAddbackCentsOf,
+  stateLineCents,
+  wholeDollarDigits,
+} from "./state-field-map-kit.js";
 
 const w = wholeDollarDigits;
 const lineOf = (s: StateReturnResult, n: string): number => stateLineCents(s, n) ?? 0;
@@ -227,12 +234,16 @@ export function mapDcD40FieldsPyNr(
   const deduction = lineOf(s, "Deductions");
   const taxBeforeCredits = lineOf(s, "Tax");
   const credits = lineOf(s, "Credits");
-  const sourceExcess = Math.max(0, sumSafeCents([sourceAgi, -fedAgi]));
-  const additionsTotal = sumSafeCents([fedAgi, sourceExcess]);
+  const ptetAddback = ptetAddbackCentsOf(s);
+  const sourceExcess = sourceAgi > 0 ? Math.max(0, sumSafeCents([sourceAgi, -fedAgi])) : 0;
+  const additionsOther = Math.max(ptetAddback, sourceExcess);
+  const additionsTotal = sumSafeCents([fedAgi, additionsOther]);
   const subtractionsTotal = Math.max(0, sumSafeCents([additionsTotal, -sourceAgi]));
+  const ostc = otherStateCreditCentsOf(s);
+  const totalNonrefCredits = sumSafeCents([credits, ostc]);
   const excessRefundable = s.refundableCreditsCents ?? 0;
   const qualifyingChildren = input.earnedIncomeCredit?.qualifyingChildrenCount ?? 0;
-  const taxAfterCredits = Math.max(0, sumSafeCents([taxBeforeCredits, -credits]));
+  const taxAfterCredits = Math.max(0, sumSafeCents([taxBeforeCredits, -totalNonrefCredits]));
   const refundableR = sumSafeCents([excessRefundable, Math.max(0, sumSafeCents([taxAfterCredits, -s.totalTaxCents]))]);
   const withholding = sumSafeCents([s.withholdingCents, s.localWithholdingCents ?? 0]);
   const totalPayments = sumSafeCents([withholding, s.estimatedPaymentsCents, refundableR]);
@@ -240,7 +251,7 @@ export function mapDcD40FieldsPyNr(
   const prorateInput = (cents: number): number => apportionedCentsByRatio(Math.max(0, cents), ratio);
   const subtractionParts = dcSubtractionParts(r, subtractionsTotal);
   text[F.federalAgi] = w(fedAgi);
-  text[F.additionsOther] = w(sourceExcess);
+  text[F.additionsOther] = w(additionsOther);
   text[F.additionsTotal] = w(additionsTotal);
   text[F.stateRefund] = w(subtractionParts.refund);
   text[F.socialSecurity] = w(subtractionParts.socialSecurity);
@@ -253,8 +264,8 @@ export function mapDcD40FieldsPyNr(
   text[F.taxableIncome] = w(s.taxableIncomeCents);
   text[F.tax] = w(taxBeforeCredits);
   text[F.childCareExpenses] = w(credits);
-  text[F.nonrefChildCare] = w(0);
-  text[F.totalNonrefCredits] = w(credits);
+  text[F.nonrefChildCare] = w(ostc);
+  text[F.totalNonrefCredits] = w(totalNonrefCredits);
   text[F.taxAfterCredits] = w(taxAfterCredits);
   text[F.totalTax] = w(taxAfterCredits);
   text[F.childCareInput] = w(prorateInput(r.federal.childAndDependentCareCreditCents ?? 0));
@@ -273,10 +284,10 @@ export function mapDcD40FieldsPyNr(
   text[DC_D40_PART_YEAR_FIELDS.partYearFrom] = residency?.residency === "part_year" ? from.mmDdYyyy : "";
   text[DC_D40_PART_YEAR_FIELDS.partYearTo] = residency?.residency === "part_year" ? to.mmDdYyyy : "";
   const warnings = [
-    ...base.warnings.filter((warning) => !warning.startsWith("DC_SCHEDULE_U_REQUIRED")),
+    ...base.warnings,
     "DC_D40_PART_YEAR_PRORATION: Part-year DC amounts on this D-40 PDF export are the engine apportioned amounts: Line 8 is the nonresident-period income subtraction (DC AGI is Line 16), the deduction and nonrefundable child-care credit are prorated, the child-care input line is prorated by the apportionment ratio, and the DC EITC on Line 27d or 27e is the full-year credit prorated by days of DC residency; verify the part-year proration worksheet before filing.",
   ];
-  if (sourceAgi > fedAgi) {
+  if (sourceAgi > 0 && sourceAgi > sumSafeCents([fedAgi, ptetAddback])) {
     warnings.push(
       `DC_PY_SOURCE_EXCEEDS_FEDERAL_AGI: DC income on this PDF export ($${w(sourceAgi)}) exceeds federal AGI ($${w(fedAgi)}) because an out-of-DC loss offsets DC-source income, so the excess of $${w(sourceExcess)} is entered as other additions on Line 6 so Line 7 minus Line 15 equals Line 16 DC AGI; verify the part-year sourcing before filing.`,
     );

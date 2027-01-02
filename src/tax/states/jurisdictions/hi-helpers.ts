@@ -5,6 +5,7 @@ import type { FilingStatus, TaxReturnInput } from "../../core/schemas.js";
 import { applyMillionths, computeBracketTaxCents, computeFlatTaxCents, exemptionCount, type ProgressiveBracket } from "../brackets.js";
 import { excludedDependentCareBenefitsCents } from "../dependent-care-benefits.js";
 import { dayOfYear, daysInTaxYear, parseIsoDate } from "../move-dates.js";
+import { preObbbaDependentCareExclusionLimitCents } from "../pre-obbba-dependent-care.js";
 import type { StateFederalContext } from "../types.js";
 
 const HI_CAPITAL_GAIN_RATE = 72_500;
@@ -133,7 +134,10 @@ export function hiCdccCents(
   if (mfsBlocked || qualifyingPersons <= 0 || input.dependentCareExpensesCents <= 0) return 0;
   const capCents = qualifyingPersons >= 2 ? HI_CDCC_TWO_CAP_CENTS : HI_CDCC_ONE_CAP_CENTS;
   const earnedLimitCents = federal.form2441EarnedIncomeLimitCents ?? Number.MAX_SAFE_INTEGER;
-  const excludedCents = excludedDependentCareBenefitsCents(input, federal, input.dependentCareExpensesCents, earnedLimitCents, math);
+  const excludedCents = Math.min(
+    excludedDependentCareBenefitsCents(input, federal, input.dependentCareExpensesCents, earnedLimitCents, math),
+    preObbbaDependentCareExclusionLimitCents(input),
+  );
   const reducedCapCents = Math.max(0, sumSafeCents([capCents, -excludedCents]));
   const netExpensesCents = Math.max(0, sumSafeCents([input.dependentCareExpensesCents, -excludedCents]));
   const eligibleCents = Math.min(netExpensesCents, reducedCapCents, earnedLimitCents);

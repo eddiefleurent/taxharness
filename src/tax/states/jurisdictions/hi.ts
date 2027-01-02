@@ -24,6 +24,7 @@ import {
 import { pre2018CasualtyLosses } from "../casualty-loss.js";
 import { stateMuniInterestSummary } from "../muni-interest.js";
 import { proratedDeductionApportionment } from "../part-year-methods.js";
+import { preObbbaDependentCareAdditionCents } from "../pre-obbba-dependent-care.js";
 import { ptetAddbackForStateCents } from "../ptet-settlement.js";
 import type { StateFederalContext, StateModule, StateModuleOutput } from "../types.js";
 import {
@@ -156,12 +157,14 @@ function calculateHi(input: TaxReturnInput, federal: StateFederalContext, math: 
     ]),
   );
   const ptetAddbackCents = ptetAddbackForStateCents(input, "HI", math);
+  const dependentCareAddbackCents = preObbbaDependentCareAdditionCents(input, federal, math);
   const muni = stateMuniInterestSummary(input, "HI", math);
   const hiAgiCents = Math.max(
     0,
     sumSafeCents([
       federal.agiCents,
       ptetAddbackCents,
+      dependentCareAddbackCents,
       muni.outOfStateMuniInterestCents,
       -treasuryCents,
       -(federal.socialSecurityTaxableCents ?? 0),
@@ -269,6 +272,9 @@ function calculateHi(input: TaxReturnInput, federal: StateFederalContext, math: 
       { line: "AGI", label: "Federal AGI", amountCents: federal.agiCents },
       ...(ptetAddbackCents > 0
         ? [{ line: "PTET-ADD", label: "Hawaii PTET federal deduction add-back", amountCents: ptetAddbackCents }]
+        : []),
+      ...(dependentCareAddbackCents > 0
+        ? [{ line: "IRC129-ADD", label: "Dependent care benefits above Hawaii exclusion limit", amountCents: dependentCareAddbackCents }]
         : []),
       ...(muni.outOfStateMuniInterestCents > 0
         ? [

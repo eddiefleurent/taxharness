@@ -10,10 +10,11 @@ W2_MISMATCH = "STATE_W2_STATE_MISMATCH"
 OSTC_ESTIMATE = "STATE_OTHER_STATE_TAX_CREDIT_ESTIMATE"
 NC_PAYMENT_LINES = frozenset(("18", "20", "27", "28", "29", "30", "31", "32", "33", "34"))
 CONDITIONAL_STATES = frozenset(("IA", "CO"))
+CLAIMED_STATES = frozenset(("DC",))
 
 
-def _ptet_item(credit, amount, fallback=0):
-    return And(credit > 0, If(amount == MISSING, fallback > 0, amount > 0))
+def _ptet_item(credit, amount, fallback=0, require_paid=BoolVal(True)):
+    return And(credit > 0, Or(Not(require_paid), If(amount == MISSING, fallback > 0, amount > 0)))
 
 
 def _ptet_confirm(nonresident, conditional, resident, claims, addback, mutant=None):
@@ -97,23 +98,25 @@ def prove_presentation():
 
 def ptet_expected(v):
     items = v.get("credits", [])
+    claimed_only = v["state"] in CLAIMED_STATES and v.get("taxYear", 2025) >= 2026
+    require_paid = BoolVal(not claimed_only)
     codes = list(dict.fromkeys(item["otherState"] for item in items))
     claimed = {
-        code: Or(*(_ptet_item(IntVal(item["creditCents"]), IntVal(item.get("entityLevelPtetPaidCents", MISSING)))
+        code: Or(*(_ptet_item(IntVal(item["creditCents"]), IntVal(item.get("entityLevelPtetPaidCents", MISSING)), require_paid=require_paid)
                    for item in items if item["otherState"] == code))
         for code in codes
     }
     addback = sum((If(And(claimed.get(code, BoolVal(False)), code != v["state"]),
                       z3_line(IntVal(amount), v["mode"]), 0) for code, amount in v["elections"].items()), IntVal(0))
     confirm = _ptet_confirm(
-        BoolVal(v["residency"] == "nonresident"), BoolVal(v["state"] in CONDITIONAL_STATES), BoolVal(v["inputResident"]),
+        BoolVal(v["residency"] == "nonresident"), BoolVal(v["state"] in CONDITIONAL_STATES or claimed_only), BoolVal(v["inputResident"]),
         Or(*claimed.values()), addback,
     )
     slots = []
     earlier = {}
     for item in items:
         code = item["otherState"]
-        qualifies = _ptet_item(IntVal(item["creditCents"]), IntVal(item.get("entityLevelPtetPaidCents", MISSING)))
+        qualifies = _ptet_item(IntVal(item["creditCents"]), IntVal(item.get("entityLevelPtetPaidCents", MISSING)), require_paid=require_paid)
         slots.append(And(qualifies, Not(earlier.get(code, BoolVal(False)))))
         earlier[code] = Or(earlier.get(code, BoolVal(False)), qualifies)
     fields = concrete_values({"confirm": confirm, **{str(i): slot for i, slot in enumerate(slots)}})

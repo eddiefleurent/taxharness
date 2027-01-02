@@ -2,7 +2,7 @@ import { mulRateHalfUp, sumSafeCents } from "../../tax/core/money.js";
 import type { StateResidency } from "../../tax/core/schemas.js";
 import type { TaxCalculationResult } from "../../tax/engine.js";
 import type { StateReturnResult } from "../../tax/states/client.js";
-import { AL_FORM40_FIELDS, HI_N11_FIELDS } from "./al-hi-field-maps.js";
+import { AL_FORM40_FIELDS, HI_N11_FIELDS, hiN11AdditionsCents } from "./al-hi-field-maps.js";
 import { DC_D40_FIELDS, ID_40_FIELDS } from "./id-dc-mt-field-maps.js";
 import { KS_K40_FIELDS } from "./ks-k40-fields.js";
 import { MD_502_FIELDS, md502SubtractionLines } from "./md-502-field-map.js";
@@ -14,7 +14,6 @@ import {
   isoDateToMmDdDigits,
   isoDateToMmDdYyyy,
   otherStateCreditCentsOf,
-  ptetAddbackCentsOf,
   ptetCreditAppliedCentsOf,
   ptetCreditRefundableCentsOf,
   stateLineCents,
@@ -32,7 +31,7 @@ import { prePtetTaxCents, ptetPaymentExportAmounts } from "./state-ptet-export.j
 import { AR_AR1000F_FIELDS } from "./ut-ar-field-maps.js";
 import { IA_1040_FIELDS } from "./ut-ia-ks-field-maps.js";
 import { UT_TC40_FIELDS } from "./ut-tc40-fields.js";
-import { MN_M1_FIELDS } from "./wi-mn-field-maps.js";
+import { MN_M1_FIELDS, mnM1AdditionsCents } from "./wi-mn-field-maps.js";
 
 interface StandardStateDescriptorSpec {
   agi?: string;
@@ -239,6 +238,8 @@ export const DC_D40_OSTC_FIELDS: readonly StateFieldReconcileCheck[] = [
 ];
 
 export const HI_N11_OSTC_FIELDS: readonly StateFieldReconcileCheck[] = [
+  { field: HI_N11_FIELDS.totalAdditions, expectedCents: (_i, s) => hiN11AdditionsCents(s) },
+  { field: HI_N11_FIELDS.hiAgi, expectedCents: (_i, s) => ((stateLineCents(s, "20") ?? 0) > 0 ? stateLineCents(s, "20") : undefined) },
   {
     field: HI_N11_FIELDS.tax,
     expectedCents: (_i, s) =>
@@ -321,7 +322,7 @@ function mnM1TotalTaxCents(s: StateReturnResult, res?: StateResidency): number {
 }
 
 export const MN_M1_RECONCILE_FIELDS: readonly StateFieldReconcileCheck[] = [
-  { field: MN_M1_FIELDS.additions, expectedCents: (_i, s) => sumSafeCents([stateLineCents(s, "M1M-1") ?? 0, ptetAddbackCentsOf(s)]) },
+  { field: MN_M1_FIELDS.additions, expectedCents: (_i, s) => mnM1AdditionsCents(s) },
   { field: MN_M1_FIELDS.amt, expectedCents: (_i, s, _r, res) => stateLineCents(s, isPyOrNr(res) ? "M1 11" : "M1MT") ?? 0 },
   { field: MN_M1_FIELDS.totalTax, expectedCents: (_i, s, _r, res) => mnM1TotalTaxCents(s, res) },
 ];

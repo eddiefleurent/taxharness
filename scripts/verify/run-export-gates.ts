@@ -26,6 +26,8 @@ const SCHEMA_PARITY_2026_INPUTS = [
 const PDF_VISUAL_AUDIT_INPUTS = [
   "assets/forms/2025/*.pdf",
   "assets/forms/2025/states/*.pdf",
+  "assets/forms/2026/states/*.pdf",
+  "config/forms-2026.manifest.json",
   "src/export/acroform-manifest.ts",
   "src/export/**/*.ts",
   "scripts/verify/audit-pdf-visuals*.ts",

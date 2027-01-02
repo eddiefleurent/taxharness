@@ -75,6 +75,17 @@ export const AST_CHECK_KILL_CEILINGS: Readonly<Record<string, number>> = {
   "src/tax/core/safe-harbor-calculators.ts": 0,
   "src/tax/core/section-501c18d.ts": 0,
   "src/tax/core/form-1099r-helpers.ts": 0,
+  "src/tax/core/form-8962-helpers.ts": 0,
+  "src/tax/core/health-giving-calculators.ts": 0,
+  "src/tax/core/w2-local-withholding.ts": 0,
+  "src/tax/form-1040-balance.ts": 0,
+  "src/tax/form-8962-merge.ts": 0,
+  "src/tax/household-credits.ts": 0,
+  "src/tax/holding-period.ts": 0,
+  "src/tax/carryover-pass-through.ts": 0,
+  "src/tax/carryover-vintage-merge.ts": 0,
+  "src/tax/carryover-ledger-entries.ts": 0,
+  "src/tax/carryover-ledger.ts": 0,
   "src/tax/special-adjustments.ts": 0,
   "src/tax/form-1095a-coverage.ts": 0,
   "src/tax/form-collection-expansion.ts": 0,
@@ -165,6 +176,7 @@ export const AST_CHECK_KILL_CEILINGS: Readonly<Record<string, number>> = {
   "src/tax/states/casualty-loss.ts": 0,
   "src/tax/states/community-property.ts": 0,
   "src/tax/states/dependent-care-benefits.ts": 0,
+  "src/tax/states/pre-obbba-dependent-care.ts": 0,
   "src/tax/states/itemized-deductions.ts": 0,
   "src/tax/states/estimated-payments.ts": 0,
   "src/tax/states/state-withholding.ts": 0,
@@ -179,12 +191,12 @@ export const AST_CHECK_KILL_CEILINGS: Readonly<Record<string, number>> = {
 };
 
 export const MUTATION_COVERAGE_FLOORS = {
-  targetCount: 177,
-  coveredAnchoredCount: 150,
-  killableLiveCount: 22371,
+  targetCount: 186,
+  coveredAnchoredCount: 159,
+  killableLiveCount: 23822,
   maxAllowlistedCount: 0,
   maxAstCheckKills: 0,
-  minZ3CertifiedKills: 22371,
+  minZ3CertifiedKills: 23822,
 } as const;
 
 export const CLAIM_BUDGET = {
