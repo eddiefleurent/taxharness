@@ -86,11 +86,24 @@ export function setMarketplaceAnnual(input: Draft, field: keyof Form8962Month, c
   return withField({ ...input, form8962: { ...form, annual: { ...annual, [field]: cents } } }, "form1095As", undefined);
 }
 
-export function setPriorYearTax(input: Draft, cents: number | undefined): Draft {
-  const form = input.form2210;
-  if (cents !== undefined) return { ...input, form2210: { ...form, priorYearTaxCents: cents } };
-  if (form && FORM_2210_DETAIL_KEYS.some((key) => form[key] !== undefined)) return input;
+function isValidForm2210(form: Form2210Draft): boolean {
+  return form.priorYearTaxCents !== undefined || (form.priorYearAgiCents ?? 0) !== 0 || form.letIrsCalculatePenalty === true;
+}
+
+function updateForm2210<F extends "priorYearTaxCents" | "priorYearAgiCents" | "letIrsCalculatePenalty">(
+  input: Draft,
+  field: F,
+  value: Form2210Draft[F] | undefined,
+): Draft {
+  const current: Form2210Draft = input.form2210 ?? {};
+  const next = withField(current, field, value);
+  if (isValidForm2210(next)) return { ...input, form2210: next };
+  if (FORM_2210_DETAIL_KEYS.some((key) => next[key] !== undefined)) return input;
   return withField(input, "form2210", undefined);
+}
+
+export function setPriorYearTax(input: Draft, cents: number | undefined): Draft {
+  return updateForm2210(input, "priorYearTaxCents", cents);
 }
 
 export function setForm2210Field<F extends "priorYearAgiCents" | "letIrsCalculatePenalty">(
@@ -98,8 +111,7 @@ export function setForm2210Field<F extends "priorYearAgiCents" | "letIrsCalculat
   field: F,
   value: Form2210Draft[F] | undefined,
 ): Draft {
-  const form = input.form2210;
-  return form ? { ...input, form2210: withField(form, field, value) } : input;
+  return updateForm2210(input, field, value);
 }
 
 export function setForm8606Field<F extends keyof Form8606Draft>(

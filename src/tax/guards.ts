@@ -243,7 +243,6 @@ function scheduleCBusinessAndScalarWarnings(input: TaxReturnInput): EngineWarnin
       code: "SCHEDULE_C_BUSINESSES_AND_SCALAR_COMBINED",
       message:
         "Schedule C net profit includes both individual businesses and summary amounts for the same owner. Remove any summary amounts that duplicate the individual businesses.",
-      target: { section: "review-section-tech" },
     },
   ];
 }
@@ -333,7 +332,6 @@ export function collectWarnings(
             code: "PASSIVE_DISPOSITION_SECTION_469G" as const,
             message:
               "Full passive loss release under IRC section 469(g) requires disposing of your entire interest in the activity to an unrelated party in a fully taxable transaction. Confirm eligibility before filing.",
-            target: { section: "review-section-tech" },
           },
         ]
       : []),

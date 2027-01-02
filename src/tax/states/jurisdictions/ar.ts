@@ -143,6 +143,7 @@ const AR_RESIDENT_MODULE: StateModule<"AR"> = {
             medicalFloorPercent: 10,
             mortgageMode: "pre2018",
             gamblingMode: "uncapped90",
+            charitableMode: "noFloor",
           })
         : 0,
       pre2018CasualtyLosses(input, federal, netAgiCents, math).totalCents,

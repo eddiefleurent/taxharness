@@ -2,7 +2,7 @@ import { Window } from "happy-dom";
 import { act, createElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { calculateReturn } from "../../src/tax/engine.js";
-import type { FilingReadiness } from "../../src/tax/index.js";
+import { type FilingReadiness, filingReadiness } from "../../src/tax/index.js";
 import { mergeServerReadiness } from "../../src/ui/draft/server-readiness.js";
 import { ReviewQueueRail } from "../../src/ui/review/ReviewQueueRail.js";
 import { toggleReviewedWarning } from "../../src/ui/review/review-edits.js";
@@ -239,5 +239,31 @@ describe("review queue sidecar confirmed warnings and message deduplication", ()
         expect(queue.items.some((item) => item.category === "manual" && item.code === "INGEST_WARNING")).toBe(false);
       },
     });
+  });
+
+  it("jumps W2_CODE_W_HSA_COVERAGE_MISSING readiness blockers to HSA while linking the triggering W-2 PDF page", () => {
+    const base = cleanReturn();
+    const baseW2 = base.w2s?.[0];
+    if (!baseW2) throw new Error("expected cleanReturn to include a W-2");
+    const input = {
+      ...base,
+      w2s: [
+        baseW2,
+        { ...baseW2, id: "w2-code-w-page-2", employerName: "Second Employer", box12: [{ code: "W" as const, amountCents: 200_000 }] },
+      ],
+    };
+    const result = calculateReturn(input);
+    const readiness = filingReadiness(input, result);
+    const records = {
+      w2s: { 0: { uploadIndex: 0, physicalPage: 1 }, 1: { uploadIndex: 0, physicalPage: 2 } },
+      form1099Ints: {},
+      form1099Divs: {},
+      capitalLots: {},
+    };
+    const queue = buildReviewQueue({ input, result, readiness, openFindings: [], audit: [], importWarnings: [], records });
+    const item = queue.items.find((entry) => entry.code === "W2_CODE_W_HSA_COVERAGE_MISSING");
+    expect(item?.category).toBe("blocking");
+    expect(item?.anchor).toBe("review-section-breaks-hsa");
+    expect(item?.sources).toEqual([{ uploadIndex: 0, physicalPage: 2 }]);
   });
 });

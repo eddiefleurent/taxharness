@@ -46,7 +46,9 @@ export function runBunFastLane(
 ): Promise<{ exitCode: number; passed: string[] }> {
   if (files.length === 0) return Promise.resolve({ exitCode: 0, passed: [] });
   const sourceEnv = options.env ?? process.env;
-  const env = Object.fromEntries(Object.entries(sourceEnv).filter(([key]) => key !== "GITHUB_ACTIONS"));
+  const env = Object.fromEntries(
+    Object.entries(sourceEnv).filter(([key]) => key !== "GITHUB_ACTIONS" && key !== "TAXHARNESS_AFFECTED_TESTS_JSON"),
+  );
   const failOnStderr = options.failOnStderr ?? true;
   const stdoutStream = options.stdoutStream ?? process.stderr;
   const args = [
@@ -200,6 +202,7 @@ async function main(args: string[]) {
   for (const file of files)
     if (!/^tests\/(?:[\w-]+\/)*[\w.-]+\.test\.tsx?$/.test(file) || !statSync(file).isFile()) throw new Error(`Invalid test path: ${file}`);
   const env: NodeJS.ProcessEnv = { ...process.env, TAXHARNESS_FAIL_ON_STDERR: process.env.TAXHARNESS_FAIL_ON_STDERR ?? "1", NO_COLOR: "1" };
+  delete env.TAXHARNESS_AFFECTED_TESTS_JSON;
   const workers = resolveVitestWorkers(env, availableParallelism(), explicitWorkers);
   const classified = files.map((file) => ({ file, fast: eligible(file, readFileSync(file, "utf8")) }));
   const fastFailures: string[] = [];
