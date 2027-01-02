@@ -9,9 +9,9 @@ const FULL_TOOLS = resolveStdioTools(false);
 type DomainCase = readonly [query: string, expectedAny: readonly string[]];
 type CollisionCase = readonly [query: string, expectedTop: readonly string[], forbiddenTop: readonly string[]];
 
-function matchNames(headless: boolean, query: string, limit = 10): string[] {
+function matchNames(headless: boolean, query: string, limit = 10, category?: string): string[] {
   const pool = headless ? HEADLESS_TOOLS : FULL_TOOLS;
-  const structured = searchTools(pool, { query }).structuredContent;
+  const structured = searchTools(pool, category ? { query, category } : { query }).structuredContent;
   const matches = structured && Array.isArray(structured.matches) ? structured.matches : [];
   return matches
     .map((entry: { name?: unknown }) => (typeof entry.name === "string" ? entry.name : ""))
@@ -86,7 +86,7 @@ const MODELED_DOMAIN_CASES: readonly DomainCase[] = [
   ["4868", FILING_TOOLS],
   ["1040-v", ["taxharness_filing_packet"]],
   ["1040-es", [...CORE_CALC_TOOLS, ...FILING_TOOLS]],
-  ["1040-sr", [...CORE_CALC_TOOLS, ...FILING_TOOLS]],
+  ["schedule r", [...CORE_CALC_TOOLS, "taxharness_explain_line"]],
   ["5498", INTAKE_TOOLS],
   ["5498-sa", INTAKE_TOOLS],
   ["feie", CORE_CALC_TOOLS],
@@ -196,6 +196,81 @@ describe("modeled tax form, OBBBA, and collision-guarded tool discovery", () => 
       fc.property(fc.constantFrom(...incidentalQueries), fc.boolean(), (query, headless) => {
         const found = matchNames(headless, query);
         expect(found, query).toEqual([]);
+      }),
+    );
+  });
+
+  it("matches filing status, intact description identifiers, Form 1040 packet, and Form 4868 packet queries", () => {
+    const cases: ReadonlyArray<readonly [query: string, expected: string, category?: string]> = [
+      ["filing status", "taxharness_workspace_open"],
+      ["filingStatus", "taxharness_workspace_open"],
+      ["inputPath", "taxharness_workspace_open", "workspace"],
+      ["input path", "taxharness_workspace_open", "workspace"],
+      ["partYearStates", "taxharness_workspace_open", "workspace"],
+      ["part year states", "taxharness_workspace_open", "workspace"],
+      ["TaxReturnInput", "taxharness_template", "calculate"],
+      ["tax return input", "taxharness_template", "calculate"],
+      ["Form 1040", "taxharness_filing_packet", "filing-packet"],
+      ["generate Form 4868", "taxharness_filing_packet"],
+      ["4868", "taxharness_filing_packet"],
+    ];
+    fc.assert(
+      fc.property(fc.constantFrom(...cases), fc.boolean(), fc.boolean(), ([query, expected, category], headless, upper) => {
+        const probe = upper ? query.toUpperCase() : query;
+        const found = matchNames(headless, probe, 10, category);
+        expect(found, `${probe} (${category ?? "all"}) -> [${found.join(", ")}]`).toContain(expected);
+      }),
+    );
+    const partialCases: ReadonlyArray<readonly [query: string, forbidden: string]> = [
+      ["partYearStates zqxj", "taxharness_workspace_open"],
+      ["inputPath zqxj", "taxharness_workspace_open"],
+      ["inputPath zqxj", "taxharness_diff_returns"],
+      ["TaxReturnInput zqxj", "taxharness_template"],
+    ];
+    fc.assert(
+      fc.property(fc.constantFrom(...partialCases), fc.boolean(), ([query, forbidden], headless) => {
+        expect(matchNames(headless, query), query).not.toContain(forbidden);
+      }),
+    );
+  });
+
+  it("distinguishes Schedule A from Schedule K-1 and does not falsely recommend filing workflows for Form 1040-SR", () => {
+    const scheduleAConsumers = [
+      "taxharness_calculate",
+      "taxharness_template",
+      "taxharness_check_gaps",
+      "taxharness_workspace_patch",
+    ] as const;
+    fc.assert(
+      fc.property(fc.constantFrom("Schedule A", "schedule a", "my schedule a deductions"), fc.boolean(), (query, headless) => {
+        const found = matchNames(headless, query);
+        for (const tool of scheduleAConsumers) {
+          expect(found, `${query} -> [${found.join(", ")}]`).toContain(tool);
+        }
+      }),
+    );
+    fc.assert(
+      fc.property(fc.constantFrom("Schedule K-1", "schedule k-1", "Schedule K-1 income"), fc.boolean(), (query, headless) => {
+        const found = matchNames(headless, query);
+        expect(found, query).toContain("taxharness_ingest_files");
+        expect(found, query).toContain("taxharness_submit_extraction");
+        for (const tool of scheduleAConsumers) {
+          expect(found, `${query} -> [${found.join(", ")}]`).not.toContain(tool);
+        }
+      }),
+    );
+    fc.assert(
+      fc.property(fc.constantFrom("1040-SR", "1040-sr"), fc.boolean(), (query, headless) => {
+        expect(matchNames(headless, query), query).toEqual([]);
+      }),
+    );
+    fc.assert(
+      fc.property(fc.constantFrom("Form 1040-SR", "form 1040-sr"), fc.boolean(), (query, headless) => {
+        const found = matchNames(headless, query);
+        expect(found, query).toEqual(matchNames(headless, "Form 9999-ZZ"));
+        expect(found, query).not.toContain("taxharness_filing_packet");
+        expect(found, query).not.toContain("taxharness_calculate");
+        expect(matchNames(headless, query, 10, "filing-packet"), `${query} (filing-packet)`).toEqual([]);
       }),
     );
   });

@@ -13,6 +13,35 @@ import {
 export { TOOL_SEARCH_ALIASES };
 
 const ALPHA_RE = /^[a-z]+$/;
+const ALPHA_NUM_RE = /^[a-z0-9]+$/;
+const MAX_IDENTIFIER_SPAN = 6;
+
+function matchDescriptionIdentifiers(
+  queryTokens: readonly string[],
+  descDirect: ReadonlySet<string>,
+  required: ReadonlySet<string>,
+  covered: Set<string>,
+): number {
+  let points = 0;
+  for (let start = 0; start < queryTokens.length; start++) {
+    let joined = queryTokens[start] ?? "";
+    if (!ALPHA_NUM_RE.test(joined)) continue;
+    let hasRequired = required.has(joined);
+    for (let end = start + 1; end < queryTokens.length && end - start < MAX_IDENTIFIER_SPAN; end++) {
+      const part = queryTokens[end] ?? "";
+      if (!ALPHA_NUM_RE.test(part)) break;
+      joined += part;
+      if (required.has(part)) hasRequired = true;
+      if (!hasRequired || !descDirect.has(joined)) continue;
+      points += 4;
+      for (let k = start; k <= end; k++) {
+        const token = queryTokens[k];
+        if (token !== undefined && required.has(token)) covered.add(token);
+      }
+    }
+  }
+  return points;
+}
 
 function expandQueryWords(text: string, words: readonly string[]): string[] {
   const padded = ` ${text
@@ -56,6 +85,7 @@ function fieldMatch(
 function scoreTool(
   tool: McpToolDefinition,
   category: string,
+  queryTokens: readonly string[],
   words: readonly string[],
   direct: ReadonlySet<string>,
   paddedQuery: string,
@@ -97,14 +127,11 @@ function scoreTool(
     const alias = literalNumeric ? { points: 8, strong: true } : fieldMatch(aliasTokens.direct, word, form ? 8 : 6, 2);
     const desc = fieldMatch(descriptionTokens.direct, word, form ? 6 : 2, 1);
     const nonDescPoints = name.points + cat.points + title.points + alias.points;
+    const derivedNonDesc =
+      nameTokens.derived.has(word) || categoryTokens.derived.has(word) || titleTokens.derived.has(word) || aliasTokens.derived.has(word);
     let points = Math.min(nonDescPoints + desc.points, form ? 10 : 8);
-    let derivedNonDesc = false;
-    if (points === 0) {
-      derivedNonDesc =
-        nameTokens.derived.has(word) || categoryTokens.derived.has(word) || titleTokens.derived.has(word) || aliasTokens.derived.has(word);
-      if (derivedNonDesc || descriptionTokens.derived.has(word)) {
-        points = 2;
-      }
+    if (points === 0 && (derivedNonDesc || descriptionTokens.derived.has(word))) {
+      points = 2;
     }
     if (points > 0) {
       if (direct.has(word) && (nonDescPoints > 0 || derivedNonDesc)) nonDescHits++;
@@ -112,6 +139,7 @@ function scoreTool(
       if (required.has(word) && (name.strong || cat.strong || title.strong || alias.strong || desc.strong)) covered.add(word);
     }
   }
+  total += matchDescriptionIdentifiers(queryTokens, descriptionTokens.direct, required, covered);
   if (required.size > 1 && phraseHits === 0 && nonDescHits === 0 && covered.size < required.size) return 0;
   if (required.size > 1 && covered.size === required.size) total += 8;
   return total;
@@ -135,7 +163,7 @@ export function rankTools(
   const direct = new Set(tokens);
   const paddedQuery = ` ${normalizePhrase(text)} `;
   const scored = inArea
-    .map((tool) => ({ tool, points: scoreTool(tool, categoryOf(tool.name) ?? "", words, direct, paddedQuery) }))
+    .map((tool) => ({ tool, points: scoreTool(tool, categoryOf(tool.name) ?? "", tokens, words, direct, paddedQuery) }))
     .filter((entry) => entry.points > 0)
     .sort((a, b) => b.points - a.points || a.tool.name.localeCompare(b.tool.name));
   const top = scored[0]?.points ?? 0;

@@ -11,7 +11,7 @@ const NUMERIC_FORM_PLURAL_RE = /^(\d{4})s$/;
 const NUMERIC_PART_RE = /^\d+[a-z]?$/;
 const KNOWN_NUMERIC_BASES: ReadonlySet<string> = new Set(["1040", "1095", "1098", "1099", "5498"]);
 
-const EXPLICIT_SPECIFIC_FORM_TOKENS: readonly string[] = ["1040-v", "1-a"];
+const EXPLICIT_SPECIFIC_FORM_TOKENS: readonly string[] = ["1040-v", "1-a", "1040-sr"];
 
 const SPECIFIC_FORM_TOKENS: ReadonlySet<string> = new Set([
   ...EXPLICIT_SPECIFIC_FORM_TOKENS,
@@ -189,12 +189,14 @@ export function indexField(text: string, splitCamel = true): FieldIndex {
 }
 
 export function normalizePhrase(text: string): string {
-  const words = splitCamelCase(text)
+  const rawWords = splitCamelCase(text)
     .toLowerCase()
     .replace(/[^a-z0-9-]+/g, " ")
     .trim()
     .split(" ")
-    .filter((w) => w.length > 0 && w !== "taxharness" && !PHRASE_FILLER_WORDS.has(w))
+    .filter((w) => w.length > 0 && w !== "taxharness");
+  const words = rawWords
+    .filter((w, i) => !PHRASE_FILLER_WORDS.has(w) || (w === "a" && rawWords[i - 1] === "schedule"))
     .slice(0, MAX_QUERY_TOKENS);
   const out: string[] = [];
   for (let i = 0; i < words.length; i++) {

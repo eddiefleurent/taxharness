@@ -148,8 +148,8 @@ export const EXPLAIN_FORM_ALIASES: readonly string[] = [
   "8995-a",
 ];
 
-export const FILING_PLAN_FORM_ALIASES: readonly string[] = ["1040-es", "1040-sr", "4868", "estimated tax", "fbar", "fatca", "8938"];
+export const FILING_PLAN_FORM_ALIASES: readonly string[] = ["1040-es", "4868", "estimated tax", "fbar", "fatca", "8938"];
 
-export const FILING_PACKET_FORM_ALIASES: readonly string[] = ["1040-v", "1040-es", "1040-sr", "payment voucher"];
+export const FILING_PACKET_FORM_ALIASES: readonly string[] = ["1040-v", "1040-es", "4868", "payment voucher"];
 
 export const INTAKE_FORM_ALIASES: readonly string[] = ["1098-t", "1099-k", "1099-q", "1099-sa", "1099-g", "1099-oid", "5498", "5498-sa"];

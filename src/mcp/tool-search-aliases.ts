@@ -159,7 +159,6 @@ export const TOOL_SEARCH_ALIASES: Readonly<Record<string, readonly string[]>> = 
   taxharness_calculate: [
     "1040",
     "1040-es",
-    "1040-sr",
     "estimated tax",
     "federal",
     "state",
