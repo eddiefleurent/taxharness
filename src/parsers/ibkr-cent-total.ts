@@ -207,25 +207,6 @@ export function findIbkrOrderCategoriesByHeader(rows: readonly (readonly string[
   return scanner.orderCategoriesByHeader;
 }
 
-export function findIbkrOrderAssetCategories(
-  rows: readonly (readonly string[])[],
-  startIndex: number,
-  headers: readonly string[],
-): Set<string> {
-  const categories = new Set<string>();
-  const normalizedHeaders = headers.map(normalizeHeader);
-  const discriminatorCol = normalizedHeaders.indexOf("datadiscriminator");
-  if (discriminatorCol < 0) return categories;
-  const assetCategoryCol = findIbkrAssetCategoryCol(normalizedHeaders);
-  for (let i = startIndex; i < rows.length; i++) {
-    const row = rows[i];
-    if (row && classifyIbkrDataDiscriminator(row[discriminatorCol] ?? "") === "order") {
-      categories.add(readIbkrAssetCategory(row, assetCategoryCol));
-    }
-  }
-  return categories;
-}
-
 export function appendIbkrSkipWarnings(sectionWarnings: string[], trackers: IbkrSkipTrackers, negativeInterestCount: number): void {
   for (const tracker of trackers.unsupported.values()) {
     sectionWarnings.push(`${tracker.label}: skipped ${tracker.count} data row(s); review and enter manually if applicable.`);

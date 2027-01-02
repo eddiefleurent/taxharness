@@ -31,7 +31,7 @@ export function cappedGainWarning(label: string, box2a: number, box2b: number, b
   return `${label}: 1099-DIV Box 2b and Box 2d amounts exceed Box 2a total capital gain distributions; the excess is not counted, verify Box 2a against your official 1099-DIV`;
 }
 
-interface ConsolidatedWarningTracker {
+export interface ConsolidatedWarningTracker {
   resetSection: () => void;
   push: (message: string) => void;
   warnUnmappedColumns: (
@@ -42,6 +42,7 @@ interface ConsolidatedWarningTracker {
     formTag: "DIV" | "INT",
     label: string,
     hasMappedAmount: boolean,
+    startCol?: number,
   ) => void;
   finalize: (lotWarnings?: readonly string[]) => string[];
 }
@@ -70,11 +71,12 @@ export function createConsolidatedWarningTracker(): ConsolidatedWarningTracker {
     formTag: "DIV" | "INT",
     label: string,
     hasMappedAmount: boolean,
+    startCol = 1,
   ): void => {
     const unmappedCols: string[] = [];
     const unmappedIndices: number[] = [];
     let unmappedCount = 0;
-    for (let col = 1; col < row.length; col++) {
+    for (let col = startCol; col < row.length; col++) {
       const rawCell = row[col];
       if (!rawCell) continue;
       if (mappedIndices.has(col)) continue;
