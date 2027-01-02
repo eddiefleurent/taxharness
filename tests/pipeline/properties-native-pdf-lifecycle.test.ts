@@ -538,4 +538,55 @@ describe("Unified native PDF lifecycle for lots and credits", () => {
       },
     });
   });
+
+  it("preserves corrected, ownerHint, and recipientName on aggregate Form 1099-B summary children for lifecycle supersession", () => {
+    runProperty({
+      name: "1099-B aggregate summary facet propagation and supersession",
+      runs: 15,
+      baseSeed: 0x1099_b002,
+      generate: (rng) => ({
+        origShort: rng.cents(5_000, 20_000),
+        origLong: rng.cents(5_000, 20_000),
+        corrShort: rng.cents(5_000, 20_000),
+        corrLong: rng.cents(5_000, 20_000),
+      }),
+      check: ({ origShort, origLong, corrShort, corrLong }) => {
+        const basis = 400_000;
+        const broker = "Fidelity Brokerage";
+        const boxRow = (term: "short" | "long", form8949Box: "A" | "D", p: number) => ({
+          payerOrEmployerName: broker,
+          term,
+          covered: true,
+          form8949Box,
+          proceeds: dollars(p),
+          basis: dollars(basis),
+        });
+        const parentRow = (p: number, corrected?: boolean) => ({
+          payerOrEmployerName: broker,
+          accountLast4: "4321",
+          term: "unknown",
+          ...(corrected ? { corrected: true } : {}),
+          ownerHint: "spouse",
+          recipientName: "Sam Spouse",
+          proceeds: dollars(p),
+          basis: dollars(basis * 2),
+        });
+        const docPages = (documentIndex: number, s: number, l: number, corrected?: boolean): PageSpec[] => [
+          { documentIndex, pageIndex: 0, wire: { form1099BSummaries: [parentRow(s + l, corrected)] } },
+          { documentIndex, pageIndex: 1, wire: { form1099BSummaries: [boxRow("short", "A", s), boxRow("long", "D", l)] } },
+        ];
+        const res = runNativePipeline([...docPages(0, origShort, origLong), ...docPages(1, corrShort, corrLong, true)], "mfj");
+        const oracleLots = [
+          saleLotWire("1099-b", corrShort, basis, { term: "short", form8949Box: "A", ownerHint: "spouse" }),
+          saleLotWire("1099-b", corrLong, basis, { ownerHint: "spouse" }),
+        ];
+        const oracle = runNativePipeline([{ documentIndex: 0, pageIndex: 0, wire: { capitalLots: oracleLots } }], "mfj");
+        expect(res.reconciled.capitalLots).toHaveLength(2);
+        expect(res.reconciled.supersededCount).toBe(2);
+        expect(res.reconciled.capitalLots.every((lot) => lot.owner === "spouse" && lot.accountId === "****4321")).toBe(true);
+        expect(res.warnings.some((w) => w.message.includes("Superseded original Form 1099-B"))).toBe(true);
+        expect(res.calc.federal.totalTaxCents).toBe(oracle.calc.federal.totalTaxCents);
+      },
+    });
+  });
 });
