@@ -427,13 +427,15 @@ describe("Property: schema-derived patchHint on complex EligibleTaxBreak entries
           const hsaBreak = discoverFor(baseDraft).find((b) => b.id === "hsa_contribution");
           expect(hsaBreak?.inputField).toBe("hsa");
           expect(hsaBreak?.question.toLowerCase()).toContain("only your spouse");
-          expect(hsaBreak?.patchHint?.required).toEqual(["coverage", "spouseCoverage", "spouseDirectContributionsCents"]);
+          expect(hsaBreak?.patchHint?.required).toEqual(["coverage", "eligibleMonths", "spouseCoverage", "spouseDirectContributionsCents"]);
           expect(hsaBreak?.patchHint?.required).not.toContain("directContributionsCents");
 
           const contributionCents = dollars(contributionDollars);
           const patchFromHint: Record<string, unknown> = {};
           for (const key of hsaBreak!.patchHint!.required) {
-            patchFromHint[key] = key === "spouseDirectContributionsCents" ? contributionCents : coverage;
+            if (key === "spouseDirectContributionsCents") patchFromHint[key] = contributionCents;
+            else if (key === "eligibleMonths") patchFromHint[key] = 0;
+            else patchFromHint[key] = coverage;
           }
           for (const extra of [{}, { directContributionsCents: 0, eligibleMonths: 0 }]) {
             const patched = structuredClone(baseDraft) as Record<string, unknown>;

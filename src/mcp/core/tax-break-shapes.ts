@@ -44,7 +44,7 @@ const JOINT_EXTRA_CLAIM_FIELDS: Readonly<Record<string, readonly string[]>> = {
 };
 
 const SPOUSE_ONLY_CLAIM_FIELDS: Readonly<Record<string, readonly string[]>> = {
-  hsa: ["coverage", "spouseCoverage", "spouseDirectContributionsCents"],
+  hsa: ["coverage", "eligibleMonths", "spouseCoverage", "spouseDirectContributionsCents"],
   seRetirement: ["owner", "planType", "employerContributionCents", "employeeDeferralCents"],
   seHealthInsurance: ["owner", "premiumsPaidCents"],
   homeOffice: ["owner", "squareFeet"],

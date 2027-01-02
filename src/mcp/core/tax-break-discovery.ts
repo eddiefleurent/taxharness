@@ -275,7 +275,7 @@ function discoverFederalBreaks(ctx: Ctx): EligibleTaxBreak[] {
         ? " Note: enrolling in Medicare (typical at age 65+) disqualifies new HSA contributions."
         : "";
     const hsaQuestion = spouseOnlyHsa
-      ? `Only your spouse is HSA-eligible on this return. Was your spouse covered by an HSA-eligible high-deductible health plan and able to make direct HSA contributions? Set hsa.spouseCoverage and hsa.spouseDirectContributionsCents (and leave hsa.directContributionsCents at 0).${medicareNote}`
+      ? `Only your spouse is HSA-eligible on this return. Was your spouse covered by an HSA-eligible high-deductible health plan and able to make direct HSA contributions? Set hsa.spouseCoverage and hsa.spouseDirectContributionsCents (and set hsa.eligibleMonths and hsa.directContributionsCents to 0).${medicareNote}`
       : `Were you covered by an HSA-eligible high-deductible health plan and able to make direct HSA contributions?${medicareNote}`;
     addSimulated(
       "hsa_contribution",
