@@ -104,7 +104,7 @@ export function parseCapitalRows(rows: string[][], broker: string, filename = ""
   }
   const prescan = prescanner.result();
   if (prescan.firstHeaderIndex < 0) {
-    const acquisitions = createAcquisitionCsvAccumulator(broker, options);
+    const acquisitions = createAcquisitionCsvAccumulator(broker, options, filename);
     rows.forEach(acquisitions.onRow);
     const parsed = acquisitions.finalize();
     if (parsed) return parsed;

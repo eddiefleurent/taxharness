@@ -351,4 +351,96 @@ describe("PR #1128 review findings: Form 1099-DA and multi-broker parser regress
       },
     });
   });
+
+  it("preserves covered Form 1099-DA banner coverage when only a reporting column is present while honoring row-level reporting overrides in CSV and XLSX", async () => {
+    await runAsyncProperty({
+      name: "covered 1099-da banner with reporting-only column routes to G/J/I/L/H/K",
+      runs: 24,
+      baseSeed: 0x1128_0009,
+      generate: (rng) => ({
+        longTerm: rng.bool(0.5),
+        headerCol: rng.pick(["Reported on 1099-DA", "Non-Broker Transaction"] as const),
+        brokerReported: rng.pick([true, false, undefined] as const),
+        hasBasis: rng.bool(0.75),
+        proceeds: rng.cents(1000, 100_000),
+        basis: rng.cents(1000, 100_000),
+      }),
+      check: async ({ longTerm, headerCol, brokerReported, hasBasis, proceeds, basis }) => {
+        const termHeading = longTerm ? "Long-Term" : "Short-Term";
+        const acq = longTerm ? "2024-01-10" : "2026-02-10";
+        const flagCell =
+          brokerReported === undefined
+            ? ""
+            : headerCol === "Reported on 1099-DA"
+              ? brokerReported
+                ? "Broker-Reported"
+                : "Non-Broker"
+              : brokerReported
+                ? "No"
+                : "Yes";
+        const basisCell = hasBasis ? usd(basis) : "";
+        const rows = [
+          [`Form 1099-DA — ${termHeading} Covered`],
+          ["Description", "Date Acquired", "Date Sold", "Proceeds", "Cost Basis", headerCol],
+          ["0.5 BTC", acq, "2026-07-15", usd(proceeds), basisCell, flagCell],
+        ];
+        const csvRes = parseCsvBoth(rows.map((r) => r.map(q).join(",")).join("\n"), "Brokerage", "covered-reporting-only.csv");
+        const xlsxRes = await parseExcel1099(makeXlsx([{ name: "Sheet1", rows }]), {
+          broker: "Brokerage",
+          filename: "covered-reporting-only.xlsx",
+        });
+
+        const expectedReported = brokerReported ?? true;
+        const expectedCovered = expectedReported && hasBasis;
+        const expectedBox = oracleDigitalBox(longTerm ? "long" : "short", expectedReported, expectedCovered);
+        for (const res of [csvRes, xlsxRes]) {
+          expect(res.capitalLots).toHaveLength(1);
+          const lot = res.capitalLots[0]!;
+          expect(lot.source).toBe("crypto");
+          expect(lot.covered).toBe(expectedCovered);
+          expect(lot.reportedOn1099B).toBe(brokerReported);
+          expect(form8949Box(lot)).toBe(expectedBox);
+        }
+      },
+    });
+  });
+
+  it("lets explicit Reported on 1099-DA values override a Not Reported banner when no coverage column exists", async () => {
+    await runAsyncProperty({
+      name: "not-reported 1099-da banner with reporting-only column honors explicit Yes/No/blank",
+      runs: 24,
+      baseSeed: 0x1128_000a,
+      generate: (rng) => ({
+        longTerm: rng.bool(0.5),
+        flag: rng.pick(["Yes", "No", ""] as const),
+        proceeds: rng.cents(1000, 100_000),
+        basis: rng.cents(1000, 100_000),
+      }),
+      check: async ({ longTerm, flag, proceeds, basis }) => {
+        const termHeading = longTerm ? "Long-Term" : "Short-Term";
+        const acq = longTerm ? "2024-01-10" : "2026-02-10";
+        const rows = [
+          [`Form 1099-DA — ${termHeading} Transactions Not Reported to You on Form 1099-DA`],
+          ["Description", "Date Acquired", "Date Sold", "Proceeds", "Cost Basis", "Reported on 1099-DA"],
+          ["0.5 BTC", acq, "2026-07-15", usd(proceeds), usd(basis), flag],
+        ];
+        const csvRes = parseCsvBoth(rows.map((r) => r.map(q).join(",")).join("\n"), "Brokerage", "not-reported-reporting-only.csv");
+        const xlsxRes = await parseExcel1099(makeXlsx([{ name: "Sheet1", rows }]), {
+          broker: "Brokerage",
+          filename: "not-reported-reporting-only.xlsx",
+        });
+
+        const expectedReported = flag === "Yes";
+        const expectedBox = oracleDigitalBox(longTerm ? "long" : "short", expectedReported, false);
+        for (const res of [csvRes, xlsxRes]) {
+          expect(res.capitalLots).toHaveLength(1);
+          const lot = res.capitalLots[0]!;
+          expect(lot.source).toBe("crypto");
+          expect(lot.covered).toBe(false);
+          expect(lot.reportedOn1099B).toBe(expectedReported);
+          expect(form8949Box(lot)).toBe(expectedBox);
+        }
+      },
+    });
+  });
 });

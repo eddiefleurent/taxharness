@@ -120,6 +120,7 @@ function buildSecurityGroups(
     recordAccount(group, parsed.accountKey, parsed.ledgerAccountKey);
   }
   for (const parsed of acquisitions) {
+    if (parsed.acquisition.source === "crypto") continue;
     const group = getGroup(parsed.securityKey);
     group.acquisitions.push(parsed);
     recordAccount(group, parsed.accountKey, parsed.ledgerAccountKey);
@@ -222,6 +223,7 @@ export function buildCapitalLotContext(
       identified: Boolean(acquisition.cusip?.trim() || acquisition.symbol?.trim()),
     };
     acquisitions[index] = parsed;
+    if (acquisition.source === "crypto") continue;
     nonCryptoCount++;
     if (accountKey === undefined) {
       singleAccount = false;
@@ -315,6 +317,7 @@ export function computeWashSaleEligibleIds(context: CapitalLotContext): Readonly
     }
   }
   for (const buy of unsoldParsedBuys(context.lots, context.acquisitions)) {
+    if (buy.acquisition.source === "crypto") continue;
     if (buy.units && buy.accountKey && buy.acquiredDay !== undefined && buy.identified) {
       ids.add(`acquisition:${buy.acquisition.id}`);
     }

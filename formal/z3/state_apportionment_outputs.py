@@ -111,10 +111,16 @@ def finished_row(v, slot, credits, confirmed, post_calls, ptet_warnings=()):
         row["paymentsAdjustmentCents"] = locals_["paymentsAdjustmentCents"]
     if adjusted_stat is not None and "deductionUsed" in adjusted_stat:
         row["deductionUsed"] = adjusted_stat["deductionUsed"]
-    for field, name in (("ptetAddbackCents", "PTET-ADD"), ("ptetExclusionCents", "PTET-EXCL")):
-        amount = state.get(field, next((r["amountCents"] for r in state["lines"] if r["line"] == name), 0))
-        if amount > 0:
-            row[field] = amount
+    wired_addback = (
+        adjusted_stat["ptetAddbackCents"]
+        if adjusted_stat is not None and "ptetAddbackCents" in adjusted_stat
+        else state.get("ptetAddbackCents", next((r["amountCents"] for r in state["lines"] if r["line"] in ("PTET-ADD", "PTET-OOS-ADD")), 0))
+    )
+    if wired_addback > 0:
+        row["ptetAddbackCents"] = wired_addback
+    wired_exclusion = state.get("ptetExclusionCents", next((r["amountCents"] for r in state["lines"] if r["line"] == "PTET-EXCL"), 0))
+    if wired_exclusion > 0:
+        row["ptetExclusionCents"] = wired_exclusion
     from state_apportionment_ptet import settled_ptet
 
     return settled_ptet(v, row, locals_, confirmed)

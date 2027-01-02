@@ -62,7 +62,7 @@ export const CA_STATE_MODULE: StateModule<"CA"> = {
       : 0;
     const educatorAddbackCents = calculateEducatorExpenses(input.educatorExpenses, fedParams, math)?.deductionCents ?? 0;
     const ssSubtractionCents = federal.socialSecurityTaxableCents ?? 0;
-    const differences = caFederalDifferences(input.filingStatus, federal);
+    const differences = caFederalDifferences(input, federal, math);
     const caSubtractionsCents = sumSafeCents([
       treasury.treasuryCents,
       differences.stateRefundCents,

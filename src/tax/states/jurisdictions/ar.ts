@@ -1,4 +1,11 @@
-import { d, includedSsa1099s, isPrimaryAtLeastAge, isSpouseAtLeastAge, taxParamsFor } from "../../core/index.js";
+import {
+  computeForm2441RatePercent,
+  d,
+  includedSsa1099s,
+  isPrimaryAtLeastAge,
+  isSpouseAtLeastAge,
+  taxParamsFor,
+} from "../../core/index.js";
 import type { LineMath } from "../../core/line-math.js";
 import { sumSafeCents } from "../../core/money.js";
 import type { TaxReturnInput, TaxYear } from "../../core/schemas.js";
@@ -21,6 +28,7 @@ import {
 import { pre2018CasualtyLosses } from "../casualty-loss.js";
 import { stateMuniInterestSummary } from "../muni-interest.js";
 import { withRatioOfTaxApportionment } from "../part-year-methods.js";
+import { preObbbaDependentCareAdditionCents, preObbbaForm2441EligibleExpensesCents } from "../pre-obbba-dependent-care.js";
 import { provisional2026WarningsIf } from "../provisional-params.js";
 import { ptetExclusionForStateCents } from "../ptet-settlement.js";
 import type { StateFederalContext, StateModule } from "../types.js";
@@ -48,6 +56,22 @@ const AR_ADDITIONAL_CREDIT_2026_BUFFER_CENTS = d(1_500);
 const STANDARD_DEDUCTION_DOLLARS: Record<TaxYear, number> = { 2022: 2_270, 2023: 2_340, 2024: 2_410, 2025: 2_470, 2026: 2_540 };
 
 const PERSONAL_TAX_CREDIT_CENTS = d(29);
+
+function arCdccBaseCents(input: TaxReturnInput, federal: StateFederalContext, dependentCareAddbackCents: number, math: LineMath): number {
+  const cdccBaseCents = federal.childAndDependentCareTentativeCreditCents ?? federal.childAndDependentCareCreditCents ?? 0;
+  if (input.taxYear < 2026) return cdccBaseCents;
+  const preObbbaCdccAgiCents = sumSafeCents([federal.agiCents, dependentCareAddbackCents]);
+  const preObbbaRate = computeForm2441RatePercent(
+    preObbbaCdccAgiCents,
+    taxParamsFor(2025, input.filingStatus).federal.form2441[input.filingStatus],
+  );
+  if (dependentCareAddbackCents > 0 || federal.form2441EligibleExpensesCents !== undefined) {
+    return math.applyRationalRate(preObbbaForm2441EligibleExpensesCents(input, federal, math), BigInt(preObbbaRate), 100n);
+  }
+  if (cdccBaseCents <= 0) return cdccBaseCents;
+  const form2441Rate = federal.form2441CreditRatePercent ?? 0;
+  return form2441Rate > 0 ? math.applyRationalRate(cdccBaseCents, BigInt(preObbbaRate), BigInt(form2441Rate)) : cdccBaseCents;
+}
 
 function arLowIncomeCreditCents(
   input: TaxReturnInput,
@@ -96,12 +120,14 @@ function arModifiedAgiComponents(input: TaxReturnInput, federal: StateFederalCon
     ]),
   );
   const ptetExclusionCents = ptetExclusionForStateCents(input, "AR", math);
+  const dependentCareAddbackCents = preObbbaDependentCareAdditionCents(input, federal, math);
   const muni = stateMuniInterestSummary(input, "AR", math);
   const netAgiCents = Math.max(
     0,
     sumSafeCents([
       federal.agiCents,
       Math.max(0, federal.deductibleHalfSeTaxCents ?? 0),
+      dependentCareAddbackCents,
       muni.outOfStateMuniInterestCents,
       -treasuryCents,
       -ssSubtractionCents,
@@ -121,6 +147,7 @@ function arModifiedAgiComponents(input: TaxReturnInput, federal: StateFederalCon
     primaryRetirementAfterExemptionCents,
     spouseRetirementAfterExemptionCents,
     ptetExclusionCents,
+    dependentCareAddbackCents,
     muni,
     netAgiCents,
   };
@@ -170,6 +197,7 @@ const AR_RESIDENT_MODULE: StateModule<"AR"> = {
       federal.primaryCapitalGainLossCents ?? 0,
       federal.spouseCapitalGainLossCents ?? 0,
       ar.ltcgExemptionCents,
+      ar.dependentCareAddbackCents,
     );
     const useSplit =
       split !== null &&
@@ -187,8 +215,7 @@ const AR_RESIDENT_MODULE: StateModule<"AR"> = {
       agedSpecialCount;
     const personalCreditCents = PERSONAL_TAX_CREDIT_CENTS * personalCreditCount;
     const additionalQualifiedCreditCents = useSplit ? split.additionalCreditCents : mfjAdditionalCreditCents;
-    const cdccBaseCents = federal.childAndDependentCareTentativeCreditCents ?? federal.childAndDependentCareCreditCents ?? 0;
-    const cdccCents = math.applyRationalRate(cdccBaseCents, 20n, 100n);
+    const cdccCents = math.applyRationalRate(arCdccBaseCents(input, federal, ar.dependentCareAddbackCents, math), 20n, 100n);
     const regularCreditsAvailableCents = sumSafeCents([personalCreditCents, additionalQualifiedCreditCents, cdccCents]);
     const regularCreditsCents = Math.min(bracketTaxCents, regularCreditsAvailableCents);
     const taxAfterRegularCreditsCents = sumSafeCents([bracketTaxCents, -regularCreditsCents]);
@@ -199,7 +226,12 @@ const AR_RESIDENT_MODULE: StateModule<"AR"> = {
       ...input.form1099Divs.map((f) => f.exemptInterestDividendsCents),
     ]);
     const nontaxableSsCents = Math.max(0, sumSafeCents([federal.socialSecurityGrossCents ?? 0, -ar.ssSubtractionCents]));
-    const allSourcesIncomeCents = sumSafeCents([federal.totalIncomeCents ?? federal.agiCents, taxExemptInterestCents, nontaxableSsCents]);
+    const allSourcesIncomeCents = sumSafeCents([
+      federal.totalIncomeCents ?? federal.agiCents,
+      ar.dependentCareAddbackCents,
+      taxExemptInterestCents,
+      nontaxableSsCents,
+    ]);
     const lowIncomeCreditCents =
       ar.retirementExemptionCents > 0
         ? 0
@@ -237,6 +269,15 @@ const AR_RESIDENT_MODULE: StateModule<"AR"> = {
       appliedCreditsCents: creditCents,
       lines: [
         { line: "1", label: "Federal AGI", amountCents: federal.agiCents },
+        ...(ar.dependentCareAddbackCents > 0
+          ? [
+              {
+                line: "IRC129-ADD",
+                label: "Dependent care benefits above Arkansas exclusion limit",
+                amountCents: ar.dependentCareAddbackCents,
+              },
+            ]
+          : []),
         ...(muni.outOfStateMuniInterestCents > 0
           ? [{ line: "MUNI-ADD", label: "Out-of-state municipal bond interest addition", amountCents: muni.outOfStateMuniInterestCents }]
           : []),

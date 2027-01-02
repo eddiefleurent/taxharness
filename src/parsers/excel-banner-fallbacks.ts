@@ -87,7 +87,7 @@ export function resolveLotBlockColumns(row: string[], headerCols: CapitalColumns
   const coverageColumn = headerCols.box >= 0 || headerCols.covered >= 0 || headerCols.noncovered >= 0;
   const reportingColumn = coverageColumn || headerCols.brokerReported >= 0 || headerCols.nonBroker >= 0;
   const appendBox = state.box && !reportingColumn ? state.box : undefined;
-  const appendCoverage = !appendBox && !reportingColumn && state.coverage ? state.coverage : undefined;
+  const appendCoverage = !appendBox && !coverageColumn && state.coverage ? state.coverage : undefined;
   const appendTerm = !appendBox && headerCols.box < 0 && headerCols.term < 0 && state.term ? state.term : undefined;
   const effectiveHeaders = [...row];
   const appendValues: string[] = [];
@@ -105,7 +105,8 @@ export function resolveLotBlockColumns(row: string[], headerCols: CapitalColumns
   }
   const effectiveCols = appendValues.length > 0 ? columnsFor(effectiveHeaders) : headerCols;
   const appendNotReported =
-    appendCoverage === "not_reported" || (appendBox !== undefined && boxAttributes(appendBox).coverage === "not_reported");
+    (appendCoverage === "not_reported" && !reportingColumn) ||
+    (appendBox !== undefined && boxAttributes(appendBox).coverage === "not_reported");
   return {
     effectiveHeaders,
     effectiveCols,
@@ -113,7 +114,10 @@ export function resolveLotBlockColumns(row: string[], headerCols: CapitalColumns
     appendNotReported,
     fallbackFill: {
       box: appendBox === undefined ? state.box : undefined,
-      coverage: appendBox === undefined && appendCoverage === undefined ? state.coverage : undefined,
+      coverage:
+        appendBox === undefined && (appendCoverage === undefined || (appendCoverage === "not_reported" && reportingColumn))
+          ? state.coverage
+          : undefined,
       term: appendBox === undefined && appendTerm === undefined ? state.term : undefined,
     },
     coverageColumn,

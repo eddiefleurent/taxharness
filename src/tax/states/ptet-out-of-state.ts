@@ -3,7 +3,7 @@ import type { LineMath } from "../core/line-math.js";
 import { expectDefined, sumSafeCents } from "../core/money.js";
 import type { K1PtetElection, TaxReturnInput } from "../core/schemas.js";
 import { isJointSpouseReturn } from "./joint-spouse.js";
-import { ptetRuleFor } from "./ptet-rules.js";
+import { ptetOutOfStateAddbackTreatmentFor, ptetRuleFor } from "./ptet-rules.js";
 import type { FilingStateCode, StateReturnLine, StateReturnResult } from "./types.js";
 
 export type PtetSettlementInput = Pick<TaxReturnInput, "taxYear" | "k1s"> &
@@ -11,6 +11,7 @@ export type PtetSettlementInput = Pick<TaxReturnInput, "taxYear" | "k1s"> &
 
 interface OutOfStatePtetAddbackResolution {
   readonly outOfStateAddbackCents: number;
+  readonly spouseOutOfStateAddbackCents: number;
   readonly ostcOnlyStates: readonly FilingStateCode[];
 }
 
@@ -77,15 +78,18 @@ export function computeOutOfStatePtetAddback(
   confirmedOstcStates?: ReadonlySet<FilingStateCode>,
 ): OutOfStatePtetAddbackResolution {
   const rule = ptetRuleFor(stateCode);
+  const treatment = ptetOutOfStateAddbackTreatmentFor(stateCode, input.taxYear);
   const confirmed = confirmedOstcStates ?? confirmedOstcStatesByInput.get(input);
-  const unconditional = rule?.outOfStateAddbackTreatment === "all_out_of_state";
-  const conditional = rule?.outOfStateAddbackTreatment === "when_ostc_creditable" && rule.ostcCreditability !== "disallowed";
+  const unconditional = treatment === "all_out_of_state";
+  const conditional =
+    treatment === "when_ostc_claimed" || (treatment === "when_ostc_creditable" && rule?.ostcCreditability !== "disallowed");
   if ((!unconditional && !conditional) || !isPtetResidentOfState(input, stateCode)) {
-    return { outOfStateAddbackCents: 0, ostcOnlyStates: [] };
+    return { outOfStateAddbackCents: 0, spouseOutOfStateAddbackCents: 0, ostcOnlyStates: [] };
   }
   const isSourceEligible = (sourceState: FilingStateCode): boolean => unconditional || Boolean(confirmed?.has(sourceState));
 
   const k1OutOfStateElections: K1PtetElection[] = [];
+  const spouseK1OutOfStateElections: K1PtetElection[] = [];
   const k1CoveredStates = new Set<FilingStateCode>();
   for (const k1 of eligibleK1sForFilingStatus(input)) {
     for (const election of k1.ptetElections ?? []) {
@@ -93,13 +97,14 @@ export function computeOutOfStatePtetAddback(
       const sourceState: FilingStateCode = election.state === "NYC" ? "NY" : election.state;
       if (!isSourceEligible(sourceState)) continue;
       k1OutOfStateElections.push(election);
+      if (k1.owner === "spouse") spouseK1OutOfStateElections.push(election);
       k1CoveredStates.add(sourceState);
     }
   }
 
-  const k1AddbackCents = sumSafeCents(
-    k1OutOfStateElections.map((election) => math.line(election.federalDeductionAddbackCents ?? election.entityPtetPaidCents)),
-  );
+  const electionAddback = (election: K1PtetElection) => math.line(election.federalDeductionAddbackCents ?? election.entityPtetPaidCents);
+  const k1AddbackCents = sumSafeCents(k1OutOfStateElections.map(electionAddback));
+  const spouseOutOfStateAddbackCents = sumSafeCents(spouseK1OutOfStateElections.map(electionAddback));
 
   const explicitByOtherState = collectExplicitOstcPtetByOtherState(input, stateCode);
   const ostcOnlyAmounts: number[] = [];
@@ -114,7 +119,7 @@ export function computeOutOfStatePtetAddback(
   }
   ostcOnlyStates.sort((a, b) => a.localeCompare(b));
 
-  return { outOfStateAddbackCents: sumSafeCents([k1AddbackCents, ...ostcOnlyAmounts]), ostcOnlyStates };
+  return { outOfStateAddbackCents: sumSafeCents([k1AddbackCents, ...ostcOnlyAmounts]), spouseOutOfStateAddbackCents, ostcOnlyStates };
 }
 
 export function appliedPtetAddbackFromState(state: Pick<StateReturnResult, "ptetAddbackCents" | "lines">): number {

@@ -169,7 +169,7 @@ def wash_sale_chains_expected(case: dict) -> dict:
             IntVal(case.get("repSoldDay", 0)),
             BoolVal(case.get("repSoldDay") is not None),
             BoolVal(case["sameAccount"]),
-            BoolVal(case["isCrypto"]),
+            BoolVal(bool(case["isCrypto"] or case.get("repIsCrypto", False))),
             BoolVal(is_mtm),
         )
         vals = concrete_values({"eligible": elig})

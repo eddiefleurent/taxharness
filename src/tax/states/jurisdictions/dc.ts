@@ -17,6 +17,7 @@ import { daysInTaxYear, resolvePartYearResidentDays } from "../move-dates.js";
 import { jointSpouseAgiPortionsCents, stateAgiCents, treasuryInterestCents } from "../northeast-helpers.js";
 import { GENERIC_PAYMENT_LINES, proratedDeductionApportionment } from "../part-year-methods.js";
 import { provisional2026WarningsIf } from "../provisional-params.js";
+import { computeOutOfStatePtetAddback } from "../ptet-out-of-state.js";
 import type { StateFederalContext, StateModule, StatutoryStateApportionment } from "../types.js";
 import { dcEarnedIncomeCredit } from "./dc-eitc.js";
 import { dcItemizedDeductionCents } from "./dc-itemized.js";
@@ -59,10 +60,24 @@ function calculateDc(input: TaxReturnInput, federal: StateFederalContext, math: 
   const obbbSubtractionCents = input.taxYear >= 2026 ? Math.max(0, federal.obbbTotalDeductionCents ?? 0) : 0;
   const stateRefundCents = federal.taxableStateTaxRefundCents ?? 0;
   const unemploymentCents = federal.unemploymentCompensationCents ?? 0;
+  const ptetOutOfState = computeOutOfStatePtetAddback(input, "DC", math);
+  const ptetAddbackCents = ptetOutOfState.outOfStateAddbackCents;
+  const spousePtetAddbackCents = ptetOutOfState.spouseOutOfStateAddbackCents;
+  const baseAgiCents = Math.max(
+    0,
+    sumSafeCents([
+      stateAgiCents(federal, math),
+      -stateRefundCents,
+      -(federal.socialSecurityTaxableCents ?? 0),
+      -unemploymentCents,
+      -obbbSubtractionCents,
+    ]),
+  );
   const agiCents = Math.max(
     0,
     sumSafeCents([
       stateAgiCents(federal, math),
+      ptetAddbackCents,
       -stateRefundCents,
       -(federal.socialSecurityTaxableCents ?? 0),
       -unemploymentCents,
@@ -76,7 +91,12 @@ function calculateDc(input: TaxReturnInput, federal: StateFederalContext, math: 
     : dcStandardDeductionCents(input, federal);
   const taxableCents = Math.max(0, sumSafeCents([agiCents, -deductionCents]));
   const taxOn = (amount: number) => dcTaxCents(amount, input.roundingMode);
-  const portions = jointSpouseAgiPortionsCents(input, federal, agiCents, federal.spouseSocialSecurityTaxableCents ?? 0);
+  const portions = jointSpouseAgiPortionsCents(
+    input,
+    federal,
+    agiCents,
+    sumSafeCents([federal.spouseSocialSecurityTaxableCents ?? 0, -spousePtetAddbackCents]),
+  );
   const taxBeforeCredits = (incomeCents: number, share: Rational) => {
     const scale = (cents: number) => math.applyRationalRate(cents, share.num, share.den);
     const jointCents = taxOn(taxableAfter(incomeCents, scale(deductionCents)));
@@ -139,6 +159,15 @@ function calculateDc(input: TaxReturnInput, federal: StateFederalContext, math: 
     warnings: [...provisional2026WarningsIf(input.taxYear, !usingItemized, "DC_STANDARD_DEDUCTION_2026_ESTIMATE"), ...eitc.warnings],
     lines: [
       { line: "1", label: "District of Columbia AGI", amountCents: agiCents },
+      ...(ptetAddbackCents > 0
+        ? [
+            {
+              line: "PTET-OOS-ADD",
+              label: "District of Columbia out-of-state PTET federal deduction add-back",
+              amountCents: ptetAddbackCents,
+            },
+          ]
+        : []),
       { line: "1t", label: "U.S. Treasury interest subtraction", amountCents: treasuryInterestCents(federal, math) },
       ...(stateRefundCents > 0
         ? [{ line: "9", label: "Taxable state income tax refunds subtraction", amountCents: stateRefundCents }]
@@ -181,12 +210,50 @@ function calculateDc(input: TaxReturnInput, federal: StateFederalContext, math: 
     },
     math,
   );
+  const dcSourcedIncomeCents = (entry: StateResidency): number | undefined => {
+    if (entry.residency !== "part_year" || entry.stateSourceIncomeCents === undefined) return undefined;
+    return ptetAddbackCents > 0 ? sumSafeCents([math.line(entry.stateSourceIncomeCents), ptetAddbackCents]) : entry.stateSourceIncomeCents;
+  };
   return {
     ...resident,
     apportionment: {
       ...partYear,
-      calculate: (entry: StateResidency, ratio: Rational) =>
-        entry.residency === "nonresident" ? dcNonresidentReturn() : partYear.calculate(entry, ratio),
+      sourcedIncomeCents: dcSourcedIncomeCents,
+      calculate: (entry: StateResidency, ratio: Rational): StatutoryStateApportionment => {
+        if (entry.residency === "nonresident") return dcNonresidentReturn();
+        const enteredSource = entry.apportionmentRatio === undefined ? entry.stateSourceIncomeCents : undefined;
+        const adjustedEntry =
+          enteredSource !== undefined && ptetAddbackCents > 0
+            ? { ...entry, stateSourceIncomeCents: sumSafeCents([math.line(enteredSource), ptetAddbackCents]) }
+            : entry;
+        const calculated = partYear.calculate(adjustedEntry, ratio);
+        if (ptetAddbackCents <= 0) return calculated;
+        const incomeCents = calculated.lines.find((row) => row.line === "Line 8")?.amountCents ?? 0;
+        const baseIncomeCents =
+          enteredSource !== undefined ? Math.max(0, math.line(enteredSource)) : math.applyRationalRate(baseAgiCents, ratio.num, ratio.den);
+        const includedAddbackCents = Math.min(ptetAddbackCents, Math.max(0, sumSafeCents([incomeCents, -baseIncomeCents])));
+        const line8Idx = calculated.lines.findIndex((row) => row.line === "Line 8");
+        const ptetLine =
+          includedAddbackCents > 0
+            ? [
+                {
+                  line: "PTET-OOS-ADD",
+                  label: "District of Columbia out-of-state PTET federal deduction add-back",
+                  amountCents: includedAddbackCents,
+                },
+              ]
+            : [];
+        const lines =
+          line8Idx >= 0
+            ? [...calculated.lines.slice(0, line8Idx + 1), ...ptetLine, ...calculated.lines.slice(line8Idx + 1)]
+            : [...ptetLine, ...calculated.lines];
+        return {
+          ...calculated,
+          ...(enteredSource !== undefined ? { ostcIncomeBaseCents: incomeCents } : {}),
+          ptetAddbackCents: includedAddbackCents,
+          lines,
+        };
+      },
     },
   };
 }
