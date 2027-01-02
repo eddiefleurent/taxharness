@@ -19,6 +19,7 @@ import {
   recordFormalCellPass,
   type FormalCellExecutionRecord,
 } from "./state-oracle-math.js";
+import { oracleMeWholeDollarTax2026 } from "./state-ty2026-rate-oracle.js";
 
 export type RatioOracleState = "CT" | "ME";
 
@@ -320,7 +321,7 @@ export function oracleMeBaseline(params: {
   let taxBefore = bigBrackets(taxable, ME_TOPS[taxYear][filingStatus], ME_RATES, mode);
   if (taxYear === 2026) {
     const excess = Math.max(0, taxable - ME_SURCHARGE_TOP[filingStatus]);
-    taxBefore += bigRational(excess, 20_000n, 1_000_000n, mode);
+    taxBefore = mode === "wholeDollar" ? oracleMeWholeDollarTax2026(taxable, filingStatus) : taxBefore + bigRational(excess, 20_000n, 1_000_000n, mode);
   }
   const perChild = taxYear >= 2025 ? 2 * ME_DEP_BASE[taxYear] : ME_DEP_BASE[taxYear];
   const depCredit = perChild * youngChildCount;
