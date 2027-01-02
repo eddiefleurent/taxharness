@@ -315,21 +315,22 @@ fetch_year_forms() {
   fi
 
   if [ "${REPAIR_CACHED_FORMS:-0}" = "1" ]; then
-    if command -v sha256sum >/dev/null 2>&1; then
-      if [ "${REQUESTED_STATE}" = "all" ]; then
-        (cd "${OUT_DIR}" && sha256sum --check --strict --quiet "${CHECKSUMS}")
-      else
-        (cd "${OUT_DIR}" && sha256sum --check --strict --quiet --ignore-missing "${CHECKSUMS}")
-      fi
-    elif command -v shasum >/dev/null 2>&1; then
-      if [ "${REQUESTED_STATE}" = "all" ]; then
-        (cd "${OUT_DIR}" && shasum -a 256 --check --strict --quiet "${CHECKSUMS}")
-      else
-        (cd "${OUT_DIR}" && while read -r sum path; do [ -e "${path}" ] && printf '%s  %s\n' "${sum}" "${path}"; done < "${CHECKSUMS}" | shasum -a 256 --check --strict --quiet)
-      fi
+    local -a checker=(sha256sum)
+    if ! command -v sha256sum >/dev/null 2>&1; then
+      command -v shasum >/dev/null 2>&1 || { echo "Error: neither sha256sum nor shasum is available" >&2; exit 1; }
+      checker=(shasum -a 256)
+    fi
+    if [ "${REQUESTED_STATE}" = "all" ]; then
+      (cd "${OUT_DIR}" && "${checker[@]}" --check --strict --quiet "${CHECKSUMS}")
     else
-      echo "Error: neither sha256sum nor shasum is available" >&2
-      exit 1
+      local scoped=" "
+      for entry in ${IRS_FORMS[@]+"${IRS_FORMS[@]}"}; do [ -n "${entry}" ] && scoped="${scoped}${entry#* } "; done
+      for state_key in ${STATE_FORMS[@]+"${STATE_FORMS[@]}"} ${AMENDMENT_STATE_FORMS[@]+"${AMENDMENT_STATE_FORMS[@]}"}; do
+        [ -n "${state_key}" ] && scoped="${scoped}states/${state_key}.pdf "
+      done
+      (cd "${OUT_DIR}" && while read -r sum path || [ -n "${sum:-}" ]; do
+        if [ -e "${path}" ] && [[ "${scoped}" == *" ${path} "* ]]; then printf '%s  %s\n' "${sum}" "${path}"; fi
+      done < "${CHECKSUMS}" | "${checker[@]}" --check --strict --quiet)
     fi
   fi
 

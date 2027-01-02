@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { copyFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as fc from "fast-check";
@@ -130,19 +130,25 @@ describe("property: scoped form manifest filtering and fetch-forms flags", () =>
     }
   });
 
-  it("passes --state before --list and adds --ignore-missing only for scoped checksum checks in fetch-forms.sh", () => {
+  it("passes --state before --list and scopes checksum verification across sha256sum and shasum without unrelated state failures", () => {
     const dir = tempDir("fetch-scope-");
     const stubDir = join(dir, "bin");
     const scriptDir = join(dir, "scripts", "dev");
+    const statesDir = join(dir, "assets", "forms", "2025", "states");
     mkdirSync(stubDir, { recursive: true });
     mkdirSync(scriptDir, { recursive: true });
+    mkdirSync(statesDir, { recursive: true });
     for (const file of ["fetch-forms.sh", "fetch-state-urls.sh", "fetch-browser-download.sh", "verify-form-checksum.sh"]) {
       copyFileSync(join(process.cwd(), "scripts/dev", file), join(scriptDir, file));
     }
     const goodPdf = "%PDF-1.7\n2025 scoped form\n";
     const hash = createHash("sha256").update(goodPdf).digest("hex");
-    writeFileSync(join(scriptDir, "forms-2025.sha256"), `${hash}  f1040.pdf\n${hash}  states/nc_d400.pdf\n`);
+    writeFileSync(
+      join(scriptDir, "forms-2025.sha256"),
+      [`${hash}  f1040.pdf`, `${hash}  states/nc_d400.pdf`, `${hash}  states/ca_540.pdf`, `${hash}  states/ny_it112r.pdf`, ""].join("\n"),
+    );
     writeFileSync(join(dir, "good.pdf"), goodPdf);
+    writeFileSync(join(statesDir, "ca_540.pdf"), "%PDF-1.7\n2025 corrupted ca form\n");
     const bunLog = join(dir, "bun.log");
     const shaLog = join(dir, "sha.log");
 
@@ -181,7 +187,19 @@ describe("property: scoped form manifest filtering and fetch-forms flags", () =>
       [
         "#!/usr/bin/env bash",
         'case " $* " in',
-        '  *" --check "*) printf "%s\\n" "$*" >> "$SHA_LOG"; exit 0 ;;',
+        '  *" --check "*)',
+        '    input="$(mktemp)"',
+        '    last=""',
+        '    for arg in "$@"; do last="$arg"; done',
+        '    if [ -f "$last" ]; then',
+        '      printf "FILE:%s\\n" "$last" >> "$SHA_LOG"',
+        '      "$REAL_SHA256SUM" "$@"',
+        "    else",
+        '      cat > "$input"',
+        '      printf "STDIN:%s\\n" "$(tr "\\n" "|" < "$input")" >> "$SHA_LOG"',
+        '      "$REAL_SHA256SUM" "$@" < "$input"',
+        "    fi",
+        '    rc=$?; rm -f "$input"; exit "$rc" ;;',
         '  *) exec "$REAL_SHA256SUM" "$@" ;;',
         "esac",
         "",
@@ -207,7 +225,11 @@ describe("property: scoped form manifest filtering and fetch-forms flags", () =>
     expect(scopedBunCalls).toContain("--year 2025 --state NC --list state-official");
     expect(scopedBunCalls).toContain("--year 2025 --state NC --list state-amendment");
     const scopedShaCalls = spawnSync("cat", [shaLog], { encoding: "utf8" }).stdout;
-    expect(scopedShaCalls).toContain("--ignore-missing");
+    expect(scopedShaCalls).toContain("STDIN:");
+    expect(scopedShaCalls).toContain("f1040.pdf");
+    expect(scopedShaCalls).toContain("states/nc_d400.pdf");
+    expect(scopedShaCalls).not.toContain("states/ca_540.pdf");
+    expect(scopedShaCalls).not.toContain("states/ny_it112r.pdf");
 
     writeFileSync(bunLog, "");
     writeFileSync(shaLog, "");
@@ -217,15 +239,44 @@ describe("property: scoped form manifest filtering and fetch-forms flags", () =>
     });
     expect(noneRun.status, noneRun.stderr).toBe(0);
     expect(spawnSync("cat", [bunLog], { encoding: "utf8" }).stdout).toContain("--state none --list state-official");
-    expect(spawnSync("cat", [shaLog], { encoding: "utf8" }).stdout).toContain("--ignore-missing");
+    const noneShaCalls = spawnSync("cat", [shaLog], { encoding: "utf8" }).stdout;
+    expect(noneShaCalls).toContain("f1040.pdf");
+    expect(noneShaCalls).not.toContain("states/nc_d400.pdf");
+    expect(noneShaCalls).not.toContain("states/ca_540.pdf");
 
     writeFileSync(shaLog, "");
-    const allRun = spawnSync("bash", [join(scriptDir, "fetch-forms.sh"), "--year", "2025", "--state", "all"], {
+    const allFail = spawnSync("bash", [join(scriptDir, "fetch-forms.sh"), "--year", "2025", "--state", "all"], {
       encoding: "utf8",
       env: baseEnv,
     });
-    expect(allRun.status, allRun.stderr).toBe(0);
-    expect(spawnSync("cat", [shaLog], { encoding: "utf8" }).stdout).not.toContain("--ignore-missing");
+    expect(allFail.status).not.toBe(0);
+    expect(spawnSync("cat", [shaLog], { encoding: "utf8" }).stdout).toContain("FILE:");
+
+    const shasumPath = spawnSync("bash", ["-c", "command -v shasum"], { encoding: "utf8" }).stdout.trim();
+    if (shasumPath) {
+      const macBinDir = join(dir, "mac-bin");
+      mkdirSync(macBinDir, { recursive: true });
+      for (const tool of ["bash", "bun", "curl", "pdfinfo", "pdftotext"]) {
+        const target = tool === "bash" ? "/bin/bash" : join(stubDir, tool);
+        symlinkSync(target, join(macBinDir, tool));
+      }
+      for (const util of ["awk", "cat", "cp", "dirname", "grep", "head", "ls", "mkdir", "mv", "pwd", "rm", "rmdir", "tr"]) {
+        const utilPath = spawnSync("bash", ["-c", `command -v ${util}`], { encoding: "utf8" }).stdout.trim();
+        if (utilPath) symlinkSync(utilPath, join(macBinDir, util));
+      }
+      symlinkSync(shasumPath, join(macBinDir, "shasum"));
+      const macEnv = { ...baseEnv, PATH: macBinDir };
+      const macNone = spawnSync(join(macBinDir, "bash"), [join(scriptDir, "fetch-forms.sh"), "--year", "2025", "--state", "none"], {
+        encoding: "utf8",
+        env: macEnv,
+      });
+      expect(macNone.status, macNone.stderr).toBe(0);
+      const macNc = spawnSync(join(macBinDir, "bash"), [join(scriptDir, "fetch-forms.sh"), "--year", "2025", "--state", "NC"], {
+        encoding: "utf8",
+        env: macEnv,
+      });
+      expect(macNc.status, macNc.stderr).toBe(0);
+    }
 
     const badState = spawnSync("bash", [join(scriptDir, "fetch-forms.sh"), "--year", "2025", "--state", "INVALID"], {
       encoding: "utf8",
