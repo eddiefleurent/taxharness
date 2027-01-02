@@ -276,6 +276,62 @@ describe("Sidecar repair and deferred orphan-sweep recovery", () => {
     });
   });
 
+  it("preserves findings and resolution references for kept forked revisions below a redo cutoff during sidecar repair", () => {
+    const root = tempRoot();
+    const ws = "kept-fork-review-history";
+    const ref = makeWorkspace(root, ws, 5_000_000);
+    appendRevision(ref, 1, { parent: 1, op: "edit", changes: [], input: sampleInput(5_000_100), createdAt: NOW }, 20);
+    appendRevision(ref, 2, { parent: 2, op: "edit", changes: [], input: sampleInput(5_000_200), createdAt: NOW }, 20);
+    moveHead(ref, { head: 3, redo: [] }, { head: 2, redo: [3] });
+    appendRevision(ref, 2, { parent: 2, op: "edit", changes: [], input: sampleInput(5_000_400), createdAt: NOW }, 20);
+    moveHead(ref, { head: 4, redo: [] }, { head: 2, redo: [4] });
+
+    const d2 = digestFor(20);
+    const d3 = digestFor(21);
+    const dLegacy = digestFor(22);
+    const dList = digestFor(23);
+    const dAborted = digestFor(24);
+    const rev3Entry = reviewEntry(d3, 1, 3, "Forked rev 3 warning");
+    const rev2WithLegacyResolution: IngestWarningEntry = {
+      ...reviewEntry(dLegacy, 1, 2, "Legacy resolved at rev 3"),
+      resolvedAtRevision: 3,
+    };
+    const rev2WithListResolution: IngestWarningEntry = {
+      ...reviewEntry(dList, 1, 2, "List resolved at rev 3 and 5"),
+      resolvedAtRevisions: [3, 5],
+    };
+    const rev2Entry = reviewEntry(d2, 1, 2, "Committed rev 2 warning");
+    const abortedRev5Entry = reviewEntry(dAborted, 1, 5, "Aborted rev 5 warning");
+
+    writeFileSync(
+      join(ref.dir, SIDECAR_FILE),
+      JSON.stringify({
+        schemaVersion: 1,
+        corruptExtra: true,
+        ingestWarnings: [rev2Entry, rev3Entry, rev2WithLegacyResolution, rev2WithListResolution, abortedRev5Entry],
+      }),
+      "utf8",
+    );
+
+    const repaired = repairWorkspaceSidecar(ref, () => NOW);
+    expect(repaired.ok).toBe(true);
+    expect(listRevisionNumbers(ref)).toEqual([1, 2, 3, 4]);
+    expect(readWorkspaceInput(ws, root, 3).ok).toBe(true);
+
+    const sidecar = readWorkspaceSidecar(ref);
+    expect(sidecar.ok).toBe(true);
+    if (!sidecar.ok) return;
+    expect(sidecar.value.ingestWarnings).toEqual(
+      expect.arrayContaining([
+        rev2Entry,
+        rev3Entry,
+        rev2WithLegacyResolution,
+        { ...reviewEntry(dList, 1, 2, "List resolved at rev 3 and 5"), resolvedAtRevisions: [3] },
+      ]),
+    );
+    expect(sidecar.value.ingestWarnings).not.toEqual(expect.arrayContaining([abortedRev5Entry]));
+  });
+
   it("never leaves uncommitted orphan revisions readable or drops committed revisions across arbitrary repair crash sequences", () => {
     fc.assert(
       fc.property(

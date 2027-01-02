@@ -20,6 +20,7 @@ import { LOCAL_STDIO_MAX_FILE_BYTES } from "../../workspace/local-limits.js";
 import { sanitizeStoreError } from "../../workspace/lock.js";
 import {
   findUncommittedRevisionCandidates,
+  isUncommittedRevision,
   stripSweptWarningReferences,
   sweepUncommittedRevisionsWithStatus,
 } from "../../workspace/orphan-sweep.js";
@@ -170,11 +171,11 @@ function futureUncommittedRevisions(
   entries: readonly IngestWarningEntry[],
   head: { head: number; redo: readonly number[] },
   orphanSet: ReadonlySet<number>,
+  sweepOpts?: { uncommittedTargetHead?: number; uncommittedTargets?: readonly number[] },
 ): Set<number> {
-  const redoSet = new Set(head.redo);
   const swept = new Set<number>(orphanSet);
   const addIfUncommitted = (rev: number | undefined): void => {
-    if (rev !== undefined && rev > head.head && !redoSet.has(rev)) swept.add(rev);
+    if (rev !== undefined && isUncommittedRevision(head, rev, sweepOpts)) swept.add(rev);
   };
   for (const entry of entries) {
     addIfUncommitted(entry.revision);
@@ -212,7 +213,7 @@ export function repairWorkspaceSidecar(
         : undefined;
       const orphanCandidates = head.ok ? findUncommittedRevisionCandidates(ref.dir, head.value, sweepOpts) : [];
       const orphanSet = new Set(orphanCandidates.map((candidate) => candidate.rev));
-      const sweepSet = head.ok ? futureUncommittedRevisions(salvaged.entries, head.value, orphanSet) : orphanSet;
+      const sweepSet = head.ok ? futureUncommittedRevisions(salvaged.entries, head.value, orphanSet, sweepOpts) : orphanSet;
       const salvagedEntries =
         sweepSet.size > 0 ? (stripSweptWarningReferences(salvaged.entries, sweepSet).entries ?? []) : salvaged.entries;
       const candidate =
