@@ -51,17 +51,33 @@ const MS_SPOUSE_ALLOCATION_WARNING = {
     "Review the combined-return spouse income and deduction allocations; this estimate uses attributable earned income (wages, self-employment, and nonemployee compensation).",
 };
 
-function msWagesByOwnerCents(input: TaxReturnInput, owner: "primary" | "spouse", math: LineMath): number {
-  const isMs = (state: string) => state.trim().toUpperCase() === "MS";
+type W2Input = TaxReturnInput["w2s"][number];
+
+const isMsState = (state: string): boolean => state.trim().toUpperCase() === "MS";
+const hasW2StateLabel = (w2: W2Input): boolean =>
+  w2.state.trim() !== "" || (w2.additionalStates ?? []).some((row) => row.state.trim() !== "");
+const hasUnquantifiedMsRow = (w2: W2Input): boolean =>
+  (w2.additionalStates ?? []).some((row) => isMsState(row.state) && row.incomeCents === undefined);
+
+function msWagesByOwnerCents(
+  input: TaxReturnInput,
+  owner: "primary" | "spouse",
+  math: LineMath,
+  prorate: (cents: number) => number,
+): number {
   return sumSafeCents(
     input.w2s
       .filter((w2) => w2.owner === owner)
       .map((w2) => {
+        const box1Cents = math.line(w2.box1WagesCents);
+        if (!hasW2StateLabel(w2)) return prorate(box1Cents);
         const additionalCents = sumSafeCents(
-          (w2.additionalStates ?? []).filter((row) => isMs(row.state)).map((row) => math.line(row.incomeCents ?? 0)),
+          (w2.additionalStates ?? []).filter((row) => isMsState(row.state)).map((row) => math.line(row.incomeCents ?? 0)),
         );
-        const primaryRowCents = isMs(w2.state) ? math.line(w2.box16StateWagesCents > 0 ? w2.box16StateWagesCents : w2.box1WagesCents) : 0;
-        return Math.min(math.line(w2.box1WagesCents), sumSafeCents([primaryRowCents, additionalCents]));
+        const primaryRowCents = isMsState(w2.state) ? math.line(w2.box16StateWagesCents > 0 ? w2.box16StateWagesCents : box1Cents) : 0;
+        const explicitCents = Math.min(box1Cents, sumSafeCents([primaryRowCents, additionalCents]));
+        if (!hasUnquantifiedMsRow(w2)) return explicitCents;
+        return Math.min(box1Cents, sumSafeCents([explicitCents, prorate(Math.max(0, sumSafeCents([box1Cents, -explicitCents])))]));
       }),
   );
 }
@@ -234,22 +250,11 @@ export const MS_STATE_MODULE: StateModule<"MS"> = {
       ],
       stateNamedPaymentLines: { withholding: "12", refund: "15", owed: "14" },
     });
-    const hasStateLabeledW2 = input.w2s.some(
-      (w2) => w2.state.trim() !== "" || (w2.additionalStates ?? []).some((row) => row.state.trim() !== ""),
-    );
-    const hasUnlabeledW2 = input.w2s.some(
-      (w2) => w2.state.trim() === "" && !(w2.additionalStates ?? []).some((row) => row.state.trim() !== ""),
-    );
+    const hasAmbiguousW2 = input.w2s.some((w2) => !hasW2StateLabel(w2) || hasUnquantifiedMsRow(w2));
     const hasPositiveSeProfit = seProfitByOwner("primary") > 0 || seProfitByOwner("spouse") > 0;
     const msEarnedFor = (prorate: (cents: number) => number): readonly [number, number] => {
       const byOwner = (owner: "primary" | "spouse"): number =>
-        Math.max(
-          0,
-          sumSafeCents([
-            hasStateLabeledW2 ? msWagesByOwnerCents(input, owner, math) : prorate(w2WagesByOwner(owner)),
-            prorate(seProfitByOwner(owner)),
-          ]),
-        );
+        Math.max(0, sumSafeCents([msWagesByOwnerCents(input, owner, math, prorate), prorate(seProfitByOwner(owner))]));
       return [byOwner("primary"), byOwner("spouse")];
     };
     const baseApportionment = proratedDeductionApportionment(
@@ -269,17 +274,18 @@ export const MS_STATE_MODULE: StateModule<"MS"> = {
       math,
     );
     const hasResidentSpouseWarning = filerCount(input) === 2 && federal.agiCents !== sumSafeCents(earned);
+    const hasSoleKnownEarner = (earned[0] === 0 || earned[1] === 0) && msAgiCents === sumSafeCents(earned);
     return {
       ...resident,
       apportionment: {
         ...baseApportionment,
         calculate(entry, ratio) {
           const statutory = baseApportionment.calculate(entry, ratio);
-          if (filerCount(input) !== 2 || hasResidentSpouseWarning) return statutory;
+          if (filerCount(input) !== 2 || hasResidentSpouseWarning || hasSoleKnownEarner) return statutory;
           const prorate = (cents: number) => math.applyRationalRate(cents, ratio.num, ratio.den);
           const incomeCents = sourcedIncomeCents(entry, msAgiCents, prorate, math);
           const msEarned = msEarnedFor(prorate);
-          const needsSpouseAllocationReview = hasUnlabeledW2 || hasPositiveSeProfit || incomeCents !== sumSafeCents(msEarned);
+          const needsSpouseAllocationReview = hasAmbiguousW2 || hasPositiveSeProfit || incomeCents !== sumSafeCents(msEarned);
           if (!needsSpouseAllocationReview) return statutory;
           return { ...statutory, warnings: [...(statutory.warnings ?? []), MS_SPOUSE_ALLOCATION_WARNING] };
         },

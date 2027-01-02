@@ -331,4 +331,194 @@ describe("Mississippi Form 80-205 spouse bracket attribution", () => {
     expect(seMs.warnings.filter((w) => w.code === "MS_SPOUSE_INCOME_ALLOCATION_REVIEW")).toHaveLength(1);
     expect(withSe.invariants).toEqual([]);
   });
+
+  it("property: prorates unlabeled W-2s per slip so a spouse keeps the zero-rate bracket", () => {
+    const labeledW2 = (owner: "primary" | "spouse", wagesCents: number) => ({
+      id: "w-labeled",
+      owner,
+      employer: "MS Co",
+      state: "MS",
+      box1WagesCents: wagesCents,
+      box16StateWagesCents: wagesCents,
+      box2FedWithheldCents: 0,
+    });
+    const unlabeledW2 = (owner: "primary" | "spouse", wagesCents: number) => ({
+      id: "w-unlabeled",
+      owner,
+      employer: "Unlabeled Co",
+      box1WagesCents: wagesCents,
+      box2FedWithheldCents: 0,
+    });
+    const runCase = (taxYear: 2025 | 2026, labeledOwner: "primary" | "spouse", labeledCents: number, unlabeledCents: number) => {
+      const otherOwner = labeledOwner === "primary" ? "spouse" : "primary";
+      const totalCents = labeledCents + unlabeledCents;
+      const result = calculateReturn({
+        state: "TN",
+        taxYear,
+        filingStatus: "mfj",
+        roundingMode: "cents",
+        w2s: [labeledW2(labeledOwner, labeledCents), unlabeledW2(otherOwner, unlabeledCents)],
+        partYearStates: [
+          { state: "TN", residency: "full_year" },
+          { state: "MS", residency: "nonresident", stateSourceIncomeCents: totalCents },
+        ],
+      });
+      return {
+        result,
+        ms: requireMsReturn(result),
+        expected: oracleMs80205MfjTax(taxYear, totalCents, totalCents, labeledCents, unlabeledCents),
+      };
+    };
+    const exact = runCase(2025, "primary", 6_000_000, 6_000_000);
+    expect(exact.ms.taxableIncomeCents).toBe(10_340_000);
+    expect(exact.ms.totalTaxCents).toBe(366_960);
+    expect(exact.ms.warnings.filter((w) => w.code === "MS_SPOUSE_INCOME_ALLOCATION_REVIEW")).toHaveLength(1);
+    expect(exact.result.invariants).toEqual([]);
+    runProperty({
+      name: "MS Form 80-205 mixed labeled and unlabeled W-2s",
+      runs: 30,
+      baseSeed: 0x4d53_8021,
+      generate: (rng) => ({
+        taxYear: ([2025, 2026] as const)[rng.int(0, 1)] ?? 2025,
+        labeledOwner: (["primary", "spouse"] as const)[rng.int(0, 1)] ?? "primary",
+        labeledDollars: rng.int(25_000, 90_000),
+        unlabeledDollars: rng.int(25_000, 90_000),
+      }),
+      check: ({ taxYear, labeledOwner, labeledDollars, unlabeledDollars }) => {
+        const { result, ms, expected } = runCase(taxYear, labeledOwner, labeledDollars * 100, unlabeledDollars * 100);
+        expect(ms.taxableIncomeCents).toBe(expected.taxableCents);
+        expect(ms.totalTaxCents).toBe(expected.taxCents);
+        expect(ms.warnings.filter((w) => w.code === "MS_SPOUSE_INCOME_ALLOCATION_REVIEW")).toHaveLength(1);
+        expect(result.invariants).toEqual([]);
+      },
+    });
+  });
+
+  it("property: prorates withholding-only additionalStates MS rows instead of dropping spouse wages", () => {
+    const runWithRows = (
+      taxYear: 2025 | 2026,
+      primaryCents: number,
+      spouseCents: number,
+      sourceCents: number,
+      additionalStates: { state: string; withheldCents: number; incomeCents?: number }[],
+    ) =>
+      calculateReturn({
+        state: "TN",
+        taxYear,
+        filingStatus: "mfj",
+        roundingMode: "cents",
+        w2s: [
+          {
+            id: "w-p",
+            owner: "primary",
+            employer: "MS Co",
+            state: "MS",
+            box1WagesCents: primaryCents,
+            box16StateWagesCents: primaryCents,
+            box2FedWithheldCents: 0,
+          },
+          {
+            id: "w-s",
+            owner: "spouse",
+            employer: "TN Co",
+            state: "TN",
+            box1WagesCents: spouseCents,
+            box16StateWagesCents: spouseCents,
+            box2FedWithheldCents: 0,
+            additionalStates,
+          },
+        ],
+        partYearStates: [
+          { state: "TN", residency: "full_year" },
+          { state: "MS", residency: "nonresident", stateSourceIncomeCents: sourceCents },
+        ],
+      });
+    runProperty({
+      name: "MS Form 80-205 withholding-only MS additionalStates row",
+      runs: 30,
+      baseSeed: 0x4d53_8022,
+      generate: (rng) => ({
+        taxYear: ([2025, 2026] as const)[rng.int(0, 1)] ?? 2025,
+        primaryDollars: rng.int(25_000, 90_000),
+        spouseDollars: rng.int(15_000, 60_000),
+        withheldDollars: rng.int(100, 2_000),
+        partialExplicitDollars: rng.int(0, 10_000),
+      }),
+      check: ({ taxYear, primaryDollars, spouseDollars, withheldDollars, partialExplicitDollars }) => {
+        const [primaryCents, spouseCents, withheldCents] = [primaryDollars * 100, spouseDollars * 100, withheldDollars * 100];
+        const totalCents = primaryCents + spouseCents;
+        const expected = oracleMs80205MfjTax(taxYear, totalCents, totalCents, primaryCents, spouseCents);
+        const result = runWithRows(taxYear, primaryCents, spouseCents, totalCents, [{ state: "MS", withheldCents }]);
+        const ms = requireMsReturn(result);
+        expect(ms.taxableIncomeCents).toBe(expected.taxableCents);
+        expect(ms.totalTaxCents).toBe(expected.taxCents);
+        expect(ms.warnings.filter((w) => w.code === "MS_SPOUSE_INCOME_ALLOCATION_REVIEW")).toHaveLength(1);
+        expect(result.invariants).toEqual([]);
+        const partialResult = runWithRows(taxYear, primaryCents, spouseCents, totalCents, [
+          { state: "MS", incomeCents: partialExplicitDollars * 100, withheldCents: 0 },
+          { state: "MS", withheldCents },
+        ]);
+        const partialMs = requireMsReturn(partialResult);
+        expect(partialMs.totalTaxCents).toBe(expected.taxCents);
+        expect(partialMs.warnings.filter((w) => w.code === "MS_SPOUSE_INCOME_ALLOCATION_REVIEW")).toHaveLength(1);
+        expect(partialResult.invariants).toEqual([]);
+      },
+    });
+    const explicitZero = runWithRows(2025, 6_000_000, 2_000_000, 6_000_000, [{ state: "MS", incomeCents: 0, withheldCents: 10_000 }]);
+    const explicitZeroMs = requireMsReturn(explicitZero);
+    expect(explicitZeroMs.totalTaxCents).toBe(oracleMs80205MfjTax(2025, 8_000_000, 6_000_000, 6_000_000, 0).taxCents);
+    expect(explicitZeroMs.warnings).toEqual([]);
+    expect(explicitZero.invariants).toEqual([]);
+  });
+
+  it("property: omits spouse allocation warning for sole-earner joint part-year returns with apportionmentRatio", () => {
+    runProperty({
+      name: "MS Form 80-205 sole-earner joint part-year ratio",
+      runs: 30,
+      baseSeed: 0x4d53_8023,
+      generate: (rng) => ({
+        taxYear: ([2025, 2026] as const)[rng.int(0, 1)] ?? 2025,
+        owner: (["primary", "spouse"] as const)[rng.int(0, 1)] ?? "primary",
+        wagesDollars: rng.int(25_000, 120_000),
+        ratio: ([0.25, 0.5, 0.75] as const)[rng.int(0, 2)] ?? 0.5,
+      }),
+      check: ({ taxYear, owner, wagesDollars, ratio }) => {
+        const wagesCents = wagesDollars * 100;
+        const msSourceCents = oracleHalfUpCents(BigInt(wagesCents) * BigInt(Math.round(ratio * 100)), 100n);
+        const result = calculateReturn({
+          state: "TN",
+          taxYear,
+          filingStatus: "mfj",
+          roundingMode: "cents",
+          w2s: [
+            {
+              id: "w-sole",
+              owner,
+              employer: "MS Co",
+              state: "MS",
+              box1WagesCents: wagesCents,
+              box16StateWagesCents: wagesCents,
+              box2FedWithheldCents: 0,
+            },
+          ],
+          partYearStates: [
+            { state: "TN", residency: "part_year", apportionmentRatio: 1 - ratio },
+            { state: "MS", residency: "part_year", apportionmentRatio: ratio },
+          ],
+        });
+        const ms = requireMsReturn(result);
+        const expected = oracleMs80205MfjTax(
+          taxYear,
+          wagesCents,
+          msSourceCents,
+          owner === "primary" ? wagesCents : 0,
+          owner === "spouse" ? wagesCents : 0,
+        );
+        expect(ms.taxableIncomeCents).toBe(expected.taxableCents);
+        expect(ms.totalTaxCents).toBe(expected.taxCents);
+        expect(ms.warnings).toEqual([]);
+        expect(result.invariants).toEqual([]);
+      },
+    });
+  });
 });
