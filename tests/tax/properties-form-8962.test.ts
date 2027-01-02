@@ -1,12 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { calculateForm8962, type Form8962Input, Form8962InputSchema, type Form8962Month } from "../../src/tax/core/form-8962.js";
-import {
-  applicableFigureBpsFor,
-  FORM_8962_REGIONS,
-  FORM_8962_YEAR_PARAMS,
-  type Form8962Region,
-  repaymentCapCentsFor,
-} from "../../src/tax/core/form-8962-params.js";
+import { applicableFigureBpsFor, repaymentCapCentsFor } from "../../src/tax/core/form-8962-helpers.js";
+import { FORM_8962_REGIONS, FORM_8962_YEAR_PARAMS, type Form8962Region } from "../../src/tax/core/form-8962-params.js";
 import { makeLineMath } from "../../src/tax/core/line-math.js";
 import { taxParamsFor } from "../../src/tax/core/params.js";
 import { FILING_STATUSES, type FilingStatus, type TaxYear } from "../../src/tax/core/schemas.js";

@@ -67,8 +67,8 @@ def _credits():
     first = _credit("NY", paid=1)
     second = _credit("CA", paid=200)
 
-    def ptet(residency="full_year", state="IA", credits=(first,), elections=None, resident=True):
-        row = dict(kind="ptet", residency=residency, state=state, inputResident=resident,
+    def ptet(residency="full_year", state="IA", credits=(first,), elections=None, resident=True, tax_year=2025):
+        row = dict(kind="ptet", residency=residency, state=state, inputResident=resident, taxYear=tax_year,
                    elections={"NY": 1} if elections is None else elections)
         return row if credits is None else dict(row, credits=list(credits))
 
@@ -95,6 +95,9 @@ def _credits():
         ptet(credits=(_credit("NY"),), elections={"NY": 100}),
         ptet(credits=(first,), elections={}), ptet(credits=(first,), elections={"CA": 100}), ptet(resident=False),
         ptet(credits=(first, _credit("CA", credit=0, paid=100), _credit("SC", paid=0)), elections={"NY": 100, "CA": 250, "SC": 250}),
+        ptet(state="DC", credits=(_credit("MD"),), elections={"MD": 100}, tax_year=2025),
+        ptet(state="DC", credits=(_credit("MD"),), elections={"MD": 100}, tax_year=2026),
+        ptet(state="DC", credits=(_credit("MD", credit=0),), elections={"MD": 100}, tax_year=2026),
         post(adjusted=dict(deltaCents=1)), post(adjusted=dict(deltaCents=275)),
         post(adjusted=dict(deltaCents=0, localTaxCents=0)), post(adjusted=dict(deltaCents=-1)),
         post(local=-105, adjusted=dict(deltaCents=0)),

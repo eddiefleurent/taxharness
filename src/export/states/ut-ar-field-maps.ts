@@ -51,6 +51,8 @@ export function mapArAr1000fFields(input: TaxReturnInputDraft, s: StateReturnRes
     sumSafeCents([
       r.federal.agiCents,
       halfSeAddback,
+      lineOf(s, "IRC129-ADD"),
+      lineOf(s, "MUNI-ADD"),
       -lineOf(s, "2"),
       -lineOf(s, "2b"),
       -lineOf(s, "2c"),

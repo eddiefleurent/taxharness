@@ -6,6 +6,7 @@ import type { StateReturnResult } from "../../tax/states/client.js";
 import type { FormFieldValues } from "../field-format.js";
 import {
   otherStateCreditCentsOf,
+  ptetAddbackCentsOf,
   ptetCreditTotalCentsOf,
   stateAdditionsCentsOf,
   stateLineCents,
@@ -252,7 +253,10 @@ export function mapDcD40Fields(input: TaxReturnInputDraft, s: StateReturnResult,
   const deduction = lineOf(s, "2");
   const cdcc = lineOf(s, "22");
   const eitc = lineOf(s, "27");
-  const subtractions15 = Math.max(0, sumSafeCents([fedAgi, -dcAgi]));
+  const ptetAddback = ptetAddbackCentsOf(s);
+  const additionsOther = Math.max(ptetAddback, dcAgi > 0 ? Math.max(0, sumSafeCents([dcAgi, -fedAgi])) : 0);
+  const additionsTotal = sumSafeCents([fedAgi, additionsOther]);
+  const subtractions15 = Math.max(0, sumSafeCents([additionsTotal, -dcAgi]));
   const {
     refund: refund9,
     socialSecurity: ss10,
@@ -276,8 +280,8 @@ export function mapDcD40Fields(input: TaxReturnInputDraft, s: StateReturnResult,
   const text: Record<string, string> = pairs([
     [F.federalAgi, fedAgi],
     [F.additionsFranchise, 0],
-    [F.additionsOther, 0],
-    [F.additionsTotal, fedAgi],
+    [F.additionsOther, additionsOther],
+    [F.additionsTotal, additionsTotal],
     [F.nonresidentIncome, 0],
     [F.stateRefund, refund9],
     [F.socialSecurity, ss10],
@@ -318,6 +322,11 @@ export function mapDcD40Fields(input: TaxReturnInputDraft, s: StateReturnResult,
     (s.lines.find((row) => row.line === "2" || row.line === "Deductions")?.label ?? "").toLowerCase().includes("itemized") ||
     r.federal.deductionUsed === "itemized";
   const warnings: string[] = [];
+  if (ptetAddback > 0) {
+    warnings.push(
+      `DC_SCHEDULE_I_REQUIRED: DC out-of-state PTET federal deduction add-back of $${w(ptetAddback)} is entered on Form D-40 Line 6 (other additions from Schedule I, Calculation A) of this PDF export; complete and attach Schedule I before filing.`,
+    );
+  }
   if (ostc > 0) {
     warnings.push(
       `DC_SCHEDULE_U_REQUIRED: DC credit for taxes paid to another state of $${w(ostc)} is entered on Form D-40 Line 22 (nonrefundable credits from Schedule U, Part 1a) of this PDF export; complete and attach Schedule U before filing.`,
