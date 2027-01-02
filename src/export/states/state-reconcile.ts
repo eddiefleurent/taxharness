@@ -14,6 +14,7 @@ import { MD_505_2026_FIELD_OVERRIDES, MD_505_FIELDS } from "./az-md-pynr-field-m
 import { MD_502_2026_FIELD_OVERRIDES, MD_502_FIELDS } from "./md-502-field-map.js";
 import { mi1040FieldForYear, mi1040TotalDueFieldForYear } from "./mi-year-amounts.js";
 import { mtForm2FieldsForYear } from "./mt-form2-field-map.js";
+import { ohScheduleField2026 } from "./oh-schedule-lines.js";
 import { mtPyNrLines } from "./pynr-mountain-east-lines.js";
 import { MT_FORM2_2026_STATUS_RADIOS, MT_FORM2_SCH2_FIELDS } from "./pynr-mt-ne-field-maps.js";
 import { ga500Sch3FieldsForYear } from "./pynr-oh-ga-mi-dc-field-maps.js";
@@ -156,6 +157,9 @@ const MT_FORM2_2026_RECONCILE_DESCRIPTOR: StateReconciliationDescriptor = {
 
 function resolveStateReconcileDescriptor(spec: StateTemplateSpec, taxYear?: number): StateReconciliationDescriptor {
   const is2026OrLater = (taxYear ?? 2025) >= 2026;
+  if (spec.key === "oh_it1040" && is2026OrLater) {
+    return { ...spec.reconcile, fields: spec.reconcile.fields?.map((check) => ({ ...check, field: ohScheduleField2026(check.field) })) };
+  }
   if (spec.key === "mi_1040" && taxYear === 2026) {
     const rename = (field: string) => mi1040FieldForYear(field, taxYear);
     const ref = (value: StateFieldRef) => (typeof value === "string" ? rename(value) : value);
