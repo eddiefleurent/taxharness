@@ -35,7 +35,7 @@ import {
   mnSpouseEarnedCents,
 } from "../mn-tables.js";
 import { stateMuniInterestSummary } from "../muni-interest.js";
-import { preObbbaDependentCareAdditionCents } from "../pre-obbba-dependent-care.js";
+import { preObbbaDependentCareAdditionCents } from "./ca-dependent-care.js";
 import { evaluateMnAmt } from "./mn-amt.js";
 import { mnChildAndWorkingFamilyCredit, mnDependentCareCreditCents, mnRentersCreditCents } from "./mn-credits.js";
 import { minnesotaItemizedDeductionCents, minnesotaNonItemizerCharitableSubtractionCents } from "./mn-itemized.js";

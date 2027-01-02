@@ -5,8 +5,8 @@ import type { FilingStatus, TaxReturnInput } from "../../core/schemas.js";
 import { applyMillionths, computeBracketTaxCents, computeFlatTaxCents, exemptionCount, type ProgressiveBracket } from "../brackets.js";
 import { excludedDependentCareBenefitsCents } from "../dependent-care-benefits.js";
 import { dayOfYear, daysInTaxYear, parseIsoDate } from "../move-dates.js";
-import { preObbbaDependentCareExclusionLimitCents } from "../pre-obbba-dependent-care.js";
 import type { StateFederalContext } from "../types.js";
+import { preObbbaDependentCareExclusionLimitCents } from "./ca-dependent-care.js";
 
 const HI_CAPITAL_GAIN_RATE = 72_500;
 const HI_CDCC_ONE_CAP_CENTS = d(10_000);

@@ -14,8 +14,8 @@ import {
   mnRentersCreditBracket,
   mnRentersHouseholdIncomeCents,
 } from "../mn-tables.js";
-import { preObbbaForm2441EligibleExpensesCents } from "../pre-obbba-dependent-care.js";
 import type { StateFederalContext } from "../types.js";
+import { preObbbaForm2441EligibleExpensesCents } from "./ca-dependent-care.js";
 
 type ApplyRate = (cents: number, num: bigint, den: bigint) => number;
 

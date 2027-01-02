@@ -28,7 +28,6 @@ import {
 import { pre2018CasualtyLosses } from "../casualty-loss.js";
 import { stateMuniInterestSummary } from "../muni-interest.js";
 import { withRatioOfTaxApportionment } from "../part-year-methods.js";
-import { preObbbaDependentCareAdditionCents, preObbbaForm2441EligibleExpensesCents } from "../pre-obbba-dependent-care.js";
 import { provisional2026WarningsIf } from "../provisional-params.js";
 import { ptetExclusionForStateCents } from "../ptet-settlement.js";
 import type { StateFederalContext, StateModule } from "../types.js";
@@ -41,6 +40,7 @@ import {
   arLowIncomeTableTaxCents,
   arLowIncomeTier,
 } from "./ar-tables.js";
+import { preObbbaDependentCareAdditionCents, preObbbaForm2441EligibleExpensesCents } from "./ca-dependent-care.js";
 
 const FORM_NAME = "Arkansas AR1000F";
 
