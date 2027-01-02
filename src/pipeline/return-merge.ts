@@ -236,8 +236,8 @@ export function mergeDraftBatch(base: DraftMergeBase, batch: DraftMergeBatch, op
     if (SCHEDULE_A_RECORD_KINDS.has(kind) && reconciled.supersededExisting.length > 0) hasSupersededScheduleARecord = true;
     warnings.push(...reconciled.warnings);
     if (reconciled.sources) records[kind] = reconciled.sources;
-    const rows =
-      reconciled.added > 0 || reconciled.supersededExisting.length > 0 ? reconciled.records : existing ? [...existing] : undefined;
+    const keepReconciled = reconciled.added > 0 || reconciled.supersededExisting.length > 0 || merged.enriched > 0;
+    const rows = keepReconciled ? reconciled.records : existing ? [...existing] : undefined;
     if (rows !== undefined) Object.assign(taxInput, { [kind]: rows });
     if (kind === "form1098s") {
       supersededBaseForm1098s = reconciled.supersededExisting.filter(isForm1098Draft);

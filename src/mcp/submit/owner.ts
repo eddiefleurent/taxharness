@@ -1,4 +1,5 @@
 import {
+  matchedJointCapableOwner,
   resolveIndividualOwner,
   type UncertainOwnerNotice,
   uncertainOwnerWarningMessage,
@@ -24,6 +25,12 @@ const OWNED_ENGINE_FORMS = new Map<string, string>([
   ["scheduleK1s", "Schedule K-1"],
 ]);
 
+const JOINT_CAPABLE_ENGINE_FORMS = new Map<string, string>([
+  ["form1099Ints", "Form 1099-INT"],
+  ["form1099Divs", "Form 1099-DIV"],
+  ["capitalLots", "Form 1099-B"],
+]);
+
 type OwnerConflictNotice = { path: string; message: string };
 
 export function parseSubmitOwnerHints(
@@ -45,11 +52,33 @@ export function attributeEngineRow(
   hints: W2OwnerHints | undefined,
   filingStatus: FilingStatus,
 ): { row: Record<string, unknown>; notice?: UncertainOwnerNotice; conflict?: OwnerConflictNotice; ownerFallback?: boolean } {
+  const recipientName = typeof row.recipientName === "string" ? row.recipientName : undefined;
+  const ownerHint = typeof row.ownerHint === "string" ? row.ownerHint : undefined;
+  const jointFormLabel = JOINT_CAPABLE_ENGINE_FORMS.get(key);
+  if (jointFormLabel) {
+    const declared = row.owner;
+    if (declared !== undefined) {
+      if (declared === "primary" || declared === "spouse") {
+        const expectedOwner =
+          matchedJointCapableOwner({ recipientName, ownerHint }, hints) ?? (ownerHint === "primary" ? "primary" : undefined);
+        if (expectedOwner && expectedOwner !== declared) {
+          return {
+            row,
+            conflict: {
+              path: `${key}[${rowIndex}]`,
+              message: `${jointFormLabel} owner (${declared}) conflicts with recipient name or owner hints (${expectedOwner}). Confirm owner before filing.`,
+            },
+          };
+        }
+      }
+      return { row };
+    }
+    const owner = matchedJointCapableOwner({ recipientName, ownerHint }, hints);
+    return { row: owner ? { ...row, owner } : row };
+  }
   const formLabel = OWNED_ENGINE_FORMS.get(key);
   if (!formLabel) return { row };
   const field = key === "ssa1099s" ? "recipient" : "owner";
-  const recipientName = typeof row.recipientName === "string" ? row.recipientName : undefined;
-  const ownerHint = typeof row.ownerHint === "string" ? row.ownerHint : undefined;
   const declared = row[field];
   if (declared !== undefined) {
     if (declared === "primary" || declared === "spouse") {

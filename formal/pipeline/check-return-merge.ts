@@ -26,6 +26,7 @@ import {
   verifyForm2210AndForm8606Carryforward,
   verifySaltSeedingConservation,
 } from "./carryforward-merge-checks.js";
+import { verifyMergeAttributionAlgebra } from "./merge-attribution-algebra.js";
 import { verifySubmitRecordMerge } from "./submit-record-merge.js";
 
 const ROOT = path.resolve(import.meta.dirname, "../..");
@@ -557,6 +558,7 @@ function main(): void {
   verifySaltSeedingConservation(minimalZeroScheduleA);
   verifyCarryforwardAndIdempotency();
   const submitKinds = verifySubmitRecordMerge();
+  const algebraCases = verifyMergeAttributionAlgebra();
   runSelfTests(
     returnMergeScheduleASource,
     returnMergeDraftHelpersSource,
@@ -564,7 +566,7 @@ function main(): void {
     healthGivingSchemaSource,
     form2210SchemaSource,
   );
-  console.log(`return-merge formal check: ok (${submitKinds} submitted record kinds, 31 Schedule A fields, 12 Form 2210 fields, 5 Form 8606 fields, 11 carryforward fields, 23 conservation form families, 31 ordered anchors)`);
+  console.log(`return-merge formal check: ok (${submitKinds} submitted record kinds, ${algebraCases} merge-attribution algebra cases, 31 Schedule A fields, 12 Form 2210 fields, 5 Form 8606 fields, 11 carryforward fields, 23 conservation form families, 31 ordered anchors)`);
   console.log("RESULT ok");
 }
 

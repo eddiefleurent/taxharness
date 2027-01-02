@@ -10,6 +10,7 @@ export interface KindMergeResult<T> {
   sources: Partial<Record<number, PdfSource>> | undefined;
   added: number;
   skipped: number;
+  enriched: number;
   keptIncoming: T[];
   skippedRecords: T[];
 }
@@ -52,7 +53,7 @@ function matchCompatibleIncoming<T>(
   incoming: readonly T[],
   keyOf: (record: T) => string,
   identityOf: (record: T) => CompatibleIdentity,
-): Set<number> {
+): Map<number, number> {
   const exact = new Map<string, number[]>();
   const acctOnly = new Map<string, number[]>();
   const recipOnly = new Map<string, number[]>();
@@ -79,11 +80,11 @@ function matchCompatibleIncoming<T>(
   });
   const claimed = new Uint8Array(existing.length);
   const incomingMeta = incoming.map((record) => ({ base: keyOf(record), id: identityOf(record) }));
-  const matched = new Set<number>();
+  const matched = new Map<number, number>();
   const claim = (i: number, index: number | undefined): void => {
     if (index === undefined) return;
     claimed[index] = 1;
-    matched.add(i);
+    matched.set(i, index);
   };
   incomingMeta.forEach(({ base, id }, i) => {
     claim(i, popUnclaimed(exact, exactIdentityKey(base, id), claimed));
@@ -116,6 +117,28 @@ function matchCompatibleIncoming<T>(
   return matched;
 }
 
+function stringIdentityProp(record: unknown, key: "accountLast4" | "recipientName"): string | undefined {
+  if (typeof record !== "object" || record === null || !(key in record)) return undefined;
+  const value: unknown = Reflect.get(record, key);
+  return typeof value === "string" && value.trim().length > 0 ? value.trim() : undefined;
+}
+
+function enrichMatchedRecord<T>(existing: T, incoming: T, identityOf: (record: T) => CompatibleIdentity): T | undefined {
+  if (typeof existing !== "object" || existing === null || Array.isArray(existing)) return undefined;
+  const existingId = identityOf(existing);
+  const incomingId = identityOf(incoming);
+  const patch: Partial<Record<"accountLast4" | "recipientName", string>> = {};
+  if (existingId.accountLast4 === undefined && incomingId.accountLast4 !== undefined) {
+    const raw = stringIdentityProp(incoming, "accountLast4");
+    if (raw) patch.accountLast4 = raw;
+  }
+  if (existingId.recipientName === undefined && incomingId.recipientName !== undefined) {
+    const raw = stringIdentityProp(incoming, "recipientName");
+    if (raw) patch.recipientName = raw;
+  }
+  return Object.keys(patch).length > 0 ? Object.assign({ ...existing }, patch) : undefined;
+}
+
 export function mergeRecordsWithUniqueIds<T>(
   existing: readonly T[],
   incoming: readonly T[],
@@ -145,12 +168,15 @@ export function mergeRecordsWithUniqueIds<T>(
   const remap = options?.remap;
   const prefix = options?.fallbackPrefix ?? "record";
   let skipped = 0;
+  let enriched = 0;
   const keptIncoming: T[] = [];
   const skippedRecords: T[] = [];
   incoming.forEach((record, index) => {
     let isMatch = false;
+    let matchedExistingIndex: number | undefined;
     if (compatibleMatched) {
-      isMatch = compatibleMatched.has(index);
+      matchedExistingIndex = compatibleMatched.get(index);
+      isMatch = matchedExistingIndex !== undefined;
     } else if (available) {
       const key = keyOf(record);
       const remaining = available.get(key) ?? 0;
@@ -160,6 +186,14 @@ export function mergeRecordsWithUniqueIds<T>(
       }
     }
     if (isMatch && !options?.retainDuplicate?.(record)) {
+      if (matchedExistingIndex !== undefined && options?.identityOf) {
+        const current = records[matchedExistingIndex];
+        const updated = current !== undefined ? enrichMatchedRecord(current, record, options.identityOf) : undefined;
+        if (updated !== undefined) {
+          records[matchedExistingIndex] = updated;
+          enriched += 1;
+        }
+      }
       skipped += 1;
       skippedRecords.push(record);
       return;
@@ -182,6 +216,7 @@ export function mergeRecordsWithUniqueIds<T>(
     sources: hasSources ? sources : undefined,
     added: records.length - existing.length,
     skipped,
+    enriched,
     keptIncoming,
     skippedRecords,
   };
