@@ -39,7 +39,7 @@ const LINE_PATTERNS: readonly LinePattern[] = [
     id: "23",
     label: /\bother taxes, including self-employment\b|\b23\b\W{0,5}other taxes\b|^\W*other taxes\s*[:|]/i,
   },
-  { key: "line24TotalTaxCents", id: "24", label: /\bthis is your total tax\b|\btotal tax\b/i },
+  { key: "line24TotalTaxCents", id: "24c?", label: /\bthis is your total tax\b|\btotal tax\b/i },
   { key: "line25dWithholdingCents", id: "25d", label: /add lines 25a through 25c|\bfederal (?:income )?tax withheld\b/i },
   { key: "line33TotalPaymentsCents", id: "33", label: /\bthis is your total payments\b|\btotal payments\b/i },
   { key: "line34RefundCents", id: "34", label: /\bamount you overpaid\b|\boverpaid\b|\boverpayment\b/i },

@@ -5,7 +5,7 @@ import { taxParamsFor } from "./core/params.js";
 import type { FilingStatus, RoundingMode, TaxReturnInputDraft } from "./core/schemas.js";
 import { federalStandardDeductionFor } from "./core/standard-deduction.js";
 import { individualBreakAmounts } from "./individual-breaks.js";
-import { scheduleOneADeductionsCents } from "./obbb-deductions.js";
+import { nonItemizerCharitableDeductionCents, scheduleOneADeductionsCents } from "./obbb-deductions.js";
 import { balanceReceipt } from "./receipts-balance.js";
 import { benefitReceipts, standardDeductionReceiptSteps } from "./receipts-benefits.js";
 import type { Federal1040Result, TaxCalculationResult } from "./results.js";
@@ -129,12 +129,13 @@ function totalFederalTaxReceipt(f: Federal1040Result): CalculationReceipt {
       "IRC § 3101",
     ),
   ];
+  const totalTaxLine = form1040LineLabels(f.taxYear).totalTax;
   return federalReceipt({
     id: "f1040.24",
-    line: "24",
+    line: totalTaxLine,
     label: "Total federal tax",
     amountCents: f.totalTaxCents,
-    citation: "Form 1040, line 24; Schedule 2, Parts I and II; Schedules 3 and 8812",
+    citation: `Form 1040, line ${totalTaxLine}; Schedule 2, Parts I and II; Schedules 3 and 8812`,
     statute: "IRC §§ 1, 55, 1401, 1411, 3101(b)(2)",
     ruleId: "federal.total_tax",
     evidenceTier: "worksheet_verified",
@@ -319,6 +320,16 @@ export function buildCalculationReceipts(input: TaxReturnInputDraft, result: Tax
         fact("f1040.additional_deductions", "Additional deductions", f.obbbDeductionsCents),
         ...(taxYear >= 2025
           ? [fact("f1040.schedule_1a_deductions", "Additional deductions (Schedule 1-A)", scheduleOneADeductionsCents(f))]
+          : []),
+        ...(taxYear >= 2026
+          ? [
+              fact(
+                "f1040.non_itemizer_charitable",
+                "Charitable contributions deduction for non-itemizers",
+                nonItemizerCharitableDeductionCents(f),
+                "IRC § 170(p)",
+              ),
+            ]
           : []),
       ],
       steps: [

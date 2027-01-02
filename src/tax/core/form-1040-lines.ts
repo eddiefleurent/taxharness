@@ -68,10 +68,14 @@ export function form1040CrossCheckAliases(taxYear: number, canonicalLine: string
   const direct = form1040LineAliasesFor(taxYear, canonicalLine);
   if (direct.length > 0) return direct;
   const key = canonicalLine.trim().toLowerCase();
-  const future = form1040LineAliases(2025);
-  const futureTarget = future.find((entry) => entry.alias === key)?.target;
-  if (!futureTarget) return [];
-  return [futureTarget, ...future.filter((entry) => entry.target === futureTarget && entry.alias !== key).map((entry) => entry.alias)];
+  for (const futureYear of [2025, 2026]) {
+    const future = form1040LineAliases(futureYear);
+    const futureTarget = future.find((entry) => entry.alias === key)?.target;
+    if (futureTarget) {
+      return [futureTarget, ...future.filter((entry) => entry.target === futureTarget && entry.alias !== key).map((entry) => entry.alias)];
+    }
+  }
+  return [];
 }
 
 export function form8962ExcessAptcRepaymentLine(taxYear: number): "27" | "29" {
