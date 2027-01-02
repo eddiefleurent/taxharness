@@ -21,7 +21,7 @@ import {
   validHubIndex,
 } from "./hub-index.js";
 import { assertValidHubReturnInput, HubInputInvalidError } from "./hub-input.js";
-import { WorkspaceConflictError, withFileLock } from "./lock.js";
+import { WorkspaceConflictError, withFileLockIf } from "./lock.js";
 import { inputAfterEdit } from "./return-edits.js";
 import { appendWorkspaceEditUnlocked, readRevision } from "./revisions.js";
 import { readEffectiveRevisionInputUnlocked } from "./sidecar-store.js";
@@ -92,8 +92,8 @@ const trashSweepOps = (root: string) => ({
   restoreTarget: (id: string) => hubRestoreTarget(resolveWorkspaceRef(id, root)),
 });
 
-function withExistingHubLock<T>(root: string, fn: (root: string) => T): T {
-  return withFileLock(join(root, HUB_LOCK_FILE), () => {
+function withExistingHubLock<T>(root: string, fn: (root: string) => T, shouldAcquire = () => true): T {
+  const recoverAndRead = () => {
     sweepStaleHubTrash(root, trashSweepOps(root));
     recoverHubCommitJournal(root, {
       readIndex: () => loadIndex(root),
@@ -105,13 +105,14 @@ function withExistingHubLock<T>(root: string, fn: (root: string) => T): T {
       parseEntry: parseHubReturn,
     });
     return fn(root);
-  });
+  };
+  return withFileLockIf(join(root, HUB_LOCK_FILE), shouldAcquire, recoverAndRead, () => fn(root));
 }
 
 const withHubLock = <T>(rawRoot: string, fn: (root: string) => T): T => withExistingHubLock(hubRoot(rawRoot, true), fn);
 const withHubReadRecovery = <T>(rawRoot: string, fn: (root: string) => T): T => {
   const root = hubRoot(rawRoot, false);
-  return hasPendingHubRecovery(root, trashSweepOps(root)) ? withExistingHubLock(root, fn) : fn(root);
+  return withExistingHubLock(root, fn, () => hasPendingHubRecovery(root, trashSweepOps(root)));
 };
 
 function mutateHub<T>(rawRoot: string, fn: (index: HubIndex, root: string) => { next: HubIndex; value: T }): T {

@@ -13,7 +13,7 @@ import {
   writeAtomicExclusive,
   writeAtomicReplace,
 } from "./fs-safe.js";
-import { type TryLockResult, tryWithFileLock, WorkspaceConflictError, withFileLock } from "./lock.js";
+import { type TryLockResult, tryWithFileLock, WorkspaceConflictError, withFileLock, withFileLockIf } from "./lock.js";
 import { detachRetainedRoots, type RevisionWriter, unlinkPrunedRevisions } from "./prune-detach.js";
 import { DEFAULT_MAX_REVISIONS, planRevisionPrune } from "./retention.js";
 import { saveRunnerDeltaUnlocked } from "./runner-checkoffs.js";
@@ -267,7 +267,7 @@ export function withWorkspaceLock<T>(ref: WorkspaceRef, fn: () => T, options: { 
 }
 
 export function withWorkspaceReadRecovery<T>(ref: WorkspaceRef, fn: () => T): T {
-  return hasPendingWorkspaceRecovery(ref.dir) ? withWorkspaceLock(ref, fn) : fn();
+  return withFileLockIf(join(ref.dir, LOCK_FILE), () => hasPendingWorkspaceRecovery(ref.dir), recoverThen(ref, fn), fn);
 }
 
 export function tryWithWorkspaceReadRecovery<T>(ref: WorkspaceRef, fn: () => T): TryLockResult<T> {

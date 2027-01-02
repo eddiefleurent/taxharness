@@ -14,13 +14,14 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as fc from "fast-check";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { loadWorkspaceState } from "../../src/mcp/workspace/binding.js";
 import { dispatchWorkspaceTool, resolveLocalToolArgs } from "../../src/mcp/workspace/tools.js";
 import {
   HUB_COMMIT_JOURNAL_FILE,
   hasPendingHubRecovery,
   hasPendingWorkspaceRecovery,
+  removeWorkspaceCommitJournal,
   stageHubCommitJournal,
   stageWorkspaceCommitJournal,
   WORKSPACE_COMMIT_JOURNAL_FILE,
@@ -34,6 +35,7 @@ import {
   readHubReturnInput,
   updateHubReturn,
 } from "../../src/workspace/hub.js";
+import { withFileLock } from "../../src/workspace/lock.js";
 import { appendRevisionUnlocked, initWorkspace } from "../../src/workspace/revisions.js";
 import { readWorkspaceSidecar, type WorkspaceSidecar, writeWorkspaceSidecarUnlocked } from "../../src/workspace/sidecar-store.js";
 import { readHead, resolveWorkspaceRef } from "../../src/workspace/store.js";
@@ -497,6 +499,33 @@ describe("Fast-path self-healing recovery on workspace and hub reads", () => {
       expect(hubRead.value.sidecar).toEqual(nextSidecar);
     }
     expect(existsSync(join(ref.dir, WORKSPACE_COMMIT_JOURNAL_FILE))).toBe(false);
+  });
+
+  it("reads the published sidecar when recovery finishes while it waits and the lock is still held", () => {
+    fc.assert(
+      fc.property(fc.constantFrom("accepted", "rejected"), (federal) => {
+        const root = tempRoot();
+        const { ref } = stageMidCommitWorkspaceCrash(root, "ws", 5_000_000, 8_100_000, federal);
+        const nextSidecar: WorkspaceSidecar = { schemaVersion: 1, filingProgress: { federal } };
+        const lockPath = join(ref.dir, ".lock");
+        withFileLock(lockPath, () => {
+          const wait = vi.spyOn(Atomics, "wait").mockImplementationOnce(() => {
+            expect(writeWorkspaceSidecarUnlocked(ref, nextSidecar).ok).toBe(true);
+            removeWorkspaceCommitJournal(ref.dir);
+            return "timed-out";
+          });
+          try {
+            expect(readWorkspaceSidecar(ref)).toEqual({ ok: true, value: nextSidecar });
+            expect(wait).toHaveBeenCalledTimes(1);
+            expect(existsSync(lockPath)).toBe(true);
+          } finally {
+            wait.mockRestore();
+          }
+        });
+        expect(existsSync(lockPath)).toBe(false);
+      }),
+      { numRuns: 2 },
+    );
   });
 
   it("serializes concurrent readers recovering the same crashed hub and workspace with idempotent index revision", async () => {
