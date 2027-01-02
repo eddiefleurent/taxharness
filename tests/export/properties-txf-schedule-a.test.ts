@@ -388,7 +388,7 @@ describe("TXF Schedule A coverage classification, manual steps, and reconciliati
         const expectedUncoveredCount =
           Number(addSalesTax) +
           Number(addOtherTaxes) +
-          Number(addPmi) +
+          Number(addPmi && taxYear >= 2026) +
           Number(addInvInterest) +
           Number(addGambling) +
           Number(addOtherItemized) +

@@ -51,7 +51,7 @@ function isQualifiedBoatOrRv(boatOrRv: SecondHomeBoatOrRvInput | undefined): boo
 }
 
 function amountDetail(enteredCents: number, deductionCents: number, hasResult: boolean): string {
-  if (hasResult && deductionCents > 0) {
+  if (hasResult) {
     return deductionCents !== enteredCents && enteredCents > 0
       ? `${formatUsd(deductionCents)} allowed (${formatUsd(enteredCents)} entered)`
       : formatUsd(deductionCents);
@@ -113,7 +113,7 @@ export function classifyTxfScheduleACoverage(input: TaxReturnInput, result?: Tax
   };
 
   const addSimple = (key: TxfScheduleAUncoveredKey, title: string, entered: number, ded: number, suffix: string): void => {
-    if (entered <= 0) return;
+    if (entered <= 0 || (hasResult && ded <= 0)) return;
     const detail = amountDetail(entered, ded, hasResult);
     add(key, `${title} (${detail})`, entered, ded, `Schedule A ${title.toLowerCase()} (${detail}) ${suffix}`);
   };
@@ -121,17 +121,18 @@ export function classifyTxfScheduleACoverage(input: TaxReturnInput, result?: Tax
   const salesTaxEntered = a?.stateAndLocalGeneralSalesTaxCents ?? 0;
   if (salesTaxEntered > 0) {
     const salesTaxEngine = sa?.stateAndLocalGeneralSalesTaxCents ?? line(salesTaxEntered);
-    const elected = sa ? sa.saltElection === "sales" : salesTaxEntered > (a?.stateAndLocalTaxesCents ?? 0);
-    const electionNote = elected ? " (elected over state income tax on Schedule A line 5a)" : "";
-    add(
-      "general-sales-tax",
-      `State and local general sales tax (${formatUsd(salesTaxEngine)})`,
-      salesTaxEntered,
-      elected ? salesTaxEngine : 0,
-      `Schedule A general sales tax (${formatUsd(salesTaxEngine)}${electionNote}) is not carried by TXF V042 N275; enter the general sales tax election manually on Schedule A line 5a in desktop tax software.`,
-      false,
-      salesTaxEngine,
-    );
+    const elected = sa ? sa.saltElection === "sales" : salesTaxEngine > line(a?.stateAndLocalTaxesCents ?? 0);
+    if (elected && salesTaxEngine > 0) {
+      add(
+        "general-sales-tax",
+        `State and local general sales tax (${formatUsd(salesTaxEngine)})`,
+        salesTaxEntered,
+        salesTaxEngine,
+        `Schedule A general sales tax (${formatUsd(salesTaxEngine)}, elected over state income tax on Schedule A line 5a) is not carried by TXF V042 N275; enter the general sales tax election manually on Schedule A line 5a in desktop tax software.`,
+        false,
+        salesTaxEngine,
+      );
+    }
   }
 
   addSimple(
@@ -148,18 +149,18 @@ export function classifyTxfScheduleACoverage(input: TaxReturnInput, result?: Tax
     input.investmentInterestExpenseCents ?? 0,
     input.priorYearInvestmentInterestCarryforwardCents ?? 0,
   ]);
-  const invElectionEntered = sumSafeCents([a?.investmentInterest?.electionCents ?? 0, a?.investmentInterest?.investmentExpensesCents ?? 0]);
-  if (invEntered > 0 || invElectionEntered > 0) {
+  if (invEntered > 0) {
     const invDed = sa?.investmentInterestCents ?? result?.federal.form4952?.deductibleCents ?? line(invEntered);
-    const entered = invEntered > 0 ? invEntered : invElectionEntered;
-    const detail = amountDetail(entered, invDed, hasResult);
-    add(
-      "investment-interest",
-      `Investment interest expense (${detail})`,
-      entered,
-      invDed,
-      `Schedule A investment interest expense (${detail}, Form 4952 / Schedule A line 9) is not supported by TXF V042; enter Form 4952 and Schedule A line 9 manually in desktop tax software.`,
-    );
+    if (!hasResult || invDed > 0) {
+      const detail = amountDetail(invEntered, invDed, hasResult);
+      add(
+        "investment-interest",
+        `Investment interest expense (${detail})`,
+        invEntered,
+        invDed,
+        `Schedule A investment interest expense (${detail}, Form 4952 / Schedule A line 9) is not supported by TXF V042; enter Form 4952 and Schedule A line 9 manually in desktop tax software.`,
+      );
+    }
   }
 
   const form1098s = input.form1098s ?? [];
@@ -168,15 +169,21 @@ export function classifyTxfScheduleACoverage(input: TaxReturnInput, result?: Tax
   if (pmiEntered > 0 || form1098Box5Pmi > 0) {
     const effectiveEntered = pmiEntered > 0 ? pmiEntered : form1098Box5Pmi;
     const pmiDed = sa?.mortgageInsurancePremiumsCents ?? line(effectiveEntered);
-    const detail = amountDetail(effectiveEntered, pmiDed, hasResult);
-    add(
-      "mortgage-insurance-premiums",
-      `Mortgage insurance premiums / PMI (${detail})`,
-      effectiveEntered,
-      pmiDed,
-      `Schedule A qualified mortgage insurance premiums / PMI (${detail}, line 8d) are not carried by TXF V042 N283; enter PMI manually on Schedule A line 8d in desktop tax software.`,
-      form1098s.length > 0 && form1098Box5Pmi > 0,
-    );
+    if (!hasResult || pmiDed > 0) {
+      const detail = amountDetail(effectiveEntered, pmiDed, hasResult);
+      const box5PmiLine = line(form1098Box5Pmi);
+      const enteredPmiLine = line(effectiveEntered);
+      const coveredByForm1098Notice =
+        form1098s.length > 0 && form1098Box5Pmi > 0 && enteredPmiLine === box5PmiLine && (!hasResult || pmiDed === box5PmiLine);
+      add(
+        "mortgage-insurance-premiums",
+        `Mortgage insurance premiums / PMI (${detail})`,
+        effectiveEntered,
+        pmiDed,
+        `Schedule A qualified mortgage insurance premiums / PMI (${detail}, line 8d) are not carried by TXF V042 N283; enter PMI manually on Schedule A line 8d in desktop tax software.`,
+        coveredByForm1098Notice,
+      );
+    }
   }
 
   const hasSplitBalance = a?.mortgagePreDec2017AverageBalanceCents !== undefined || a?.mortgagePostDec2017AverageBalanceCents !== undefined;
@@ -297,13 +304,15 @@ export function classifyTxfScheduleACoverage(input: TaxReturnInput, result?: Tax
   if (miles > 0) {
     const rate = healthGivingParamsFor(input.taxYear).volunteerMileageRateCentsPerMile;
     const mileageCents = sc?.volunteerMileageCents ?? line(miles * rate);
-    add(
-      "charitable-volunteer-miles",
-      `Charitable volunteer mileage (${formatUsd(mileageCents)})`,
-      line(miles * rate),
-      mileageCents,
-      `Schedule A charitable volunteer mileage (${miles} miles, ${formatUsd(mileageCents)}) is not carried by TXF V042 N280; add it manually to Schedule A charitable contributions in desktop tax software.`,
-    );
+    if (!hasResult || mileageCents > 0) {
+      add(
+        "charitable-volunteer-miles",
+        `Charitable volunteer mileage (${formatUsd(mileageCents)})`,
+        line(miles * rate),
+        mileageCents,
+        `Schedule A charitable volunteer mileage (${miles} miles, ${formatUsd(mileageCents)}) is not carried by TXF V042 N280; add it manually to Schedule A charitable contributions in desktop tax software.`,
+      );
+    }
   }
 
   const ceEntered = sumSafeCents([
@@ -358,13 +367,15 @@ export function classifyTxfScheduleACoverage(input: TaxReturnInput, result?: Tax
   const boatQualified = sa ? sa.secondHomeBoatOrRvQualified : isQualifiedBoatOrRv(a?.secondHomeBoatOrRv);
   if (boatInterestEntered > 0 && boatQualified) {
     const boatAmount = line(boatInterestEntered);
-    add(
-      "second-home-boat-rv",
-      `Qualified second-home boat or RV mortgage interest (${formatUsd(boatAmount)})`,
-      boatInterestEntered,
-      boatAmount,
-      `Schedule A qualified second-home boat or RV mortgage interest (${formatUsd(boatAmount)}, line 8) is not carried by TXF V042 N283; add it manually to Schedule A mortgage interest in desktop tax software.`,
-    );
+    if (!hasResult || boatAmount > 0) {
+      add(
+        "second-home-boat-rv",
+        `Qualified second-home boat or RV mortgage interest (${formatUsd(boatAmount)})`,
+        boatInterestEntered,
+        boatAmount,
+        `Schedule A qualified second-home boat or RV mortgage interest (${formatUsd(boatAmount)}, line 8) is not carried by TXF V042 N283; add it manually to Schedule A mortgage interest in desktop tax software.`,
+      );
+    }
   }
 
   return {
