@@ -131,6 +131,7 @@ def cases():
     rows.append(case(dict(BASE, corrected=False), None))
     rows.append(case(dict(BASE, source="crypto", covered=False), None))
     rows.append(case(dict(BASE, covered=True), None))
+    rows.append(case(dict(BASE, reportedOn1099B=False), None))
     rows.append(
         dict(
             kind="separate",

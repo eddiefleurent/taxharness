@@ -378,7 +378,7 @@ export function verifyStatementTotals(
       }
       if (importable.has(summary) && !ambiguous && !overlapping.length && hasAmounts(summary)) {
         const keptSummary = complements.mergedScopes.get(summary) ?? preferPrecise(summary, preciseCopies);
-        if (!keptSummary.form8949Box && keptSummary.covered === undefined)
+        if (!keptSummary.form8949Box && keptSummary.covered === undefined && keptSummary.reportedOn1099B !== false)
           addReason(keptSummary.pageIndex, "unresolved Form 8949 category");
         keep(keptSummary);
       }

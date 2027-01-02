@@ -179,7 +179,7 @@ def expected(c):
                 if overlap or ambiguous:
                     warn(1, issue)
         if amounts and not overlap and not ambiguous:
-            if not a[4] and a[1] is None:
+            if not a[4] and a[1] is None and a[2] is not False:
                 warn(0, "unresolved Form 8949 category")
             keep(0, s, a)
     return dict(
