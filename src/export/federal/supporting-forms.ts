@@ -65,7 +65,9 @@ import { mapForm89592026Fields } from "./f8959-fields-2026.js";
 import { form8960Triggered, mapForm8960Fields } from "./f8960-fields.js";
 import { form8962Triggered, mapForm8962Fields } from "./f8962-fields.js";
 import { form8995Triggered, mapForm8995Fields } from "./f8995-fields.js";
+import { mapForm89952026Fields } from "./f8995-fields-2026.js";
 import { form8995aTriggered, mapForm8995AFields } from "./f8995a-fields.js";
+import { mapForm8995A2026Fields } from "./f8995a-fields-2026.js";
 import { form8997Triggered, mapForm8997Fields } from "./f8997-fields.js";
 import {
   type CoreAttachedFormKey,
@@ -229,8 +231,8 @@ export const SUPPORTING_FORMS: Record<SupportingIrsFormKey, SupportingFormDefini
     map: mapForm8962Fields,
     unattachedStep: unattached("FORM_8962_REQUIRED", "Form 8962", "lines 17 or 31"),
   },
-  f8995: { label: "Form 8995", triggered: form8995Triggered, map: mapForm8995Fields },
-  f8995a: { label: "Form 8995-A", triggered: form8995aTriggered, map: mapForm8995AFields },
+  f8995: { label: "Form 8995", triggered: form8995Triggered, map: mapForm8995Fields, mapByYear: { 2026: mapForm89952026Fields } },
+  f8995a: { label: "Form 8995-A", triggered: form8995aTriggered, map: mapForm8995AFields, mapByYear: { 2026: mapForm8995A2026Fields } },
   f8997: { label: "Form 8997", triggered: form8997Triggered, map: mapForm8997Fields },
   f982: { label: "Form 982", triggered: form982Triggered, map: mapForm982Fields },
 };

@@ -10,6 +10,7 @@ import { FORM_8839_FIELDS, FORM_8839_MAX_CHILDREN_PER_COPY, type Form8839FieldMa
 import { FORM_8839_2026_FIELDS } from "../federal/f8839-fields-2026.js";
 import { FORM_8919_FIELDS, FORM_8919_MAX_FIRM_ROWS, form8919FirmRowFields } from "../federal/f8919-fields.js";
 import { FORM_8995_FIELDS, FORM_8995_MAX_TRADE_ROWS, form8995TradeRowFields } from "../federal/f8995-fields.js";
+import { FORM_8995_2026_FIELDS, form89952026TradeRowFields } from "../federal/f8995-fields-2026.js";
 import { FORM_8995A_FIELDS, FORM_8995A_MAX_TRADES, form8995aPartTwoColFields } from "../federal/f8995a-fields.js";
 import {
   FORM_8997_FIELDS,
@@ -165,7 +166,8 @@ function reconcileSummaryRowContinuations(
   }
   const f8995 = copiesOf(forms, "f8995")?.[0];
   if (f8995) {
-    const r = form8995TradeRowFields(FORM_8995_MAX_TRADE_ROWS - 1);
+    const tradeRow = f.taxYear >= 2026 ? form89952026TradeRowFields : form8995TradeRowFields;
+    const r = tradeRow(FORM_8995_MAX_TRADE_ROWS - 1);
     requireMarkedContinuations(f8995, [{ label: r.name, amounts: [r.qbi] }], issues);
     if ((f.qbiTrades?.length ?? 0) > FORM_8995_MAX_TRADE_ROWS && f8995.text[r.qbi] !== undefined) requireContinuation(f8995, r.qbi, issues);
   }
@@ -256,12 +258,14 @@ export function reconcileOverflowAndMultiCopyForms(
 
   const f8995 = copiesOf(forms, "f8995")?.[0];
   if (f8995) {
+    const tradeRow = f.taxYear >= 2026 ? form89952026TradeRowFields : form8995TradeRowFields;
+    const line2Field = f.taxYear >= 2026 ? FORM_8995_2026_FIELDS.line2TotalQbi : FORM_8995_FIELDS.line2TotalQbi;
     let qbiSum = 0n;
     for (let i = 0; i < FORM_8995_MAX_TRADE_ROWS; i++) {
-      qbiSum += readFieldCents(issues, "supporting", f8995.text, form8995TradeRowFields(i).qbi);
+      qbiSum += readFieldCents(issues, "supporting", f8995.text, tradeRow(i).qbi);
     }
-    const line2 = readFieldCents(issues, "supporting", f8995.text, FORM_8995_FIELDS.line2TotalQbi);
-    checkEqual(issues, "supporting", "table_sum_mismatch", qbiSum, line2, FORM_8995_FIELDS.line2TotalQbi);
+    const line2 = readFieldCents(issues, "supporting", f8995.text, line2Field);
+    checkEqual(issues, "supporting", "table_sum_mismatch", qbiSum, line2, line2Field);
   }
 
   const f4137Copies = copiesOf(forms, "f4137");

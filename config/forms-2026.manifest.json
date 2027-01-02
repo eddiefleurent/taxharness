@@ -45,6 +45,7 @@
       "f1116": true,
       "f2106": true,
       "f2441": true,
+      "f2555": true,
       "f3903": true,
       "f4137": true,
       "f461": true,
@@ -75,6 +76,8 @@
       "f8959": true,
       "f8960": true,
       "f8962": true,
+      "f8995": true,
+      "f8995a": true,
       "f982": true
     },
     "paymentVoucher": {
@@ -336,6 +339,13 @@
       "fetchMode": "tax_year",
       "sha256": "c2ce8c73aba7257f08716ea4345b47c1284fda17b05d77807b5ac7582447a360"
     },
+    "f2555": {
+      "file": "f2555.pdf",
+      "jurisdiction": "US",
+      "category": "supporting",
+      "fetchMode": "tax_year",
+      "sha256": "a88984fa3dd5b5846cc446032aaa2e0a6489d5efc8ac63f62632613c7e3d6b11"
+    },
     "f3903": {
       "file": "f3903.pdf",
       "jurisdiction": "US",
@@ -545,6 +555,20 @@
       "category": "supporting",
       "fetchMode": "tax_year",
       "sha256": "19388aeb13202fbffcc118935845fdf8d5499d17e832a4476997e65a3a8cca53"
+    },
+    "f8995": {
+      "file": "f8995.pdf",
+      "jurisdiction": "US",
+      "category": "supporting",
+      "fetchMode": "tax_year",
+      "sha256": "0fb592629ef37955168192667511df712cc2a78393568b01f0f0d9d2ebb1a5b2"
+    },
+    "f8995a": {
+      "file": "f8995a.pdf",
+      "jurisdiction": "US",
+      "category": "supporting",
+      "fetchMode": "tax_year",
+      "sha256": "decfeeead6b659be691f6b65c366ba2c4134d649111fbf56d5cd21184be1a400"
     },
     "f982": {
       "file": "f982.pdf",
