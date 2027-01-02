@@ -25,6 +25,7 @@ import {
 import { scheduleCFieldsForYear, scheduleCPartVRowsForYear } from "../../src/export/federal/f1040sc-fields.js";
 import { SCHEDULE_D_FIELDS } from "../../src/export/federal/f1040sd-fields.js";
 import { FORM_8995_FIELDS, FORM_8995_MAX_TRADE_ROWS, form8995TradeRowFields } from "../../src/export/federal/f8995-fields.js";
+import { FORM_8995_2026_FIELDS, form89952026TradeRowFields } from "../../src/export/federal/f8995-fields-2026.js";
 import { ExportReconciliationError, reconcileOfficialPdfFields } from "../../src/export/reconcile/runtime-reconcile.js";
 import { roundToWholeDollarsCents } from "../../src/tax/core/money.js";
 import type { TaxReturnInputDraft } from "../../src/tax/core/schemas.js";
@@ -157,8 +158,10 @@ async function syntheticTemplatesForYear(taxYear: 2025 | 2026): Promise<Official
     syntheticPdfForFields(scheduleCFieldsForYear(taxYear), collectFieldNames(scheduleCPartVRowsForYear(taxYear))),
     syntheticPdfForFields(SCHEDULE_D_FIELDS),
     ...TEN_FORM_KEYS.map((key) => syntheticPdfForFields(specFieldNames(taxYear, key), UNCHECKED_WRITES[key])),
-    syntheticPdfForFields(FORM_8995_FIELDS, [
-      ...Array.from({ length: FORM_8995_MAX_TRADE_ROWS }, (_, index) => Object.values(form8995TradeRowFields(index))).flat(),
+    syntheticPdfForFields(is2026 ? FORM_8995_2026_FIELDS : FORM_8995_FIELDS, [
+      ...Array.from({ length: FORM_8995_MAX_TRADE_ROWS }, (_, index) =>
+        Object.values((is2026 ? form89952026TradeRowFields : form8995TradeRowFields)(index)),
+      ).flat(),
     ]),
   ]);
   return {

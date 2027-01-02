@@ -93,7 +93,7 @@ export const PROVISIONAL_2026_GOV_SOURCES: Record<Provisional2026WarningCode, Pr
   OR_KIDS_CREDIT_2026_ESTIMATE: {
     formName: "Form OR-40 (2026) Oregon Kids Credit",
     agency: "Oregon Department of Revenue",
-    url: "https://www.oregon.gov/dor/forms/Pages/default.aspx",
+    url: "https://www.oregon.gov/dor/forms/FormsPubs/form-or-40-inst_101-040-1_2026.pdf",
   },
   OR_MULTNOMAH_PFA_2026_RATE_REVIEW: {
     formName: "Multnomah County Preschool for All Tax (2026)",
@@ -103,12 +103,12 @@ export const PROVISIONAL_2026_GOV_SOURCES: Record<Provisional2026WarningCode, Pr
   OR_TAX_TABLES_2026_ESTIMATE: {
     formName: "Form OR-40 (2026) Tax Tables and Indexed Parameters",
     agency: "Oregon Department of Revenue",
-    url: "https://www.oregon.gov/dor/forms/Pages/default.aspx",
+    url: "https://www.oregon.gov/dor/forms/FormsPubs/form-or-40-inst_101-040-1_2026.pdf",
   },
   OR_WFHDC_2026_ESTIMATE: {
-    formName: "Schedule OR-WFHDC (2026) Income Unit Tables",
+    formName: "Publication OR-17 (2026) WFHDC Income Limits and 2026 HHS FPL Units",
     agency: "Oregon Department of Revenue",
-    url: "https://www.oregon.gov/dor/forms/Pages/default.aspx",
+    url: "https://www.oregon.gov/dor/forms/FormsPubs/publication-or-17_101-431_2026.pdf",
   },
 };
 

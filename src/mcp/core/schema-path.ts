@@ -7,10 +7,19 @@ interface ResolvedSchemaPath {
   schema: unknown;
 }
 
-const BRACKETED_SEGMENT = /^([^[\]]+)((?:\[\d*\])+)$/;
+interface ChildPropertyMatch {
+  canonicalName: string;
+  schema: unknown;
+}
+
+const BRACKETED_SEGMENT = /^([^[\]]+)((?:\[(?:\d*|\*)\])+)$/;
 const PLAIN_SEGMENT = /^[^[\]]+$/;
 const INDEX_SEGMENT = /^\d+$/;
-const BRACKET_TOKEN = /\[\d*\]/g;
+const BRACKET_TOKEN = /\[(?:\d*|\*)\]/g;
+
+function isPrototypeKey(key: string): boolean {
+  return key === "__proto__" || key === "prototype" || Object.hasOwn(Object.prototype, key);
+}
 
 export function parseSchemaPath(rawPath: string): SchemaPathStep[] | null {
   if (rawPath.length === 0) return null;
@@ -68,23 +77,61 @@ function unwrapArrayItems(schema: unknown): unknown {
   return undefined;
 }
 
+function propertyNameEnumKeys(schema: Record<string, unknown>): string[] | null {
+  if (!isRecord(schema.propertyNames) || !Array.isArray(schema.propertyNames.enum)) return null;
+  const keys: string[] = [];
+  for (const item of schema.propertyNames.enum) {
+    if (typeof item === "string") keys.push(item);
+  }
+  return keys;
+}
+
+function additionalPropertyChild(schema: Record<string, unknown>, key: string): unknown {
+  if (!isRecord(schema.additionalProperties) || isPrototypeKey(key)) return undefined;
+  const allowed = propertyNameEnumKeys(schema);
+  if (allowed !== null && key !== "*" && !allowed.includes(key)) return undefined;
+  return schema.additionalProperties;
+}
+
 function objectPropertyKeys(schema: unknown): string[] {
   if (!isRecord(schema)) return [];
-  if (isRecord(schema.properties)) return Object.keys(schema.properties);
   const keys = new Set<string>();
+  if (isRecord(schema.properties)) {
+    for (const key of Object.keys(schema.properties)) keys.add(key);
+  }
+  const directEnum = isRecord(schema.additionalProperties) ? propertyNameEnumKeys(schema) : null;
+  if (directEnum !== null) {
+    for (const key of directEnum) keys.add(key);
+  }
+  if (keys.size > 0) return [...keys];
   for (const branch of branchSchemas(schema)) {
     if (isRecord(branch.properties)) {
       for (const key of Object.keys(branch.properties)) keys.add(key);
+    }
+    const branchEnum = isRecord(branch.additionalProperties) ? propertyNameEnumKeys(branch) : null;
+    if (branchEnum !== null) {
+      for (const key of branchEnum) keys.add(key);
     }
   }
   return [...keys];
 }
 
-function childPropertySchema(schema: unknown, key: string): unknown {
+function childPropertySchema(schema: unknown, key: string): ChildPropertyMatch | undefined {
   if (!isRecord(schema)) return undefined;
-  if (isRecord(schema.properties) && Object.hasOwn(schema.properties, key)) return schema.properties[key];
-  for (const branch of branchSchemas(schema)) {
-    if (isRecord(branch.properties) && Object.hasOwn(branch.properties, key)) return branch.properties[key];
+  if (isRecord(schema.properties) && Object.hasOwn(schema.properties, key)) {
+    return { canonicalName: key, schema: schema.properties[key] };
+  }
+  const branches = branchSchemas(schema);
+  for (const branch of branches) {
+    if (isRecord(branch.properties) && Object.hasOwn(branch.properties, key)) {
+      return { canonicalName: key, schema: branch.properties[key] };
+    }
+  }
+  const directAdditional = additionalPropertyChild(schema, key);
+  if (directAdditional !== undefined) return { canonicalName: "*", schema: directAdditional };
+  for (const branch of branches) {
+    const branchAdditional = additionalPropertyChild(branch, key);
+    if (branchAdditional !== undefined) return { canonicalName: "*", schema: branchAdditional };
   }
   return undefined;
 }
@@ -109,8 +156,8 @@ export function resolveSchemaPath(rootProps: Record<string, unknown>, rawPath: s
     const container = items !== undefined ? items : node;
     const child = childPropertySchema(container, step.name);
     if (child === undefined) return null;
-    node = child;
-    canonicalParts.push(step.name);
+    node = child.schema;
+    canonicalParts.push(child.canonicalName);
     trailingIndexes = 0;
   }
 
@@ -150,8 +197,8 @@ export function resolveObjectKeysForPath(rootProps: Record<string, unknown>, raw
     const container = items !== undefined ? items : node;
     const child = childPropertySchema(container, step.name);
     if (child === undefined) break;
-    node = child;
-    labelParts.push(step.name);
+    node = child.schema;
+    labelParts.push(child.canonicalName);
     capture(node, labelParts.join("."));
   }
   return lastLabel !== null && lastKeys.length > 0 ? { label: lastLabel, keys: lastKeys } : null;

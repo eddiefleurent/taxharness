@@ -14,6 +14,7 @@ import {
   RECORD_KEYS,
   RECORD_KINDS,
 } from "../../pipeline/return-merge.js";
+import { FORM_8606_FIELDS } from "../../pipeline/return-merge-draft-helpers.js";
 import { scheduleAWithholdingCents } from "../../pipeline/schedule-a-merge.js";
 import type { SourceFormat, StructuredImportSink } from "../../pipeline/structured-import.js";
 import { isRecord } from "../../tax/core/guards.js";
@@ -65,6 +66,22 @@ function validBaseRecords<T>(
     if (parsed.success) out.push(parsed.data);
   }
   return out;
+}
+
+function applyRawForm8606Patch(rawBase: unknown, updated: unknown): unknown {
+  if (rawBase === undefined) return updated;
+  if (!isRecord(rawBase) || !isRecord(updated)) return rawBase;
+  const patched: Record<string, unknown> = { ...rawBase };
+  let changed = false;
+  for (const field of FORM_8606_FIELDS) {
+    if (updated[field] === undefined) continue;
+    const rawValue = Object.hasOwn(rawBase, field) ? rawBase[field] : undefined;
+    if ((rawValue === undefined || rawValue === 0) && patched[field] !== updated[field]) {
+      patched[field] = updated[field];
+      changed = true;
+    }
+  }
+  return changed ? patched : rawBase;
 }
 
 interface StructuredRecordMeta {
@@ -248,11 +265,19 @@ export function mergeStructuredIngest(
     meta.filingStatus === "mfj" ? incomingCarryforward : nonJointCarryforward,
     (warning) => warnings.push({ filename: warning.filename, message: warning.message }),
   );
+  const form8606Patch =
+    "form8606" in carryforwardUpdate ? { form8606: applyRawForm8606Patch(base.form8606, carryforwardUpdate.form8606) } : {};
+  const spouseForm8606Patch =
+    "spouseForm8606" in carryforwardUpdate
+      ? { spouseForm8606: applyRawForm8606Patch(base.spouseForm8606, carryforwardUpdate.spouseForm8606) }
+      : {};
   const recordDefaults = Object.fromEntries(RECORD_KINDS.filter((field) => field !== "form1098s").map((field) => [field, arr(field)]));
   const baseComparable: Record<string, unknown> = { ...base, ...recordDefaults };
   const merged: Record<string, unknown> = {
     ...base,
     ...carryforwardUpdate,
+    ...form8606Patch,
+    ...spouseForm8606Patch,
     roundingMode: base.roundingMode === undefined ? "wholeDollar" : base.roundingMode,
     taxYear: meta.taxYear,
     filingStatus: meta.filingStatus,

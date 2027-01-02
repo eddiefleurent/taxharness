@@ -3,6 +3,7 @@ import type { StateResidency, TaxReturnInputDraft } from "../../src/tax/core/sch
 import type { TaxCalculationResult } from "../../src/tax/results.js";
 import { CALCULATED_STATES, type FilingStateCode } from "../../src/tax/states/registry.js";
 import { stateRichPolicyEngineDivergence } from "./divergences.js";
+import { localResidentVectors } from "./multi-state-local.js";
 import {
   type CitedMethod,
   type EngineDefect,
@@ -13,11 +14,10 @@ import {
   residentCreditMethodFor,
 } from "./multi-state-methods.js";
 import { pairedVectors, residentDraft } from "./multi-state-pairs.js";
-import type { MultiStateFilingStatus, MultiStateProfile, MultiStateVector } from "./multi-state-vector.js";
+import type { LocalTaxProfile, MultiStateFilingStatus, MultiStateProfile, MultiStateVector } from "./multi-state-vector.js";
 
 export type { MultiStateVector } from "./multi-state-vector.js";
 
-const TAX_YEAR = 2025;
 export const MULTI_STATE_TOLERANCE_DOLLARS = 1;
 
 const FILING_STATUSES = ["single", "mfj"] as const;
@@ -45,12 +45,14 @@ export interface MultiStateOracleCase {
   source: number;
   ratio: number;
   method: OracleMethod;
+  localProfile?: LocalTaxProfile;
 }
 
 export interface MultiStateOracleRow {
   id: string;
   resident: number;
   expected: number;
+  creditIncome?: number;
 }
 
 export type MultiStateCategory = "match" | "inherited_baseline" | "scope_gap" | "reported_engine_defect" | "unexplained";
@@ -58,6 +60,7 @@ export type MultiStateCategory = "match" | "inherited_baseline" | "scope_gap" | 
 export interface MultiStateComparison {
   id: string;
   state: FilingStateCode;
+  year: TaxReturnInputDraft["taxYear"];
   residency: StateResidency["residency"];
   profile: MultiStateProfile;
   filingStatus: MultiStateFilingStatus;
@@ -163,6 +166,7 @@ export function generateMultiStateVectors(states?: readonly FilingStateCode[]): 
     ...legacyStates.flatMap((state) => FILING_STATUSES.flatMap((status) => PROFILES.map((spec) => profileVector(state, status, spec)))),
     ...reciprocityVectors(new Set(legacyStates)),
     ...pairedVectors(states && new Set(states)),
+    ...localResidentVectors(states && new Set(states)),
   ];
 }
 
@@ -177,6 +181,7 @@ export function oracleCasesFor(vector: MultiStateVector): MultiStateOracleCase[]
     draft: { ...vector.residentDraft, state },
     source: sourceCents / 100,
     ratio: sourceCents / vector.incomeCents,
+    ...(vector.localProfile ? { localProfile: vector.localProfile } : {}),
   });
   return [
     oracleCase(vector.id, vector.state, vector.sourceCents, vector.method),
@@ -197,12 +202,22 @@ export function summarizeTaxHarness(
   state: FilingStateCode,
   multi: TaxCalculationResult,
   resident: TaxCalculationResult,
+  localProfile?: LocalTaxProfile,
 ): TaxHarnessMultiState {
+  const federalUnchanged = multi.federal.totalTaxCents === resident.federal.totalTaxCents;
+  if (localProfile) {
+    const localTaxCents = multi.state.status === "coming_soon" ? undefined : multi.state.localTaxCents;
+    const credits =
+      localProfile === "local_nyc"
+        ? multi.state.lines.filter(({ line }) => ["69", "69a", "70", "70a"].includes(line)).map(({ amountCents }) => -amountCents)
+        : [];
+    return { ...(localTaxCents === undefined ? {} : { stateNet: sumSafeCents([localTaxCents, ...credits]) / 100 }), federalUnchanged };
+  }
   const row = multi.stateReturns?.find((entry) => entry.code === state);
   return {
     ...(row ? { stateNet: netDollars(row) } : {}),
     ...(resident.state.status === "coming_soon" ? {} : { residentNet: netDollars(resident.state) }),
-    federalUnchanged: multi.federal.totalTaxCents === resident.federal.totalTaxCents,
+    federalUnchanged,
   };
 }
 
@@ -210,16 +225,29 @@ function expectedDollars(vector: MultiStateVector, rows: ReadonlyMap<string, Mul
   if (vector.exempt) return 0;
   const row = rows.get(vector.id);
   if (!row) return undefined;
+  if (vector.localProfile) return row.expected;
   if (vector.residency !== "full_year" && !vector.reverseCredit) return row.expected;
   let credits = 0;
+  const method = vector.method.method;
+  const creditRate = method.kind === "resident" ? method.creditRateByYear?.[vector.draft.taxYear] : undefined;
+  const creditShare = (sourceCents: number, creditIncome?: number) => {
+    const denominator = creditIncome === undefined ? vector.incomeCents : toCents(creditIncome);
+    return denominator > 0 ? Math.min(1, sourceCents / denominator) : 0;
+  };
   for (const other of vector.otherStates) {
     const otherRow = rows.get(otherCaseId(vector, other.state));
     if (!otherRow) return undefined;
-    credits += vector.reverseCredit
-      ? Math.min(row.expected, (otherRow.expected * vector.sourceCents) / vector.incomeCents)
-      : Math.min(otherRow.expected, (row.expected * other.sourceCents) / vector.incomeCents);
+    if (vector.reverseCredit) {
+      credits += Math.min(row.expected, otherRow.expected * creditShare(vector.sourceCents, otherRow.creditIncome));
+    } else if (method.kind === "resident" && method.refundableExcessOtherStateTax) {
+      credits += otherRow.expected;
+    } else {
+      const limit =
+        creditRate === undefined ? row.expected * creditShare(other.sourceCents, row.creditIncome) : (other.sourceCents / 100) * creditRate;
+      credits += Math.min(otherRow.expected, limit);
+    }
   }
-  return (vector.reverseCredit ? row.expected : row.resident) - credits;
+  return (vector.reverseCredit ? row.expected : row.resident) - (creditRate === undefined ? credits : Math.min(row.expected, credits));
 }
 
 const within = (delta: number) => Math.abs(delta) <= MULTI_STATE_TOLERANCE_DOLLARS;
@@ -235,6 +263,7 @@ export function classifyMultiState(
   const identity = {
     id,
     state,
+    year: vector.draft.taxYear,
     residency,
     profile,
     filingStatus,
@@ -263,16 +292,25 @@ export function classifyMultiState(
     throw new Error(`Missing PolicyEngine result for ${id}`);
   }
   if (taxharness.stateNet === undefined)
-    return { ...identity, category: "unexplained", expected, reason: "TaxHarness returned no state result" };
+    return {
+      ...identity,
+      category: method.kind === "local_tax" && method.scopeGapReason ? "scope_gap" : "unexplained",
+      expected,
+      reason:
+        method.kind === "local_tax"
+          ? (method.scopeGapReason ?? "TaxHarness returned no local tax result")
+          : "TaxHarness returned no state result",
+    };
 
   const delta = (toCents(taxharness.stateNet) - toCents(expected)) / 100;
   const amounts = { ...identity, taxharness: taxharness.stateNet, expected: toCents(expected) / 100, delta };
   if (within(delta)) return { ...amounts, category: "match" };
+  if (vector.localProfile) return { ...amounts, category: "unexplained" };
 
   const resident = rows.get(id)?.resident;
   const baselineDelta = taxharness.residentNet === undefined || resident === undefined ? 0 : taxharness.residentNet - resident;
   const baselineReason = stateRichPolicyEngineDivergence({
-    stratum: { state, filingStatus, taxYear: TAX_YEAR, profile },
+    stratum: { state, filingStatus, taxYear: vector.draft.taxYear, profile },
     taxharness: taxharness.stateNet,
     externalOracle: expected,
     externalDelta: delta,
