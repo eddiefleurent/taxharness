@@ -136,7 +136,7 @@ describe("Ohio statutory audit", () => {
 const MI_RATE = { 2022: 425, 2023: 405, 2024: 425, 2025: 425, 2026: 425 } as const;
 const MI_EXEMPTION = { 2022: 5_000, 2023: 5_400, 2024: 5_600, 2025: 5_800, 2026: 5_900 } as const;
 const MI_BLIND = { 2022: 2_900, 2023: 3_100, 2024: 3_300, 2025: 3_400, 2026: 3_500 } as const;
-const MI_INVESTMENT_CAP = { 2022: 12_697, 2023: 13_712, 2024: 14_274, 2025: 14_688, 2026: 14_688 } as const;
+const MI_INVESTMENT_CAP = { 2022: 12_697, 2023: 13_712, 2024: 14_274, 2025: 14_688, 2026: 15_070 } as const;
 const miTax = (year: TaxYear, dollars: number): number => share(Math.max(0, dollars) * 100, MI_RATE[year], 10_000);
 
 describe("Michigan statutory audit", () => {
@@ -253,7 +253,7 @@ describe("Michigan statutory audit", () => {
         const investment = Math.min(interest, Math.max(0, MI_INVESTMENT_CAP[year] * filers - pension));
         expect(row.totalTaxCents).toBe(miTax(year, wages + interest - investment - MI_EXEMPTION[year] * filers));
         const has2026CapWarning = row.warnings.some((w) => w.code === "MI_SENIOR_INVESTMENT_CAP_2026_ESTIMATE");
-        expect(has2026CapWarning).toBe(year === 2026 && investment > 0);
+        expect(has2026CapWarning).toBe(false);
       },
     });
   });

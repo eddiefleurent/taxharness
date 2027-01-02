@@ -403,4 +403,185 @@ describe("Property: schema-derived patchHint on complex EligibleTaxBreak entries
       expect(() => setNestedField(target, badPath, 1)).toThrow(/unsafe property key/);
     }
   });
+
+  it("emits spouse-only HSA guidance and patchHint that yields a positive deduction with zero Form 5329 excise tax", () => {
+    fc.assert(
+      fc.property(
+        fc.constantFrom<2022 | 2023 | 2024 | 2025>(2022, 2023, 2024, 2025),
+        fc.constantFrom<"self" | "family">("self", "family"),
+        fc.integer({ min: 100, max: 3_000 }),
+        (taxYear, coverage, contributionDollars) => {
+          const baseDraft: TaxReturnInputDraft = {
+            taxYear,
+            filingStatus: "mfj",
+            state: "TX",
+            primaryClaimable: true,
+            spouseClaimable: false,
+            roundingMode: "wholeDollar",
+            federalDependentCredits: { dependents: [] },
+            w2s: [
+              { id: "w-spouse", owner: "spouse", employer: "Acme", box1WagesCents: dollars(80_000), box2FedWithheldCents: dollars(8_000) },
+            ],
+          };
+          const baseline = calculateReturn(TaxReturnInputSchema.parse(baseDraft));
+          const hsaBreak = discoverFor(baseDraft).find((b) => b.id === "hsa_contribution");
+          expect(hsaBreak?.inputField).toBe("hsa");
+          expect(hsaBreak?.question.toLowerCase()).toContain("only your spouse");
+          expect(hsaBreak?.patchHint?.required).toEqual(["coverage", "eligibleMonths", "spouseCoverage", "spouseDirectContributionsCents"]);
+          expect(hsaBreak?.patchHint?.required).not.toContain("directContributionsCents");
+
+          const contributionCents = dollars(contributionDollars);
+          const patchFromHint: Record<string, unknown> = {};
+          for (const key of hsaBreak!.patchHint!.required) {
+            if (key === "spouseDirectContributionsCents") patchFromHint[key] = contributionCents;
+            else if (key === "eligibleMonths") patchFromHint[key] = 0;
+            else patchFromHint[key] = coverage;
+          }
+          for (const extra of [{}, { directContributionsCents: 0, eligibleMonths: 0 }]) {
+            const patched = structuredClone(baseDraft) as Record<string, unknown>;
+            setNestedField(patched, "hsa", { ...patchFromHint, ...extra });
+            const parsed = TaxReturnInputSchema.safeParse(patched);
+            expect(parsed.success).toBe(true);
+            if (!parsed.success) continue;
+            const res = calculateReturn(parsed.data);
+            expect(res.federal.hsa?.spouse?.deductionCents ?? 0).toBe(contributionCents);
+            expect(res.federal.hsa?.primary?.excessContributionExciseCents ?? 0).toBe(0);
+            expect(res.federal.hsa?.spouse?.excessContributionExciseCents ?? 0).toBe(0);
+            expect(res.federal.totalTaxCents).toBeLessThan(baseline.federal.totalTaxCents);
+          }
+        },
+      ),
+      { numRuns: 16 },
+    );
+  });
+
+  it("includes owner in patchHint.required and owner guidance in question for spouse-only MFJ self-employment breaks", () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 40_000, max: 100_000 }),
+        fc.integer({ min: 1_000, max: 6_000 }),
+        fc.integer({ min: 50, max: 300 }),
+        (profitDollars, claimDollars, squareFeet) => {
+          const baseDraft: TaxReturnInputDraft = {
+            taxYear: 2025,
+            filingStatus: "mfj",
+            state: "TX",
+            primaryAge: 40,
+            spouseAge: 40,
+            roundingMode: "wholeDollar",
+            federalDependentCredits: { dependents: [] },
+            scheduleCBusinesses: [
+              { id: "sc-spouse", owner: "spouse", businessName: "Spouse Studio", grossReceiptsCents: dollars(profitDollars) },
+            ],
+          };
+          const baseline = calculateReturn(TaxReturnInputSchema.parse(baseDraft));
+          const breakMap = new Map(discoverFor(baseDraft).map((b) => [b.id, b]));
+
+          for (const id of ["se_health_insurance", "se_retirement", "home_office"] as const) {
+            const entry = breakMap.get(id);
+            expect(entry?.id, id).toBe(id);
+            expect(entry?.question, id).toMatch(/\.owner to "spouse"/);
+            expect(entry?.patchHint?.required, id).toContain("owner");
+            expect(entry?.patchHint?.requiredFields?.owner?.enum, id).toEqual(["primary", "spouse"]);
+          }
+
+          const seHealthPatched = structuredClone(baseDraft) as Record<string, unknown>;
+          setNestedField(seHealthPatched, "seHealthInsurance", { owner: "spouse", premiumsPaidCents: dollars(claimDollars) });
+          const seHealthRes = calculateReturn(TaxReturnInputSchema.parse(seHealthPatched));
+          expect(seHealthRes.federal.individualBreaks?.seHealthInsurance?.deductionCents ?? 0).toBe(dollars(claimDollars));
+          expect(seHealthRes.federal.totalTaxCents).toBeLessThan(baseline.federal.totalTaxCents);
+
+          const seRetPatched = structuredClone(baseDraft) as Record<string, unknown>;
+          setNestedField(seRetPatched, "seRetirement", {
+            owner: "spouse",
+            planType: "solo_401k",
+            employerContributionCents: 0,
+            employeeDeferralCents: dollars(claimDollars),
+          });
+          const seRetRes = calculateReturn(TaxReturnInputSchema.parse(seRetPatched));
+          expect(seRetRes.federal.individualBreaks?.seRetirement?.deductionCents ?? 0).toBe(dollars(claimDollars));
+          expect(seRetRes.federal.totalTaxCents).toBeLessThan(baseline.federal.totalTaxCents);
+
+          const homeOfficePatched = structuredClone(baseDraft) as Record<string, unknown>;
+          setNestedField(homeOfficePatched, "homeOffice", { owner: "spouse", squareFeet });
+          const homeOfficeRes = calculateReturn(TaxReturnInputSchema.parse(homeOfficePatched));
+          expect(homeOfficeRes.federal.individualBreaks?.form8829?.deductionCents ?? 0).toBe(squareFeet * 500);
+          expect(homeOfficeRes.federal.totalTaxCents).toBeLessThan(baseline.federal.totalTaxCents);
+        },
+      ),
+      { numRuns: 10 },
+    );
+
+    const necDraft: TaxReturnInputDraft = {
+      taxYear: 2025,
+      filingStatus: "mfj",
+      state: "TX",
+      primaryAge: 40,
+      spouseAge: 40,
+      roundingMode: "wholeDollar",
+      federalDependentCredits: { dependents: [] },
+      form1099Necs: [{ id: "nec-spouse", owner: "spouse", payer: "Client LLC", box1NonemployeeCompensationCents: dollars(60_000) }],
+    };
+    const necBreaks = new Map(discoverFor(necDraft).map((b) => [b.id, b]));
+    expect(necBreaks.get("se_health_insurance")?.patchHint?.required).toContain("owner");
+    expect(necBreaks.get("se_health_insurance")?.question).toMatch(/\.owner to "spouse"/);
+    expect(necBreaks.get("se_retirement")?.patchHint?.required).toContain("owner");
+    expect(necBreaks.get("home_office")?.patchHint?.required).toContain("owner");
+  });
+
+  it("emits active Form 5695 cost fields in patchHint.required that produce positive credits across active tax years", () => {
+    fc.assert(
+      fc.property(
+        fc.constantFrom<2022 | 2023 | 2024 | 2025>(2022, 2023, 2024, 2025),
+        fc.integer({ min: 1_000, max: 10_000 }),
+        (taxYear, costDollars) => {
+          const baseDraft: TaxReturnInputDraft = {
+            taxYear,
+            filingStatus: "single",
+            state: "TX",
+            roundingMode: "wholeDollar",
+            federalDependentCredits: { dependents: [] },
+            w2s: [{ id: "w1", owner: "primary", employer: "Shop", box1WagesCents: dollars(90_000), box2FedWithheldCents: dollars(12_000) }],
+          };
+          const baseline = calculateReturn(TaxReturnInputSchema.parse(baseDraft));
+          const f5695Break = discoverFor(baseDraft).find((b) => b.id === "residential_energy_credits");
+          expect(f5695Break?.inputField).toBe("form5695");
+          const required = f5695Break?.patchHint?.required ?? [];
+          expect(required.length).toBeGreaterThan(0);
+
+          const allPatched = structuredClone(baseDraft) as Record<string, unknown>;
+          const allPayload: Record<string, number> = {};
+          for (const field of required) {
+            allPayload[field] = dollars(costDollars);
+          }
+          setNestedField(allPatched, "form5695", allPayload);
+          const allParsed = TaxReturnInputSchema.safeParse(allPatched);
+          expect(allParsed.success).toBe(true);
+          if (!allParsed.success) return;
+          const allRes = calculateReturn(allParsed.data);
+          expect(allRes.federal.individualBreaks?.form5695?.totalCreditCents ?? 0).toBeGreaterThan(0);
+          expect(allRes.federal.totalTaxCents).toBeLessThan(baseline.federal.totalTaxCents);
+
+          for (const field of required) {
+            const singlePatched = structuredClone(baseDraft) as Record<string, unknown>;
+            setNestedField(singlePatched, "form5695", { [field]: dollars(costDollars) });
+            const singleRes = calculateReturn(TaxReturnInputSchema.parse(singlePatched));
+            expect(singleRes.federal.individualBreaks?.form5695?.totalCreditCents ?? 0, `${taxYear}:${field}`).toBeGreaterThan(0);
+            expect(singleRes.federal.totalTaxCents, `${taxYear}:${field}`).toBeLessThan(baseline.federal.totalTaxCents);
+          }
+        },
+      ),
+      { numRuns: 12 },
+    );
+
+    const repealed2026Draft: TaxReturnInputDraft = {
+      taxYear: 2026,
+      filingStatus: "single",
+      state: "TX",
+      roundingMode: "wholeDollar",
+      federalDependentCredits: { dependents: [] },
+      w2s: [{ id: "w1", owner: "primary", employer: "Shop", box1WagesCents: dollars(90_000), box2FedWithheldCents: dollars(12_000) }],
+    };
+    expect(discoverFor(repealed2026Draft).find((b) => b.id === "residential_energy_credits")).toBeUndefined();
+  });
 });
