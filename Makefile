@@ -13,7 +13,7 @@ SEMGUARD_VERSION := 0.11.0
 SEMGUARD_INSTALL_DIR ?= $(HOME)/.local/bin
 SEMGUARD := $(shell ([ -x "$(SEMGUARD_INSTALL_DIR)/semguard" ] && echo "$(SEMGUARD_INSTALL_DIR)/semguard") || command -v semguard 2>/dev/null || echo "$(SEMGUARD_INSTALL_DIR)/semguard")
 
-.PHONY: install install-hooks install-ruff install-gitleaks install-semguard secret-scan secret-scan-staged typecheck check-biome lint lint-python lint-semguard format format-check lint-comments lint-duplicates lint-filesize lint-filesize-near lint-exports lint-schema-reachability lint-app-mount lint-wall-clock anchored-files build bundle-budget build-release test golden check check-static check-fast verify-all verify-release verify-export-gates verify-formal-states-txf verify-formal-z3 verify-formal-mutation eval eval-tcb serve dev e2e stage-forms fetch-forms cleanup-worktrees oracle-taxsim audit-pdf-visuals
+.PHONY: install install-hooks install-ruff install-gitleaks install-semguard secret-scan secret-scan-staged typecheck check-biome lint lint-python lint-semguard format format-check lint-comments lint-duplicates lint-filesize lint-filesize-near lint-exports lint-schema-reachability lint-app-mount lint-wall-clock anchored-files build bundle-budget build-release test golden check check-static check-fast check-active-docs check-coverage-tracker check-proof-sync-gate evidence-rollover verify-all verify-release verify-export-gates verify-formal-states-txf verify-formal-z3 verify-formal-mutation eval eval-tcb serve dev e2e stage-forms fetch-forms cleanup-worktrees oracle-taxsim audit-pdf-visuals
 
 install:
 	$(BUN) install
@@ -187,9 +187,8 @@ test:
 golden:
 	$(Q)$(BUN_RUN) golden
 
-.PHONY: check-active-docs check-coverage-tracker check-proof-sync-gate evidence-rollover
 check-active-docs:
-	$(BUN) --no-env-file scripts/verify/check-active-docs.ts
+	$(Q)$(BUN) --no-env-file scripts/verify/check-active-docs.ts
 
 check-coverage-tracker:
 	$(Q)$(BUN_RUN) check:coverage-tracker
@@ -224,33 +223,33 @@ FORMAL_DIR := formal
 FORMAL_PY := $(if $(wildcard $(FORMAL_DIR)/.venv/bin/python),$(FORMAL_DIR)/.venv/bin/python,python3)
 
 audit-pdf-visuals:
-	$(BUN) scripts/verify/audit-pdf-visuals.ts
+	$(Q)$(BUN) scripts/verify/audit-pdf-visuals.ts
 
 verify-export-gates:
-	$(BUN) scripts/verify/run-export-gates.ts --formal-dir $(FORMAL_DIR) --bun $(BUN) $(if $(SPECS),--spec $(SPECS))
+	$(Q)$(BUN) scripts/verify/run-export-gates.ts --formal-dir $(FORMAL_DIR) --bun $(BUN) $(if $(SPECS),--spec $(SPECS))
 
 verify-formal-states-txf:
-	$(BUN) scripts/verify/run-formal-states-txf.ts --formal-dir $(FORMAL_DIR) --bun $(BUN) $(if $(SPECS),--spec $(SPECS))
+	$(Q)$(BUN) scripts/verify/run-formal-states-txf.ts --formal-dir $(FORMAL_DIR) --bun $(BUN) $(if $(SPECS),--spec $(SPECS))
 
 verify-formal-z3:
-	PYTHONDONTWRITEBYTECODE=1 $(BUN) scripts/verify/run-formal-z3.ts --formal-dir $(FORMAL_DIR) --bun $(BUN) --python $(FORMAL_PY)
+	$(Q)PYTHONDONTWRITEBYTECODE=1 $(BUN) scripts/verify/run-formal-z3.ts --formal-dir $(FORMAL_DIR) --bun $(BUN) --python $(FORMAL_PY)
 
 # TS-side mutation fidelity: mutate src/tax/ operators on isolated temp copies; every live mutant must
 # fail the certified Z3 replay semantically (0 anchor-only kills; src/ is never modified).
 verify-formal-mutation:
-	PYTHONDONTWRITEBYTECODE=1 $(BUN) $(FORMAL_DIR)/mutation/coverage-manifest.ts --python $(FORMAL_PY)
-	PYTHONDONTWRITEBYTECODE=1 $(BUN) $(FORMAL_DIR)/mutation/check-mutation-fidelity.ts --python $(FORMAL_PY)
-	PYTHONDONTWRITEBYTECODE=1 $(BUN) $(FORMAL_DIR)/mutation/federal-conservation.ts $(FORMAL_PY)
+	$(Q)PYTHONDONTWRITEBYTECODE=1 $(BUN) $(FORMAL_DIR)/mutation/coverage-manifest.ts --python $(FORMAL_PY)
+	$(Q)PYTHONDONTWRITEBYTECODE=1 $(BUN) $(FORMAL_DIR)/mutation/check-mutation-fidelity.ts --python $(FORMAL_PY)
+	$(Q)PYTHONDONTWRITEBYTECODE=1 $(BUN) $(FORMAL_DIR)/mutation/federal-conservation.ts $(FORMAL_PY)
 
 # Domain tax-extraction eval harness. Offline by default; pass flags via EVAL_ARGS,
 # e.g. make eval EVAL_ARGS="--input cases.jsonl --json reports/eval.json"
 eval:
-	$(BUN) scripts/eval/eval-synthetic-colab.ts --smoke $(EVAL_ARGS)
+	$(Q)$(BUN) scripts/eval/eval-synthetic-colab.ts --smoke $(EVAL_ARGS)
 
 eval-tcb:
 	$(Q)$(BUN) scripts/eval/taxcalcbench/run-tcb.ts --tcb "$(TCB)" $(TCB_ARGS)
 
-serve: build
+serve:
 	$(BUN) src/server/local-server.ts
 
 dev: build
