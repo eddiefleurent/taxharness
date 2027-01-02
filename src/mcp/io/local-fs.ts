@@ -76,11 +76,36 @@ export function rollbackWrittenFiles(written: readonly WrittenFile[]): void {
   }
 }
 
-export function sanitizePacketError(err: unknown): string {
+export function formatWriteError(err: unknown, context: { target: string; existsHint?: string; fallback: string }): string {
   const code = errorCode(err);
-  if (code === "EEXIST")
-    return "Output file already exists in outputDir; refusing to overwrite. Pass overwrite: true to replace existing packet files.";
-  if (code === "ELOOP") return "Symlink rejected while writing filing packet.";
-  if (code === "EACCES" || code === "EPERM") return "Permission denied writing filing packet.";
-  return "Failed to generate or write filing packet.";
+  if (code === "ENOSPC" || code === "EDQUOT") {
+    return `No space left on device (disk full or quota exceeded) while writing ${context.target}. Free disk space and retry.`;
+  }
+  if (code === "EROFS") {
+    return `Read-only filesystem while writing ${context.target}. Choose a writable directory and retry.`;
+  }
+  if (code === "EMFILE" || code === "ENFILE") {
+    return `Too many open files while writing ${context.target}. Close unused files or raise the file-descriptor limit and retry.`;
+  }
+  if (code === "EEXIST") {
+    return context.existsHint ?? `Output file already exists for ${context.target}; refusing to overwrite.`;
+  }
+  if (code === "ENOENT") {
+    return `Parent directory does not exist for ${context.target}.`;
+  }
+  if (code === "ELOOP") {
+    return `Symlink rejected while writing ${context.target}.`;
+  }
+  if (code === "EACCES" || code === "EPERM") {
+    return `Permission denied writing ${context.target}.`;
+  }
+  return context.fallback;
+}
+
+export function sanitizePacketError(err: unknown): string {
+  return formatWriteError(err, {
+    target: "filing packet",
+    existsHint: "Output file already exists in outputDir; refusing to overwrite. Pass overwrite: true to replace existing packet files.",
+    fallback: "Failed to generate or write filing packet.",
+  });
 }

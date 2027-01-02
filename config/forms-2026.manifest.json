@@ -134,7 +134,8 @@
       "az_140x": "AZ",
       "wi_schedule_ar": "WI",
       "ga_500x": "GA",
-      "ia_102": "IA"
+      "ia_102": "IA",
+      "md_502x": "MD"
     },
     "packetSources": {
       "fullYear": [
@@ -876,6 +877,13 @@
       "category": "state_official",
       "url": "https://revenue.nebraska.gov/sites/default/files/doc/tax-forms/2026/f_1040n_schs.pdf",
       "sha256": "eeaec4a4a380a362d45dcd2dc7a51b2d49affdb0dd0ca9149c951f1a27bb133c"
+    },
+    "md_502x": {
+      "file": "states/md_502x.pdf",
+      "jurisdiction": "MD",
+      "category": "state_amendment",
+      "url": "https://www.marylandcomptroller.gov/content/dam/mdcomp/tax/forms/2026/502x.pdf",
+      "sha256": "96e6f089e0eda0a5a42dd8d21445b33f6d50a36aabb81ee2ef88480cd7cb9a5f"
     }
   }
 }
