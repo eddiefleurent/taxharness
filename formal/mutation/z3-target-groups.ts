@@ -30,7 +30,10 @@ export const STATE_BRACKETS_CLOSURE_TARGETS = [
 ] as const;
 
 export const STATE_SHARED_TARGETS = [
+  "src/tax/states/apportionment-input-conflict.ts",
   "src/tax/states/apportionment-ratio.ts",
+  "src/tax/states/apportionment-summary.ts",
+  "src/tax/states/apportionment.ts",
   "src/tax/states/brackets.ts",
   "src/tax/states/casualty-loss.ts",
   "src/tax/states/community-property.ts",
