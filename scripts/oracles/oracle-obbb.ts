@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { z } from "zod";
@@ -49,11 +49,21 @@ function main(): number {
   }
 
   const out = values.out ?? "reports/oracle-obbb";
+  const inputFile = "policyengine-input.json";
+  const outputFile = "policyengine-output.json";
+  const comparisonFile = "comparison.json";
+  const inputPath = join(out, inputFile);
+  if (
+    values.external !== undefined &&
+    (resolve(values.external) === resolve(inputPath) ||
+      (existsSync(values.external) && existsSync(inputPath) && realpathSync(values.external) === realpathSync(inputPath)))
+  ) {
+    throw new Error(`--external cannot point to the generated ${inputFile} file`);
+  }
   const write = (file: string, data: unknown) => writeFileSync(join(out, file), JSON.stringify(data, null, 2));
   const vectors = generateObbbVectors();
   const inputs = vectors.map(({ taxsimid, draft }) => mapToPolicyEngineObbb(draft, taxsimid));
   mkdirSync(out, { recursive: true });
-  const inputFile = "policyengine-input.json";
   write(inputFile, inputs);
   if (!values.live && values.external === undefined) {
     write(
@@ -64,10 +74,13 @@ function main(): number {
     return 0;
   }
 
+  if (values.live) {
+    rmSync(join(out, outputFile), { force: true });
+    rmSync(join(out, comparisonFile), { force: true });
+  }
   const raw = (() => {
     if (values.external !== undefined) return readFileSync(values.external, "utf8");
     const interpreter = values.python ?? process.env.POLICYENGINE_PYTHON ?? "reports/oracle-venv/bin/python";
-    const inputPath = join(out, inputFile);
     const rows = parseExternalOutput(pythonOutput(interpreter, "./run_policyengine.py", inputPath));
     const medicare = z
       .record(z.string(), money)
@@ -87,7 +100,6 @@ function main(): number {
       `Expected ${vectors.length} distinct PolicyEngine result IDs; received ${external.length} rows and ${byId.size} distinct IDs`,
     );
   }
-  if (values.live) write("policyengine-output.json", external);
   const comparisons = vectors.map(({ taxsimid, profile, draft }) => {
     const year = draft.taxYear;
     const row = byId.get(taxsimid);
@@ -120,7 +132,8 @@ function main(): number {
     knownDifferences: checks.filter(({ status }) => status === "policyengine_divergence").length,
     outliers,
   };
-  write("comparison.json", { tolerance, ...summary, comparisons });
+  if (values.live) write(outputFile, external);
+  write(comparisonFile, { tolerance, ...summary, comparisons });
   console.log(JSON.stringify(summary));
   return outliers.length > 0 ? 1 : 0;
 }
