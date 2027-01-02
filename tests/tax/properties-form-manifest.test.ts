@@ -233,7 +233,7 @@ describe("single declarative PDF form manifest invariants", () => {
       "ne_1040n_sch3",
     ]);
     expect(stateCredit2026).toEqual(["ca_540_s", "ny_it112r"]);
-    expect(stateAmendment2026).toEqual(["az_140x", "wi_schedule_ar", "ga_500x", "ia_102", "ca_schx"]);
+    expect(stateAmendment2026).toEqual(["az_140x", "wi_schedule_ar", "ga_500x", "ia_102", "md_502x", "ca_schx"]);
     expect(voucher2026).toContain("f4868");
     expect(Object.keys(manifest2026.states)).toEqual([
       "NJ",
