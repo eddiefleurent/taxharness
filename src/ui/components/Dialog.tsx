@@ -1,5 +1,5 @@
 import { type ReactNode, type RefObject, useEffect, useRef } from "react";
-import { getVisibleFocusableElements, lockBodyScroll, trapModalTabKey } from "./modal-helpers.js";
+import { getVisibleFocusableElements, lockBodyScroll, trapModalTabKey } from "./modal-isolation.js";
 import "./dialog.css";
 
 const INITIAL_FIELD = "input:not([disabled]):not([type=hidden]), textarea:not([disabled]):not([readonly]), select:not([disabled])";

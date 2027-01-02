@@ -1,6 +1,6 @@
 import { type ComponentProps, type CSSProperties, type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import type { LazyModuleLoader } from "../components/LazyBoundary.js";
-import { hasOpenModal, MODAL_DIALOG_SELECTOR } from "../components/modal-helpers.js";
+import { hasOpenModal, MODAL_DIALOG_SELECTOR } from "../components/modal-isolation.js";
 import { WorkspaceLazyBoundary } from "../components/WorkspaceLazyBoundary.js";
 import type { BrowserPdf } from "../shared/PdfSourceLink.js";
 import { type MobileSheetSize, PdfViewerProvider, usePdfViewer } from "../shared/pdf-viewer-context.js";

@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { hasOpenModal } from "../components/modal-helpers.js";
+import { hasOpenModal } from "../components/modal-isolation.js";
 
 function shouldDeferToNativeUndo(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;

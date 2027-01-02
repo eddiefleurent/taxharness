@@ -3,7 +3,7 @@ import type { LineProvenance } from "../../tax/index.js";
 import { traceRelations } from "../shared/form-preview-model.js";
 import { formatCents } from "../shared/format-cents.js";
 import { factEditTarget, lineEditTargets } from "../shared/provenance-edit-targets.js";
-import { lockBodyScroll, trapModalTabKey } from "./modal-helpers.js";
+import { lockBodyScroll, trapModalTabKey } from "./modal-isolation.js";
 import { PaginatedFactList } from "./PaginatedFactList.js";
 import { Button } from "./primitives.js";
 import "./glassbox-drawer.css";
