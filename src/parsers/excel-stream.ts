@@ -1,5 +1,5 @@
 import type { CapitalLot, Form1099Div, Form1099Int } from "../tax/core/schemas.js";
-import { isCapitalHeaderRow } from "./broker-csv.js";
+import { isCapitalOr1099DaHeaderRow } from "./broker-csv.js";
 import { allowsSubCentLots } from "./broker-csv-checks.js";
 import {
   applySectionBanner,
@@ -97,7 +97,7 @@ export function createExcelWorkbookConsumer(options: ExcelImportOptions = {}) {
     const hasNumericProceeds = activeProceedsCell !== "" && typeof parseMoneyOrNull(activeProceedsCell, allowSubCent) === "number";
     const hasNumericBasis = activeBasisCell !== "" && typeof parseMoneyOrNull(activeBasisCell, allowSubCent) === "number";
     const hasSoldDate = activeSoldCell !== "" && isDateLikeCell(activeSoldCell);
-    const isHeader = filledCount >= 3 && !hasNumericProceeds && isCapitalHeaderRow(row);
+    const isHeader = filledCount >= 3 && !hasNumericProceeds && isCapitalOr1099DaHeaderRow(row);
     const singleTextRow = !hasError && filledCount === 1 && parseMoneyOrNull(firstFilled) === undefined;
     const skipBanner =
       hasNumericProceeds && filledCount > 1 && (!YEAR_CELL_RE.test(activeProceedsCell.trim()) || hasNumericBasis || hasSoldDate);

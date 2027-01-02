@@ -30,7 +30,14 @@ import {
 import { cappedGainWarning, createConsolidatedWarningTracker, truncateColLabel } from "./broker-csv-consolidated-warnings.js";
 import { createIbkrCsvAccumulator, isIbkrMultiSectionRow } from "./broker-csv-ibkr.js";
 import { parseAccountIdCell } from "./broker-dialect-values.js";
-import { type BrokerDialect, columnsFor, detectBrokerDialect, isSplitGainsSummary, normalizeHeader } from "./broker-dialects.js";
+import {
+  type BrokerDialect,
+  columnsFor,
+  detectBrokerDialect,
+  isSplitGainsSummary,
+  isSummaryLabel,
+  normalizeHeader,
+} from "./broker-dialects.js";
 import { incomeIdentity } from "./income-identity.js";
 
 export { createConsolidated1099Detector, isConsolidated1099Csv } from "./broker-csv-consolidated-cells.js";
@@ -203,6 +210,10 @@ export function createConsolidatedCsvAccumulator(
         warningTracker.push(`${label}: skipped unrecognized row in 1099-DIV section`);
         return;
       }
+      if (isSummaryLabel(resolvePayerAt(row, activeDivCols, ""))) {
+        warningTracker.push(`${label}: skipped a total row in 1099-DIV section`);
+        return;
+      }
       try {
         const cols = activeDivCols;
         const box1a = moneyOrZero(cellAt(row, cols.box1a));
@@ -254,6 +265,10 @@ export function createConsolidatedCsvAccumulator(
     if (activeKind === "int" && activeIntCols) {
       if (tag !== CONSOLIDATED_INT_TAG || row.length < 4) {
         warningTracker.push(`${label}: skipped unrecognized row in 1099-INT section`);
+        return;
+      }
+      if (isSummaryLabel(resolvePayerAt(row, activeIntCols, ""))) {
+        warningTracker.push(`${label}: skipped a total row in 1099-INT section`);
         return;
       }
       try {

@@ -1,26 +1,12 @@
-import type { CapitalLot } from "../tax/core/schemas.js";
 import { createAcquisitionCsvAccumulator } from "./acquisition-csv.js";
-import {
-  type ActiveSection,
-  type CapitalCsvResult,
-  type CapitalRowsOptions,
-  createActiveSection,
-  inferDefaultSource,
-} from "./broker-csv-checks.js";
+import type { CapitalCsvResult, CapitalRowsOptions } from "./broker-csv-checks.js";
 import { type ConsolidatedRetry, createConsolidatedCsvAccumulator, isConsolidated1099Csv } from "./broker-csv-consolidated.js";
 import { createIbkrCsvAccumulator, isIbkrMultiSectionCsv } from "./broker-csv-ibkr.js";
 import { parseCapitalLotRow } from "./broker-csv-lot-row.js";
+import { createCsvPrescanner, createCsvSectionProcessor } from "./broker-csv-sections.js";
 import { parseCapitalCsvStream } from "./broker-csv-stream.js";
-import {
-  BASIS_HEADER_SET,
-  columnsFor,
-  DESCRIPTION_HEADER_SET,
-  detectBrokerDialect,
-  isSplitGainsSummary,
-  normalizeHeader,
-  PROCEEDS_HEADER_SET,
-} from "./broker-dialects.js";
-import { findIbkrOrderAssetCategories, findIbkrOrderCategoriesByHeader } from "./ibkr-cent-total.js";
+import { BASIS_HEADER_SET, DA_FORM_HEADERS, DESCRIPTION_HEADER_SET, normalizeHeader, PROCEEDS_HEADER_SET } from "./broker-dialects.js";
+import { findIbkrOrderCategoriesByHeader } from "./ibkr-cent-total.js";
 import { enforceRowsBounds, resolveParserBounds } from "./row-limit.js";
 
 export { type ActiveSection, type CapitalCsvResult, type CapitalRowsOptions, createActiveSection } from "./broker-csv-checks.js";
@@ -36,36 +22,46 @@ function hasAsciiLetter(value: string): boolean {
   return false;
 }
 
-export function isCapitalHeaderRow(row: string[]): boolean {
+function matchesCapitalHeaderRow(row: string[], allow1099DaWithoutBasis: boolean): boolean {
   let hasDescription = false;
   let hasProceeds = false;
   let hasBasis = false;
+  let has1099DaFormHeader = false;
   let hasCurrency = false;
   let hasCurrencyDate = false;
   for (let i = 0; i < row.length; i++) {
     const cell = row[i];
-    if (!cell || cell.length < 4) continue;
+    if (!cell || cell.length < 3) continue;
     const c0 = cell.charCodeAt(0);
     const c1 = cell.charCodeAt(1);
     if (c0 >= 48 && c0 <= 57 && c1 >= 48 && c1 <= 57) continue;
     if (!hasAsciiLetter(cell)) continue;
     const normalized = normalizeHeader(cell);
-    if (normalized.length < 4) continue;
+    if (normalized.length < 3) continue;
     if (!hasDescription && DESCRIPTION_HEADER_SET.has(normalized)) hasDescription = true;
     if (!hasProceeds && PROCEEDS_HEADER_SET.has(normalized)) hasProceeds = true;
     if (!hasBasis && BASIS_HEADER_SET.has(normalized)) hasBasis = true;
+    if (allow1099DaWithoutBasis && !has1099DaFormHeader && DA_FORM_HEADERS.has(normalized)) has1099DaFormHeader = true;
     if (!hasDescription) {
       if (normalized === "currency") hasCurrency = true;
       else if (normalized === "datereceived" || normalized === "datedisposed") hasCurrencyDate = true;
       if (hasCurrency && hasCurrencyDate) hasDescription = true;
     }
-    if (hasDescription && hasProceeds && hasBasis) return true;
+    if (hasDescription && hasProceeds && (hasBasis || has1099DaFormHeader)) return true;
   }
   return false;
 }
 
+export function isCapitalHeaderRow(row: string[]): boolean {
+  return matchesCapitalHeaderRow(row, false);
+}
+
+export function isCapitalOr1099DaHeaderRow(row: string[]): boolean {
+  return matchesCapitalHeaderRow(row, true);
+}
+
 export function parseCapitalCsv(input: string, broker: string, filename = "", options: CapitalRowsOptions = {}): CapitalCsvResult {
-  return parseCapitalCsvStream(input, broker, filename, options, { isHeaderRow: isCapitalHeaderRow, parseRow: parseCapitalLotRow });
+  return parseCapitalCsvStream(input, broker, filename, options, { isHeaderRow: isCapitalOr1099DaHeaderRow, parseRow: parseCapitalLotRow });
 }
 
 export function parseCapitalRows(rows: string[][], broker: string, filename = "", options: CapitalRowsOptions = {}): CapitalCsvResult {
@@ -101,8 +97,13 @@ export function parseCapitalRows(rows: string[][], broker: string, filename = ""
     const retryHeaders = first.retryCryptoHeaders();
     return retryHeaders.size > 0 ? feed(retryHeaders).finalize() : first.finalize();
   }
-  const header = rows.findIndex(isCapitalHeaderRow);
-  if (header < 0) {
+  const prescanner = createCsvPrescanner(isCapitalOr1099DaHeaderRow);
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i];
+    if (row) prescanner.onRow(row, i);
+  }
+  const prescan = prescanner.result();
+  if (prescan.firstHeaderIndex < 0) {
     const acquisitions = createAcquisitionCsvAccumulator(broker, options);
     rows.forEach(acquisitions.onRow);
     const parsed = acquisitions.finalize();
@@ -110,33 +111,12 @@ export function parseCapitalRows(rows: string[][], broker: string, filename = ""
     throw new Error(`${kind} missing required columns (description, proceeds, cost basis)`);
   }
 
-  const firstHeaders = rows[header] ?? [];
-  const firstCols = columnsFor(firstHeaders);
-  if (isSplitGainsSummary(firstCols)) throw new Error(`${kind} contains position totals. Export the individual tax lots.`);
-
-  const orderAssetCategories = findIbkrOrderAssetCategories(rows, header + 1, firstHeaders);
-  const primarySection = createActiveSection(
-    firstHeaders,
-    firstCols,
-    broker,
-    inferDefaultSource(firstCols, firstHeaders, rows, broker, filename, options.source, header + 1),
-    false,
-    orderAssetCategories,
-    filename,
-  );
-  const dialect = detectBrokerDialect(firstHeaders, broker, filename);
-  const capitalLots: CapitalLot[] = [];
-  const warnings: string[] = [];
-  const warnedMissingCoverage = new Set<ActiveSection>();
-
-  const normalizeNegativeBasis = dialect === "ibkr";
-  for (let i = header + 1; i < rows.length; i++) {
-    const row = rows[i] ?? [];
-    if (row.every((field) => !field)) continue;
-    parseCapitalLotRow(row, i, primarySection, broker, options, normalizeNegativeBasis, capitalLots, warnings, warnedMissingCoverage);
+  const processor = createCsvSectionProcessor(broker, filename, options, isCapitalOr1099DaHeaderRow, parseCapitalLotRow, prescan);
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i];
+    if (row) processor.onRow(row, i);
   }
-
-  return { capitalLots, warnings, dialect };
+  return processor.finalize();
 }
 
 export const parseBrokerCsv = (input: string, broker = "Brokerage"): CapitalCsvResult => parseCapitalCsv(input, broker);

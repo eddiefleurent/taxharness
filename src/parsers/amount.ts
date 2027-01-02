@@ -1,16 +1,43 @@
 const MAX_SAFE_CENTS = BigInt(Number.MAX_SAFE_INTEGER);
+const UNSIGNED_AMOUNT_RE = /^((?:\d{1,3}(?:,\d{3})+|\d+)?)(?:\.(\d+))?$/;
 
 export function parseMoneyCents(raw: string, roundFractionalCents = false): number | null {
-  let value = raw.trim();
+  let value = raw.trim().replace(/\u2212/g, "-");
   if (value === "" || value === "$") return null;
 
-  const parentheses = value.startsWith("(") && value.endsWith(")");
-  if (parentheses) value = value.slice(1, -1).trim();
-  const match = /^(?:([+-])\$?|\$([+-]?))?((?:\d{1,3}(?:,\d{3})+|\d+)?)(?:\.(\d+))?$/.exec(value);
-  if (!match || (!match[3] && !match[4]) || (parentheses && (match[1] || match[2]))) {
+  let negative = false;
+  let parentheses = false;
+  if (value.startsWith("(") && value.endsWith(")")) {
+    parentheses = true;
+    negative = true;
+    value = value.slice(1, -1).trim();
+    if (value.startsWith("$")) value = value.slice(1).trim();
+  } else if (value.startsWith("$")) {
+    const rest = value.slice(1).trim();
+    if (rest.startsWith("(") && rest.endsWith(")")) {
+      parentheses = true;
+      negative = true;
+      value = rest.slice(1, -1).trim();
+    } else if (rest.startsWith("-") || rest.startsWith("+")) {
+      negative = rest.charCodeAt(0) === 45;
+      value = rest.slice(1).trim();
+    } else {
+      value = rest;
+    }
+  } else if (value.startsWith("-") || value.startsWith("+")) {
+    negative = value.charCodeAt(0) === 45;
+    value = value.slice(1).trim();
+    if (value.startsWith("$")) value = value.slice(1).trim();
+  }
+
+  if (parentheses && (value.startsWith("-") || value.startsWith("+") || value.startsWith("$"))) {
     throw new Error("Invalid dollar amount");
   }
-  const [, leadingSign, currencySign, whole = "", fraction = ""] = match;
+  const match = UNSIGNED_AMOUNT_RE.exec(value);
+  if (!match || (!match[1] && !match[2])) {
+    throw new Error("Invalid dollar amount");
+  }
+  const [, whole = "", fraction = ""] = match;
   let end = fraction.length;
   while (end > 0 && fraction.charCodeAt(end - 1) === 48) end--;
   const trimmedFraction = fraction.slice(0, end);
@@ -22,7 +49,7 @@ export function parseMoneyCents(raw: string, roundFractionalCents = false): numb
   if (roundedBig > MAX_SAFE_CENTS) throw new Error("Dollar amount exceeds the safe cent range");
   const rounded = Number(roundedBig);
   if (rounded === 0) return 0;
-  return parentheses || leadingSign === "-" || currencySign === "-" ? -rounded : rounded;
+  return negative ? -rounded : rounded;
 }
 
 export function requiredMoneyCents(raw: string, roundFractionalCents = false): number {

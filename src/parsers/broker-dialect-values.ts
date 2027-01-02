@@ -118,11 +118,24 @@ export function reportingBox(raw: string): ReportingBoxLetter | undefined {
   const trimmed = raw.trim();
   if (!trimmed) return undefined;
   const prefixed =
-    /^(?:(?:(?:form\s+)?8949|1099[\s-]*(?:b|da)|part\s+(?:i{1,2}|[12]))[\s,:-]+)*(?:box|code|category)[\s:-]+([a-l])\b/i.exec(trimmed);
+    /^(?:(?:(?:form\s+)?8949|1099[\s-]*(?:b|da)|part\s+(?:i{1,2}|[12]))[\s,:-]+)*(?:box[\s:-]*|(?:code|category)[\s:-]+)([a-l])\b/i.exec(
+      trimmed,
+    );
   if (prefixed) return REPORTING_BOX_LETTERS[(prefixed[1] ?? "").toUpperCase()];
-  const contextual = /(?:^|[\s(:,-])(?:box|code|category)[\s:-]+([a-l])(?:\s*[)\],.;:-]|\s*$)/i.exec(trimmed);
+  const compactForm = /^(?:(?:form\s+)?8949|1099[\s-]*(?:b|da))[\s:-]*([a-l])(?:\s*[-–—:(].*|\s*$)/i.exec(trimmed);
+  if (compactForm) return REPORTING_BOX_LETTERS[(compactForm[1] ?? "").toUpperCase()];
+  const contextual = /(?:^|[\s(:,-])(?:box[\s:-]*|(?:code|category)[\s:-]+)([a-l])(?:\s*[)\],.;:-]|\s*$)/i.exec(trimmed);
   if (contextual) return REPORTING_BOX_LETTERS[(contextual[1] ?? "").toUpperCase()];
-  const bare = /^(?:(?:(?:form\s+)?8949|1099[\s-]*(?:b|da))[\s:-]+)?([a-l])(?:\s*[-–—:(].*|\s*$)/i.exec(trimmed);
+  const parenContextual =
+    /(?:(?:form\s+)?8949|1099[\s-]*(?:b|da)|part\s+(?:i{1,2}|[12])|box|code|category)[\s,:;-]*\(\s*([a-l])\s*\)(?:\s*$|\s*[-–—:,])/i.exec(
+      trimmed,
+    );
+  if (parenContextual) return REPORTING_BOX_LETTERS[(parenContextual[1] ?? "").toUpperCase()];
+  const parenTerm = /\b(?:short|long)[\s-]*term\b[^()]*\(\s*([a-l])\s*\)\s*$/i.exec(trimmed);
+  if (parenTerm) return REPORTING_BOX_LETTERS[(parenTerm[1] ?? "").toUpperCase()];
+  const bare = /^([a-l])(?:\s*[-–—:(].*|\s+(?:short|long|covered|non[\s-]*covered|basis|not\s+reported|unreported|digital)\b.*|\s*$)/i.exec(
+    trimmed,
+  );
   return bare ? REPORTING_BOX_LETTERS[(bare[1] ?? "").toUpperCase()] : undefined;
 }
 
@@ -183,6 +196,57 @@ export function coveredStatusFromNoncovered(value: string): boolean | undefined 
   return undefined;
 }
 
+const SEMANTIC_BROKER_REPORTED_LABELS = new Set([
+  "broker",
+  "brokerreported",
+  "reported",
+  "reportedon1099da",
+  "reportedon1099b",
+  "reportedtoirs",
+  "1099da",
+  "1099b",
+  "issued",
+  "1099daissued",
+  "1099bissued",
+  "exchange",
+  "custodial",
+]);
+
+const SEMANTIC_NON_BROKER_LABELS = new Set([
+  "nonbroker",
+  "notbroker",
+  "notbrokerreported",
+  "nonbrokertransaction",
+  "notreported",
+  "notreportedon1099da",
+  "notreportedon1099b",
+  "unreported",
+  "selfcustody",
+  "selfcustodied",
+  "defi",
+  "wallet",
+  "noncustodial",
+  "notissued",
+  "no1099da",
+  "no1099b",
+  "p2p",
+  "peer2peer",
+]);
+
+export function brokerReportedStatus(value: string): boolean | undefined {
+  const label = normalizeHeader(value);
+  if (SEMANTIC_BROKER_REPORTED_LABELS.has(label) || BOOLEAN_TRUE_LABELS.has(label)) return true;
+  if (SEMANTIC_NON_BROKER_LABELS.has(label) || BOOLEAN_FALSE_LABELS.has(label)) return false;
+  return undefined;
+}
+
+export function brokerReportedStatusFromNonBroker(value: string): boolean | undefined {
+  const label = normalizeHeader(value);
+  if (SEMANTIC_BROKER_REPORTED_LABELS.has(label) || BOOLEAN_FALSE_LABELS.has(label)) return true;
+  if (SEMANTIC_NON_BROKER_LABELS.has(label) || BOOLEAN_TRUE_LABELS.has(label)) return false;
+  return undefined;
+}
+
 const MONTHS: Record<string, string> = {
   jan: "01",
   feb: "02",
@@ -217,6 +281,11 @@ export function normalizeDateCell(raw: string): string {
     const candidate = `${isoSlash[1]}-${(isoSlash[2] ?? "").padStart(2, "0")}-${(isoSlash[3] ?? "").padStart(2, "0")}`;
     if (parseDate(candidate)) return candidate;
   }
+  const isoDot = /^(\d{4})\.(\d{1,2})\.(\d{1,2})$/.exec(trimmed);
+  if (isoDot) {
+    const candidate = `${isoDot[1]}-${(isoDot[2] ?? "").padStart(2, "0")}-${(isoDot[3] ?? "").padStart(2, "0")}`;
+    if (parseDate(candidate)) return candidate;
+  }
   const usTs =
     /^(\d{1,2}[/-]\d{1,2}[/-](?:\d{2}|\d{4}))[\s,;]+\d{1,2}:\d{2}(?::\d{2})?(?:\.\d+)?(?:\s*(?:AM|PM))?(?:\s*[A-Z]{2,4}(?:\s*[+-]\d{2}:?\d{2})?)?$/i.exec(
       trimmed,
@@ -227,27 +296,59 @@ export function normalizeDateCell(raw: string): string {
     const candidate = `${compact[1]}-${compact[2]}-${compact[3]}`;
     if (parseDate(candidate)) return candidate;
   }
-  const dmyWord = /^(\d{1,2})[\s-]+([A-Za-z]{3})[A-Za-z]*[\s,-]+(\d{4})$/.exec(trimmed);
+  const expandTwoDigitYear = (yearText: string): string => {
+    if (yearText.length === 4) return yearText;
+    const n = Number(yearText);
+    return String(n < 70 ? 2000 + n : 1900 + n);
+  };
+  const dmyWord =
+    /^(\d{1,2})[\s-]+([A-Za-z]{3})[A-Za-z]*[\s,-]+(\d{2}|\d{4})(?:[\s,;]+\d{1,2}:\d{2}(?::\d{2})?(?:\.\d+)?(?:\s*(?:AM|PM))?(?:\s*(?:Z|[+-]\d{2}:?\d{2}|[A-Z]{2,4}))?)?$/i.exec(
+      trimmed,
+    );
   if (dmyWord) {
     const month = MONTHS[(dmyWord[2] ?? "").toLowerCase()];
     if (month) {
-      const candidate = `${dmyWord[3]}-${month}-${(dmyWord[1] ?? "").padStart(2, "0")}`;
+      const candidate = `${expandTwoDigitYear(dmyWord[3] ?? "")}-${month}-${(dmyWord[1] ?? "").padStart(2, "0")}`;
       if (parseDate(candidate)) return candidate;
     }
   }
-  const mdyWord = /^([A-Za-z]{3})[A-Za-z]*\.?\s+(\d{1,2}),?\s+(\d{4})$/.exec(trimmed);
+  const mdyWord =
+    /^([A-Za-z]{3})[A-Za-z]*\.?\s+(\d{1,2}),?\s+(\d{2}|\d{4})(?:[\s,;]+\d{1,2}:\d{2}(?::\d{2})?(?:\.\d+)?(?:\s*(?:AM|PM))?(?:\s*(?:Z|[+-]\d{2}:?\d{2}|[A-Z]{2,4}))?)?$/i.exec(
+      trimmed,
+    );
   if (mdyWord) {
     const month = MONTHS[(mdyWord[1] ?? "").toLowerCase()];
     if (month) {
-      const candidate = `${mdyWord[3]}-${month}-${(mdyWord[2] ?? "").padStart(2, "0")}`;
+      const candidate = `${expandTwoDigitYear(mdyWord[3] ?? "")}-${month}-${(mdyWord[2] ?? "").padStart(2, "0")}`;
       if (parseDate(candidate)) return candidate;
     }
   }
   return trimmed;
 }
 
-const TOTAL_ROW =
-  /^(?:(?:grand|all\s+accounts?|short[\s-]*term|long[\s-]*term|total\s+short[\s-]*term|total\s+long[\s-]*term)\s+)?(?:(?:covered|non[\s-]*covered|uncovered|box\s+[a-l])\s+)?(?:sub[\s-]*)?totals?\b/i;
+const SUMMARY_PREFIX_TOTAL =
+  /^(?:sub[\s-]*)?totals?(?:$|\s*[:\-–—(]|\s+(?:for|of|all|short|long|st|lt|covered|non[\s-]*covered|uncovered|non[\s-]*broker|box|code|category|1099|digital|crypto|realized|gain|proceeds|basis|transactions?|lots?|sales?|dispositions?|disposals?|dividends?|interest)\b)/i;
+const SUMMARY_SUFFIX_RE = /(?:^|\s+)(?:sub[\s-]*)?(?:totals?|summary)$/i;
+const SUMMARY_QUALIFIER_WORDS = new Set(
+  "grand net overall report statement account accounts all section category short long term shortterm longterm st lt covered noncovered uncovered non broker nonbroker 1099 1099b 1099da 1099div 1099int form 8949 b da div int digital asset assets crypto cryptocurrency realized gain gains loss losses and or box code a c d e f g h i j k l total totals sub subtotal summary transactions lots sales dispositions securities holdings dividends interest".split(
+    " ",
+  ),
+);
+
+export function isSummaryLabel(raw: string): boolean {
+  const trimmed = raw.trim().replace(/\s*:\s*$/, "");
+  if (!trimmed || trimmed.length > 120) return false;
+  if (SUMMARY_PREFIX_TOTAL.test(trimmed)) return true;
+  const base = trimmed.replace(/\s*\([^)]{1,32}\)\s*$/, "").trim();
+  if (!SUMMARY_SUFFIX_RE.test(base)) return false;
+  const prefix = base.replace(SUMMARY_SUFFIX_RE, "").trim();
+  if (!prefix) return true;
+  const tokens = prefix
+    .toLowerCase()
+    .split(/[\s/,:;\-–—()]+/)
+    .filter(Boolean);
+  return tokens.length > 0 && tokens.every((token) => SUMMARY_QUALIFIER_WORDS.has(token) || /^\d{4}$/.test(token));
+}
 
 const SUMMARY_RECORD_TYPE = /^(?:total|totals|subtotal|grandtotal|summary)$/;
 export const OPTIONAL_PLACEHOLDER = /^(?:--?|—|–|n\/?a|none|unknown|not available)$/i;
@@ -264,11 +365,11 @@ export function normalizeOptionalPlaceholder(raw: string, column: "box" | "cover
   if (column === "coverage" && coveredStatus(raw) !== undefined) return raw;
   return OPTIONAL_PLACEHOLDER.test(raw.trim()) ? "" : raw;
 }
-const hasDateCell = (value: string): boolean => value.trim() !== "" && !OPTIONAL_PLACEHOLDER.test(value.trim());
+export const hasDateCell = (value: string): boolean => value.trim() !== "" && !OPTIONAL_PLACEHOLDER.test(value.trim());
 
 export function isTotalOrSummaryRow(description: string, recordType: string, acquired: string, sold: string): boolean {
   if (SUMMARY_RECORD_TYPE.test(normalizeHeader(recordType)) && !hasDateCell(acquired) && !hasDateCell(sold)) return true;
-  return TOTAL_ROW.test(description.trim()) && !hasDateCell(acquired) && !hasDateCell(sold);
+  return isSummaryLabel(description) && !hasDateCell(acquired) && !hasDateCell(sold);
 }
 
 const CRYPTO_INCOME_TYPE =

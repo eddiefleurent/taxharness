@@ -24,6 +24,8 @@ export interface CapitalColumns {
   covered: number;
   box: number;
   noncovered: number;
+  brokerReported: number;
+  nonBroker: number;
   codes: number;
   adjustment: number;
   gain: number;
