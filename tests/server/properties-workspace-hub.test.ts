@@ -250,6 +250,72 @@ describe("Returns Hub lineage and containment rules", () => {
     expect(lstatSync(join(root, entry.workspaceId)).isSymbolicLink()).toBe(true);
   });
 
+  it("deletes corrupt return workspaces while respecting .lock and preserving siblings and symlink targets", () => {
+    const corruptArb = fc
+      .record({
+        revisionsMode: fc.constantFrom("valid" as const, "file" as const, "symlink" as const),
+        journalMode: fc.constantFrom("none" as const, "dir" as const, "symlink" as const),
+        invalidMeta: fc.boolean(),
+        siblingWages: fc.integer({ min: 0, max: 10_000_000 }),
+      })
+      .filter((c) => c.revisionsMode !== "valid" || c.journalMode !== "none" || c.invalidMeta);
+
+    fc.assert(
+      fc.property(corruptArb, ({ revisionsMode, journalMode, invalidMeta, siblingWages }) => {
+        const root = tempRoot();
+        const h = createHousehold(root, "Home", NOW).id;
+        const sibling = createHubReturn(root, {
+          householdId: h,
+          taxYear: 2024,
+          label: "Sibling",
+          input: sampleInput(2024, siblingWages),
+          now: NOW,
+        });
+        const target = createHubReturn(root, { householdId: h, taxYear: 2025, label: "Corrupt", input: sampleInput(2025, 99), now: NOW });
+        const targetDir = join(root, target.workspaceId);
+        const outside = join(root, "..", `outside-${target.workspaceId}`);
+        const outsideDir = join(outside, "dir");
+        const outsideFile = join(outside, "sentinel.json");
+        mkdirSync(outsideDir, { recursive: true });
+        writeFileSync(join(outsideDir, "sentinel.txt"), "keep-dir");
+        writeFileSync(outsideFile, "keep-file");
+
+        if (revisionsMode === "file") {
+          rmSync(join(targetDir, "revisions"), { recursive: true, force: true });
+          writeFileSync(join(targetDir, "revisions"), "not-a-dir");
+        } else if (revisionsMode === "symlink") {
+          rmSync(join(targetDir, "revisions"), { recursive: true, force: true });
+          symlinkSync(outsideDir, join(targetDir, "revisions"));
+        }
+        if (journalMode === "dir") mkdirSync(join(targetDir, ".commit-journal.json"));
+        else if (journalMode === "symlink") symlinkSync(outsideFile, join(targetDir, ".commit-journal.json"));
+        if (invalidMeta) writeFileSync(join(targetDir, "workspace.json"), "{broken");
+
+        withFileLock(join(targetDir, ".lock"), () => {
+          expect(() => deleteHubReturn(root, target.workspaceId, 1)).toThrow(WorkspaceBusyError);
+        });
+        expect(lstatSync(targetDir).isDirectory()).toBe(true);
+        expect(
+          readHubIndexAt(root)
+            .returns.map((r) => r.workspaceId)
+            .sort(),
+        ).toEqual([sibling.workspaceId, target.workspaceId].sort());
+
+        deleteHubReturn(root, target.workspaceId, 1);
+
+        expect(() => lstatSync(targetDir)).toThrow();
+        expect(readHubIndexAt(root).returns.map((r) => r.workspaceId)).toEqual([sibling.workspaceId]);
+        expect(readHubReturnInput(root, sibling.workspaceId)).toMatchObject({
+          ok: true,
+          value: { input: sampleInput(2024, siblingWages) },
+        });
+        expect(readFileSync(join(outsideDir, "sentinel.txt"), "utf8")).toBe("keep-dir");
+        expect(readFileSync(outsideFile, "utf8")).toBe("keep-file");
+      }),
+      { numRuns: 15 },
+    );
+  });
+
   it("rejects labels, tax years and timestamps the index schema would refuse, before anything is written", () => {
     fc.assert(
       fc.property(
