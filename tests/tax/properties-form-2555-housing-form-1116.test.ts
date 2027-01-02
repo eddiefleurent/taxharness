@@ -429,6 +429,7 @@ describe("Form 2555 housing deduction reduces Form 1116 general-category income"
         scheduleCNetProfitCents: 20_000_000,
         foreignGeneralIncomeCents: 20_000_000,
         foreignGeneralTaxPaidCents: 5_000_000,
+        reviewedWarnings: ["FTC_FORM_1116_GROSS_INCOME_REVIEW"],
         foreignEarnedIncome: [
           {
             owner: "primary" as const,

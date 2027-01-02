@@ -186,6 +186,148 @@ describe("NJ-1040 Worksheet D other retirement income exclusion (N.J.S.A. 54A:6-
     });
   });
 
+  it("counts disallowed below-80% QIF Treasury dividends in single-qualifying joint attributed income", () => {
+    const draft: TaxReturnInputDraft = {
+      taxYear: 2025,
+      state: "NJ",
+      filingStatus: "mfj",
+      roundingMode: "cents",
+      primaryAge: 68,
+      spouseAge: 50,
+      form1099Ints: [{ id: "i-spouse", payer: "Synthetic Bank", owner: "spouse", box1InterestCents: 4_000_000 }],
+      form1099Divs: [
+        { id: "d-ord", payer: "Equity Fund", owner: "primary", box1aOrdinaryDividendsCents: 3_000_000 },
+        {
+          id: "d-ust",
+          payer: "Treasury Fund",
+          owner: "primary",
+          box1aOrdinaryDividendsCents: 2_000_000,
+          usTreasuryDividendCents: 2_000_000,
+          usTreasuryFundAssetPercent: 60,
+        },
+      ],
+    };
+    const result = calculateReturn(draft);
+    expect(result.invariants).toStrictEqual([]);
+    expect(exclusionLines(result.state.lines)).toEqual({ pension: 0, other: 5_000_000, grossIncome: 4_000_000 });
+  });
+
+  it("applies the 80% QIF Treasury threshold to attributed income for single-qualifying joint returns", () => {
+    runProperty({
+      name: "NJ single-qualifying joint QIF 80% Treasury threshold",
+      runs: 80,
+      baseSeed: 0x4e4a_8051,
+      generate: (rng) => {
+        const pctChoices = [undefined, 0, 50, 60, 79, 79.99, 80, 80.01, 95, 100] as const;
+        return {
+          taxYear: rng.pick(YEARS),
+          qualifyingOwner: rng.pick(["primary", "spouse"] as const),
+          ordinaryDivDollars: rng.int(1, 20) * 1_000,
+          firstUstDollars: rng.int(1, 20) * 1_000,
+          firstPct: rng.pick(pctChoices),
+          secondUstDollars: rng.int(0, 15) * 1_000,
+          secondPct: rng.pick(pctChoices),
+          otherSpouseInterestDollars: rng.int(10, 60) * 1_000,
+          pensionDollars: rng.int(0, 2) * 10_000,
+        };
+      },
+      check: ({
+        taxYear,
+        qualifyingOwner,
+        ordinaryDivDollars,
+        firstUstDollars,
+        firstPct,
+        secondUstDollars,
+        secondPct,
+        otherSpouseInterestDollars,
+        pensionDollars,
+      }) => {
+        const otherOwner = qualifyingOwner === "primary" ? "spouse" : "primary";
+        const pctField = (pct: number | undefined) => (pct === undefined ? {} : { usTreasuryFundAssetPercent: pct });
+        const draft: TaxReturnInputDraft = {
+          taxYear,
+          state: "NJ",
+          filingStatus: "mfj",
+          roundingMode: "cents",
+          primaryAge: qualifyingOwner === "primary" ? 68 : 50,
+          spouseAge: qualifyingOwner === "spouse" ? 68 : 50,
+          form1099Ints: [
+            { id: "i-other", payer: "Synthetic Bank", owner: otherOwner, box1InterestCents: otherSpouseInterestDollars * 100 },
+          ],
+          form1099Divs: [
+            { id: "d-ord", payer: "Ordinary Fund", owner: qualifyingOwner, box1aOrdinaryDividendsCents: ordinaryDivDollars * 100 },
+            {
+              id: "d-1",
+              payer: "Fund A",
+              owner: qualifyingOwner,
+              box1aOrdinaryDividendsCents: firstUstDollars * 100,
+              usTreasuryDividendCents: firstUstDollars * 100,
+              ...pctField(firstPct),
+            },
+            ...(secondUstDollars > 0
+              ? [
+                  {
+                    id: "d-2",
+                    payer: "Fund B",
+                    owner: qualifyingOwner,
+                    box1aOrdinaryDividendsCents: secondUstDollars * 100,
+                    usTreasuryDividendCents: secondUstDollars * 100,
+                    ...pctField(secondPct),
+                  },
+                ]
+              : []),
+          ],
+          form1099Rs:
+            pensionDollars > 0
+              ? [
+                  {
+                    id: "r",
+                    payer: "Synthetic Plan",
+                    owner: qualifyingOwner,
+                    box1GrossDistributionCents: pensionDollars * 100,
+                    box2aTaxableAmountCents: pensionDollars * 100,
+                    box7DistributionCode: "7",
+                  },
+                ]
+              : [],
+        };
+        const exempt = (amount: number, pct: number | undefined) => (pct === undefined || pct >= 80 ? amount : 0);
+        const taxableDivDollars =
+          ordinaryDivDollars + firstUstDollars - exempt(firstUstDollars, firstPct) + secondUstDollars - exempt(secondUstDollars, secondPct);
+        const qualifyingCents = (taxableDivDollars + pensionDollars) * 100;
+        const line27Cents = qualifyingCents + otherSpouseInterestDollars * 100;
+        const pensionCentsInput = pensionDollars * 100;
+        const half = (cents: number) => Math.floor((cents + 1) / 2);
+        const quarter = (cents: number) => Math.floor((cents + 2) / 4);
+        const maximumCents =
+          line27Cents > 15_000_000
+            ? 0
+            : line27Cents <= 10_000_000
+              ? 10_000_000
+              : line27Cents <= 12_500_000
+                ? half(line27Cents)
+                : quarter(line27Cents);
+        const expectedPension =
+          line27Cents > 15_000_000
+            ? 0
+            : line27Cents <= 10_000_000
+              ? Math.min(pensionCentsInput, 10_000_000)
+              : line27Cents <= 12_500_000
+                ? half(pensionCentsInput)
+                : quarter(pensionCentsInput);
+        const expectedOther =
+          line27Cents > 15_000_000 ? 0 : Math.min(maximumCents - expectedPension, Math.max(0, qualifyingCents - expectedPension));
+        const result = calculateReturn(draft);
+        expect(result.invariants).toStrictEqual([]);
+        expect(exclusionLines(result.state.lines)).toEqual({
+          pension: expectedPension,
+          other: expectedOther,
+          grossIncome: line27Cents - expectedPension - expectedOther,
+        });
+      },
+    });
+  });
+
   it("matches the Worksheet D chart across years, statuses, income tiers, and earned-income mixes", () => {
     runProperty<Household & { earned: Partial<Record<Source, number>> }>({
       name: "NJ Worksheet D chart",

@@ -12,6 +12,7 @@ import {
 } from "../federal/txf-deductions.js";
 import { txfScheduleCManualEntryNotices } from "../federal/txf-schedule-c.js";
 import { txfScheduleEEntries } from "../federal/txf-schedule-e.js";
+import { buildTxfUnexportedManifest, type TxfUnexportedDescriptor } from "../federal/txf-unexported.js";
 import { expandExportInput } from "../parse-export-input.js";
 import { buildCategorizedTxfRecordsFromExpanded, type TxfCategoryId } from "../txf/txf-records.js";
 
@@ -23,6 +24,7 @@ export interface TxfCoverage {
   formLabels: string[];
   coveredFormStepKeys: string[];
   manualEntryNotices: string[];
+  unexportedItems?: readonly TxfUnexportedDescriptor[];
 }
 
 const TXF_CATEGORY_ORDER: readonly TxfCategoryId[] = [
@@ -95,6 +97,17 @@ const TXF_FALLBACK_KEYS: readonly (keyof TaxReturnInputDraft)[] = [
   "form1098Es",
   "form8606",
   "spouseForm8606",
+  "formW2Gs",
+  "gamblingWinningsCents",
+  "form1099Ks",
+  "form1099SAs",
+  "form1099Qs",
+  "form4797Section1231GainCents",
+  "seHealthInsurance",
+  "seRetirement",
+  "iraDeduction",
+  "educatorExpenses",
+  "studentLoanInterest",
 ];
 
 function safePositiveCents(value: unknown): number {
@@ -159,7 +172,7 @@ export function describeTxfCoverage(
 ): TxfCoverage {
   const expandedInput = resolveExpandedInput(input, preParsedInput);
   if (!expandedInput) {
-    return { hasRecords: false, categories: [], formLabels: [], coveredFormStepKeys: [], manualEntryNotices: [] };
+    return { hasRecords: false, categories: [], formLabels: [], coveredFormStepKeys: [], manualEntryNotices: [], unexportedItems: [] };
   }
 
   const params = taxParamsFor(input.taxYear, input.filingStatus ?? "mfj", input.qualifyingSurvivingSpouse === true);
@@ -324,5 +337,14 @@ export function describeTxfCoverage(
   manualEntryNotices.push(
     ...txfScheduleCManualEntryNotices(expandedInput, includesSpouse, result?.federal.roundingMode ?? expandedInput.roundingMode, result),
   );
-  return { hasRecords: categories.length > 0, categories, formLabels, coveredFormStepKeys, manualEntryNotices };
+  const unexportedManifest = buildTxfUnexportedManifest(expandedInput, result);
+  manualEntryNotices.push(...unexportedManifest.items.map((item) => item.notice));
+  return {
+    hasRecords: categories.length > 0,
+    categories,
+    formLabels,
+    coveredFormStepKeys,
+    manualEntryNotices,
+    unexportedItems: unexportedManifest.items,
+  };
 }

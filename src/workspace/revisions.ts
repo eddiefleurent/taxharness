@@ -3,7 +3,7 @@ import { normalizeMarketplaceDraft } from "../tax/index.js";
 import { carryForwardConfirmations, parseRevisionConfirmations, type WorkspaceConfirmations } from "./confirmations.js";
 import type { StoreResult } from "./fs-safe.js";
 import { DEFAULT_MAX_REVISIONS } from "./retention.js";
-import { sameReviewedWarningsBasis } from "./return-edits.js";
+import { sameReviewedWarningsBasis, staleReviewedWarningCodes } from "./return-edits.js";
 import { readWorkspaceSidecarUnlocked, type WorkspaceSidecar, withSidecarRollback } from "./sidecar-store.js";
 import {
   appendRevision as appendRevisionCore,
@@ -94,13 +94,17 @@ export function applyEditSidecarCleanup(
     (isForm8962Populated(previous) && !isForm8962Populated(nextInput));
   const shouldDropLegacyDigests = clearedAggregate && !isScheduleAPopulated(nextInput) && !isForm8962Populated(nextInput);
   const shouldStripReviewed = !sameReviewedWarningsBasis(previous, nextInput);
+  const staleWarnings = shouldStripReviewed ? undefined : staleReviewedWarningCodes(previous, nextInput);
   let next = sidecar;
   let changed = false;
-  if (shouldStripReviewed && next.confirmations?.reviewedWarnings?.length) {
-    const { confirmations: _legacy, ...rest } = next;
-    const { reviewedWarnings: _removed, ...remaining } = next.confirmations;
-    next = { ...rest, confirmations: remaining };
-    changed = true;
+  if (next.confirmations?.reviewedWarnings?.length) {
+    const remainingReviewed = shouldStripReviewed ? [] : next.confirmations.reviewedWarnings.filter((code) => !staleWarnings?.has(code));
+    if (remainingReviewed.length !== next.confirmations.reviewedWarnings.length) {
+      const { confirmations: _legacy, ...rest } = next;
+      const { reviewedWarnings: _removed, ...remaining } = next.confirmations;
+      next = { ...rest, confirmations: remainingReviewed.length > 0 ? { ...remaining, reviewedWarnings: remainingReviewed } : remaining };
+      changed = true;
+    }
   }
   if (shouldDropLegacyDigests && next.submittedPathDigests?.length) {
     const { submittedPathDigests: _dropped, ...rest } = next;

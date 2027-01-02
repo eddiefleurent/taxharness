@@ -95,7 +95,7 @@ export const MUNI_INTEREST_RULES: Partial<Record<FilingStateCode, StateMuniInter
   NC: outOfStateTaxable("NC"),
   ND: allMuniExempt("ND"),
   NE: outOfStateTaxable("NE"),
-  NJ: outOfStateTaxable("NJ", { warningCode: "NJ_MUNI_BOND_STATE_REVIEW" }),
+  NJ: outOfStateTaxable("NJ", { warningCode: "NJ_MUNI_BOND_STATE_REVIEW", minFundAssetPercent: 80, thresholdAppliesToTerritoryDivs: true }),
   NM: outOfStateTaxable("NM"),
   NY: outOfStateTaxable("NY"),
   OH: outOfStateTaxable("OH"),

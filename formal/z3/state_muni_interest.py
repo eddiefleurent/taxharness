@@ -3,7 +3,7 @@
 Anchored on `src/tax/states/muni-interest.ts`:
 - Federally exempt territory overrides (PR, GU, VI, AS, MP) and Illinois Pub 101 mutual fund disallowance
 - Explicit `usTerritoryExemptInterestDividendsCents` precedence over `state: "PR"` default
-- CA (50% R&TC § 17145, incl. territory) and MN (95% § 290.0131, preserving territory) fund thresholds
+- CA (50% R&TC § 17145, incl. territory), NJ (80% N.J.S.A. 54A:6-14.1, incl. territory), and MN (95% § 290.0131, preserving territory) fund thresholds
 - Utah `reciprocal_taxable` (including TX) and NH 2024 reciprocal sunset logic
 - Taxable + exempt conservation, rounding modes, and `stateMuniAmtOverlapCents`
 """
@@ -230,9 +230,10 @@ def prove_state_muni_interest() -> None:
     prove("IL Pub 101 disallows territory mutual fund pass-through", [amt2 > 0, terr >= 0, terr <= amt2, Or(has_terr == 0, has_terr == 1), Not(And(il_dt == amt2, il_de == 0, Implies(Or(has_terr == 0, terr > 0), il_dw == 1)))])
 
     ca_dt, ca_de, ca_dw = _split_1099_div(amt2, IntVal(ISSUER_OTHER), IntVal(1), ov1, IntVal(1), terr, IntVal(1), pct_bp, "out_of_state_taxable", IntVal(1), IntVal(2025), min_pct_bp=5000, thresh_applies_terr=1)
+    nj_dt, nj_de, nj_dw = _split_1099_div(amt2, IntVal(ISSUER_OTHER), IntVal(1), ov1, IntVal(1), terr, IntVal(1), pct_bp, "out_of_state_taxable", IntVal(1), IntVal(2025), min_pct_bp=8000, thresh_applies_terr=1)
     mn_dt, mn_de, mn_dw = _split_1099_div(amt2, IntVal(ISSUER_OTHER), IntVal(1), ov1, IntVal(1), terr, IntVal(1), pct_bp, "out_of_state_taxable", IntVal(1), IntVal(2025), min_pct_bp=9500, thresh_applies_terr=0)
     prove(
-        "CA 50% (incl. territory) vs MN 95% (preserving territory) muni fund thresholds",
+        "CA 50% and NJ 80% (incl. territory) vs MN 95% (preserving territory) muni fund thresholds",
         [
             amt2 > 0,
             ov1 > 0,
@@ -244,6 +245,8 @@ def prove_state_muni_interest() -> None:
                 And(
                     Implies(pct_bp < 5000, And(ca_de == 0, ca_dt == amt2, ca_dw == 1)),
                     Implies(pct_bp >= 5000, And(ca_de == ov1 + terr, ca_dw == 0)),
+                    Implies(pct_bp < 8000, And(nj_de == 0, nj_dt == amt2, nj_dw == 1)),
+                    Implies(pct_bp >= 8000, And(nj_de == ov1 + terr, nj_dw == 0)),
                     Implies(pct_bp < 9500, And(mn_de == terr, mn_dt == amt2 - terr, mn_dw == 1)),
                     Implies(pct_bp >= 9500, And(mn_de == ov1 + terr, mn_dw == 0)),
                 )
@@ -297,8 +300,8 @@ def _expected_row(vec: dict, mutant: str | None = None) -> dict[str, int]:
     state, treatment = vec["state"], vec["treatment"]
     bond_only = vec.get("useBondIssuerStateOnly", False)
     disallows_terr = 1 if state == "IL" else 0
-    min_pct = 5000 if state == "CA" else 9500 if state == "MN" else 0
-    thresh_terr = 1 if state == "CA" else 0
+    min_pct = 5000 if state == "CA" else 8000 if state == "NJ" else 9500 if state == "MN" else 0
+    thresh_terr = 1 if state in ("CA", "NJ") else 0
     int_forms, int_amt_forms = [], []
     for f in vec["form1099Ints"]:
         raw_issuer = (f.get("bondIssuerState") or "").strip() if bond_only else ((f.get("bondIssuerState") or "").strip() or (f.get("state") or "").strip())
@@ -334,6 +337,8 @@ def cases() -> list[dict]:
     scenarios = (
         dict(label="ca_in_and_out_of_state", state="CA", treatment="out_of_state_taxable", taxYear=2025, federalPabCents=90_000, form1099Ints=[dict(box8TaxExemptInterestCents=100_050, box9PrivateActivityBondInterestCents=20_000, state="CA", bondIssuerState="   "), dict(box8TaxExemptInterestCents=250_060, box9PrivateActivityBondInterestCents=60_050, state="NY")], form1099Divs=[dict(exemptInterestDividendsCents=80_040, box13SpecifiedPrivateActivityBondInterestCents=15_000, state="PR", inStateMuniAssetPercent=60)]),
         dict(label="ca_below_50_disallows_instate_and_territory", state="CA", treatment="out_of_state_taxable", taxYear=2025, federalPabCents=50_000, form1099Ints=[], form1099Divs=[dict(exemptInterestDividendsCents=100_000, inStateExemptInterestDividendsCents=30_000, usTerritoryExemptInterestDividendsCents=20_000, inStateMuniAssetPercent=49.99, box13SpecifiedPrivateActivityBondInterestCents=25_000, state="")]),
+        dict(label="nj_below_80_disallows_instate_and_territory", state="NJ", treatment="out_of_state_taxable", taxYear=2025, federalPabCents=50_000, form1099Ints=[dict(box8TaxExemptInterestCents=40_000, box9PrivateActivityBondInterestCents=0, state="NJ"), dict(box8TaxExemptInterestCents=30_000, box9PrivateActivityBondInterestCents=0, state="PR")], form1099Divs=[dict(exemptInterestDividendsCents=100_000, inStateExemptInterestDividendsCents=50_000, usTerritoryExemptInterestDividendsCents=20_000, inStateMuniAssetPercent=79.99, box13SpecifiedPrivateActivityBondInterestCents=25_000, state="")]),
+        dict(label="nj_at_80_allows_instate_and_territory", state="NJ", treatment="out_of_state_taxable", taxYear=2025, federalPabCents=50_000, form1099Ints=[], form1099Divs=[dict(exemptInterestDividendsCents=100_000, inStateExemptInterestDividendsCents=50_000, usTerritoryExemptInterestDividendsCents=20_000, inStateMuniAssetPercent=80, box13SpecifiedPrivateActivityBondInterestCents=25_000, state="")]),
         dict(label="mn_below_95_preserves_territory", state="MN", treatment="out_of_state_taxable", taxYear=2025, federalPabCents=50_000, form1099Ints=[], form1099Divs=[dict(exemptInterestDividendsCents=100_000, inStateExemptInterestDividendsCents=60_000, usTerritoryExemptInterestDividendsCents=20_000, inStateMuniAssetPercent=94.99, box13SpecifiedPrivateActivityBondInterestCents=25_000, state="")]),
         dict(label="ny_div_clamping_normal_and_overflow", state="NY", treatment="out_of_state_taxable", taxYear=2025, federalPabCents=100_000, form1099Ints=[], form1099Divs=[dict(exemptInterestDividendsCents=100_000, inStateExemptInterestDividendsCents=35_050, box13SpecifiedPrivateActivityBondInterestCents=50_000, state=""), dict(exemptInterestDividendsCents=40_000, inStateExemptInterestDividendsCents=99_000, box13SpecifiedPrivateActivityBondInterestCents=25_000, state="CA"), dict(exemptInterestDividendsCents=30_000, inStateExemptInterestDividendsCents=-5_000, box13SpecifiedPrivateActivityBondInterestCents=10_000, state="CA")]),
         dict(label="pa_bond_issuer_only", state="PA", treatment="out_of_state_taxable", useBondIssuerStateOnly=True, taxYear=2025, federalPabCents=50_000, form1099Ints=[dict(box8TaxExemptInterestCents=120_000, box9PrivateActivityBondInterestCents=30_000, state="PA"), dict(box8TaxExemptInterestCents=90_000, box9PrivateActivityBondInterestCents=40_000, state="NY", bondIssuerState="PA")], form1099Divs=[]),

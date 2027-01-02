@@ -151,6 +151,20 @@ function encNum(value: number | undefined): string {
   return value === undefined ? "u" : String(value);
 }
 
+function encBool(value: boolean | undefined): string {
+  return value === undefined ? "u" : value ? "1" : "0";
+}
+
+function encText(value: string | undefined): string {
+  const normalized = value?.trim().replace(/\s+/g, " ").toLowerCase();
+  return encStr(normalized || undefined);
+}
+
+function encDate(value: string | undefined): string {
+  const normalized = saleDateKey(value);
+  return encStr(normalized || undefined);
+}
+
 export function structuredLotKey(lot: CapitalLot): string {
   const accountId = normalizeAccountId(lot.accountId);
   const adjCents = form8949AdjustmentCents(lot);
@@ -165,7 +179,13 @@ export function structuredLotKey(lot: CapitalLot): string {
     `|${lot.proceedsCents}|${lot.costBasisCents}|${adjCents}` +
     `|${encNum(lot.esppOrdinaryIncomeCents)}|${encNum(lot.washBasisAdjustmentCents)}` +
     `|${encNum(lot.basisReductionCents)}|${encStr(lot.basisAcquisitionId)}|${lot.owner ?? "primary"}` +
-    `|${encStr(adjCode)}`
+    `|${encStr(adjCode)}` +
+    `|${encBool(lot.isQsbs)}|${encText(lot.qsbsIssuer)}|${encDate(lot.qsbsAcquiredDate)}` +
+    `|${encNum(lot.qsbsExclusionPercent)}|${encNum(lot.qsbsPriorEligibleGainCents)}|${encNum(lot.qsbsPriorExcludedCents)}` +
+    `|${encNum(lot.qsbsAggregateBasisCents)}|${encNum(lot.section1045RolloverCostCents)}` +
+    `|${encDate(lot.section1045ReplacementDate)}|${encText(lot.section1045ReplacementIssuer)}` +
+    `|${encNum(lot.qofDeferredGainCents)}|${encText(lot.qofEin)}|${encDate(lot.qofInvestmentDate)}` +
+    `|${encBool(lot.isMarkToMarket)}`
   );
 }
 export function effectiveWashSaleCents(lot: CapitalLot): number {
