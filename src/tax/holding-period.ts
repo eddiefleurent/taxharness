@@ -1,4 +1,5 @@
 import { isInheritedDate } from "./core/guards.js";
+import { expectDefined } from "./core/money.js";
 
 export type HoldingPeriod = "short" | "long";
 
@@ -11,7 +12,7 @@ function isLeapYear(year: number): boolean {
 }
 
 function maxDayInMonth(year: number, month: number): number {
-  return month === 2 && isLeapYear(year) ? 29 : (DAYS_IN_MONTH[month] ?? 0);
+  return month === 2 && isLeapYear(year) ? 29 : expectDefined(DAYS_IN_MONTH[month]);
 }
 
 function civilDayNumber(year: number, month: number, day: number): number {

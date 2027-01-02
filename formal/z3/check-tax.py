@@ -96,6 +96,10 @@ _REPLAY_TASKS = {
     "safe_harbor_calculators": ("safe_harbor_calculators", "prove_safe_harbor_calculators", "replay_safe_harbor_calculators"),
     "section_501c18d": ("section_501c18d", "prove_section_501c18d", "replay_section_501c18d"),
     "form_1099r_helpers": ("form_1099r_helpers", "prove_form_1099r_helpers", "replay_form_1099r_helpers"),
+    "form_8962_helpers": ("form_8962_helpers", "prove_form_8962_helpers", "replay_form_8962_helpers"),
+    "health_giving_calculators": ("health_giving_calculators", "prove_health_giving_calculators", "replay_health_giving_calculators"),
+    "holding_period": ("holding_period", "prove_holding_period", "replay_holding_period"),
+    "form_1040_balance": ("form_1040_balance", "prove_form_1040_balance", "replay_form_1040_balance"),
 }
 
 _ZERO_ARG_TASKS = {
@@ -311,7 +315,7 @@ def main() -> int:
         ("federal_gaps_sweep", None),
         ("specialty_income_calculators", None),
         ("deduction_election_calculators", None),
-        ("oil_gas_fixed_point", None), ("business_loss_qbi_credit_calculators", None), ("form_collection_expansion", None), ("federal_state_allocations", None), ("safe_harbor_calculators", None), ("section_501c18d", None), ("form_1099r_helpers", None), ("core_federal_sync", None), ("credits_forms_sync", None), ("capital_deferral_sync", None), ("credit_carryover_sync", None), ("business_deductions_sync", None), ("capital_assets_sync", None), ("business_property_sync", None), ("individual_return_sync", None),
+        ("oil_gas_fixed_point", None), ("business_loss_qbi_credit_calculators", None), ("form_collection_expansion", None), ("federal_state_allocations", None), ("safe_harbor_calculators", None), ("section_501c18d", None), ("form_1099r_helpers", None), ("form_8962_helpers", None), ("health_giving_calculators", None), ("holding_period", None), ("form_1040_balance", None), ("core_federal_sync", None), ("credits_forms_sync", None), ("capital_deferral_sync", None), ("credit_carryover_sync", None), ("business_deductions_sync", None), ("capital_assets_sync", None), ("business_property_sync", None), ("individual_return_sync", None),
         ("form_8582", None),
         ("dependent_credits", None),
         ("form_8880", None),

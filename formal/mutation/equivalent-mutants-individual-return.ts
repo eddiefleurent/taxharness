@@ -147,4 +147,82 @@ export const EQUIVALENT_MUTANTS_INDIVIDUAL_RETURN: Readonly<Record<string, Equiv
     mathEntry("the flag is only tested for truth, and undefined is falsy like false"),
   ["src/tax/core/form-1099r-helpers.ts|taxableAmountFor1099R|isRothConversion: form.isRothConversion ?? false,|form.isRothConversion ?? false->form.isRothConversion#1"]:
     mathEntry("the flag is only tested for truth, and undefined is falsy like false"),
+  ["src/tax/core/form-8962-helpers.ts|applicableFigureBpsFor|if (fplPercent > 400) {|400->401#1"]:
+    mathEntry("for 400 < fplPercent <= 401, floor(fplPercent) is either 400 (which hits the last tier endBps) or 401 (which falls through to the same >=400 return)"),
+  ["src/tax/core/form-8962-helpers.ts|applicableFigureBpsFor|const lastTier = yearParams.tiers.at(-1);|1->2#1"]:
+    mathEntry("lastTier is only read when has400Cliff is true, and every shipped has400Cliff table has identical endBps on its final two tiers"),
+  ["src/tax/core/form-8962-helpers.ts|applicableFigureBpsFor|return yearParams.has400Cliff && lastTier ? lastTier.endBps : yearParams.atOrAbove400Bps;|&&->||#1"]:
+    mathEntry("every shipped table has non-empty tiers, and when has400Cliff is false lastTier.endBps equals atOrAbove400Bps"),
+  ["src/tax/core/form-8962-helpers.ts|applicableFigureBpsFor|const clamped = Math.max(0, Math.floor(fplPercent));|0->1#1"]:
+    mathEntry("the first tier in every shipped table is flat over [0, 133], so clamped 0 and clamped 1 return the identical startBps"),
+  ["src/tax/form-1040-balance.ts|form1040BalanceLines|const estimatedCents = f.form2210?.estimatedPenaltyCents ?? 0;|f.form2210?.estimatedPenaltyCents ?? 0->f.form2210?.estimatedPenaltyCents#1"]:
+    mathEntry("in JavaScript, undefined > 0 evaluates to false identically to 0 > 0"),
+  ["src/tax/form-1040-balance.ts|form1040BalanceLines|const penaltyCents = estimatedCents > 0 && !letIrsCalculatePenalty ? whole(estimatedCents) : 0;|>->>=#1"]:
+    mathEntry("at 0, whole(0) === 0, which equals the else value"),
+  ["src/tax/holding-period.ts|DAYS_IN_MONTH|const DAYS_IN_MONTH = [0, 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];|0->1#1"]:
+    mathEntry("DAYS_IN_MONTH is only indexed after month < 1 || month > 12 rejects out-of-range months, so index 0 is never read"),
+  ["src/tax/holding-period.ts|parseIso10Parts|if ((y0 | y1 | y2 | y3 | m0 | m1 | d0 | d1) < 0 || y0 > 9 || y1 > 9 || y2 > 9 || y3 > 9 || m0 > 9 || m1 > 9 || d0 > 9 || d1 > 9) {|<-><=#1"]:
+    mathEntry("bitwise OR of the eight digit offsets is 0 only for 0000-00-00, which fails year < 100 || month < 1 || day < 1"),
+  ["src/tax/holding-period.ts|parseIso10Parts|if ((y0 | y1 | y2 | y3 | m0 | m1 | d0 | d1) < 0 || y0 > 9 || y1 > 9 || y2 > 9 || y3 > 9 || m0 > 9 || m1 > 9 || d0 > 9 || d1 > 9) {|0->1#1"]:
+    mathEntry("bitwise OR of the eight digit offsets is 0 only for 0000-00-00, which fails year < 100 || month < 1 || day < 1"),
+  ["src/tax/holding-period.ts|parseIso10Parts|if ((y0 | y1 | y2 | y3 | m0 | m1 | d0 | d1) < 0 || y0 > 9 || y1 > 9 || y2 > 9 || y3 > 9 || m0 > 9 || m1 > 9 || d0 > 9 || d1 > 9) {|>->>=#5"]:
+    mathEntry("any m0 >= 2 already makes month >= 20, which is rejected by month > 12"),
+  ["src/tax/holding-period.ts|parseIso10Parts|if ((y0 | y1 | y2 | y3 | m0 | m1 | d0 | d1) < 0 || y0 > 9 || y1 > 9 || y2 > 9 || y3 > 9 || m0 > 9 || m1 > 9 || d0 > 9 || d1 > 9) {|9->8#5"]:
+    mathEntry("any m0 >= 2 already makes month >= 20, which is rejected by month > 12"),
+  ["src/tax/holding-period.ts|parseIso10Parts|if ((y0 | y1 | y2 | y3 | m0 | m1 | d0 | d1) < 0 || y0 > 9 || y1 > 9 || y2 > 9 || y3 > 9 || m0 > 9 || m1 > 9 || d0 > 9 || d1 > 9) {|9->10#5"]:
+    mathEntry("any m0 >= 2 already makes month >= 20, which is rejected by month > 12"),
+  ["src/tax/holding-period.ts|parseIso10Parts|if ((y0 | y1 | y2 | y3 | m0 | m1 | d0 | d1) < 0 || y0 > 9 || y1 > 9 || y2 > 9 || y3 > 9 || m0 > 9 || m1 > 9 || d0 > 9 || d1 > 9) {|>->>=#7"]:
+    mathEntry("any d0 >= 4 already makes day >= 40, which is rejected by day > maxDayInMonth"),
+  ["src/tax/holding-period.ts|parseIso10Parts|if ((y0 | y1 | y2 | y3 | m0 | m1 | d0 | d1) < 0 || y0 > 9 || y1 > 9 || y2 > 9 || y3 > 9 || m0 > 9 || m1 > 9 || d0 > 9 || d1 > 9) {|9->8#7"]:
+    mathEntry("any d0 >= 4 already makes day >= 40, which is rejected by day > maxDayInMonth"),
+  ["src/tax/holding-period.ts|parseIso10Parts|if ((y0 | y1 | y2 | y3 | m0 | m1 | d0 | d1) < 0 || y0 > 9 || y1 > 9 || y2 > 9 || y3 > 9 || m0 > 9 || m1 > 9 || d0 > 9 || d1 > 9) {|9->10#7"]:
+    mathEntry("any d0 >= 4 already makes day >= 40, which is rejected by day > maxDayInMonth"),
+  ["src/tax/holding-period.ts|parseIso10Parts|if (year < 100 || month < 1 || month > 12 || day < 1 || day > maxDayInMonth(year, month)) {|1->0#1"]:
+    mathEntry("for month === 0, maxDayInMonth returns 0 and day >= 1 still triggers day > maxDayInMonth"),
+  ["src/tax/holding-period.ts|parseDateSlow|const usYear = us[3] ?? \"\";|us[3] ?? \"\"->us[3]#1"]:
+    mathEntry("group 3 of US_DATE is required, so us[3] is always a string whenever US_DATE matches"),
+  ["src/tax/holding-period.ts|parseDateSlow|if (year < 100 || month < 1 || month > 12 || day < 1 || day > maxDayInMonth(year, month)) {|1->0#1"]:
+    mathEntry("for month === 0, maxDayInMonth returns 0 and day >= 1 still triggers day > maxDayInMonth"),
+  ["src/tax/holding-period.ts|parseDate|if (trimmed.length === 10 && trimmed.charCodeAt(4) === 45 && trimmed.charCodeAt(7) === 45) {|4->3#1"]:
+    mathEntry("index 3 is also parsed as digit y3, so a hyphen there is rejected and valid ISO dates fall through to parseDateSlow"),
+  ["src/tax/holding-period.ts|parseDate|if (trimmed.length === 10 && trimmed.charCodeAt(4) === 45 && trimmed.charCodeAt(7) === 45) {|4->5#1"]:
+    mathEntry("index 5 is also parsed as digit m0, so a hyphen there is rejected and valid ISO dates fall through to parseDateSlow"),
+  ["src/tax/holding-period.ts|parseDate|if (trimmed.length === 10 && trimmed.charCodeAt(4) === 45 && trimmed.charCodeAt(7) === 45) {|7->6#1"]:
+    mathEntry("index 6 is also parsed as digit m1, so a hyphen there is rejected and valid ISO dates fall through to parseDateSlow"),
+  ["src/tax/holding-period.ts|parseDate|if (trimmed.length === 10 && trimmed.charCodeAt(4) === 45 && trimmed.charCodeAt(7) === 45) {|7->8#1"]:
+    mathEntry("index 8 is also parsed as digit d0, so a hyphen there is rejected and valid ISO dates fall through to parseDateSlow"),
+  ["src/tax/holding-period.ts|dayNumber|if (trimmed.length === 10 && trimmed.charCodeAt(4) === 45 && trimmed.charCodeAt(7) === 45) {|4->3#1"]:
+    mathEntry("index 3 is also parsed as digit y3, so a hyphen there is rejected and valid ISO dates fall through to parseDateSlow"),
+  ["src/tax/holding-period.ts|dayNumber|if (trimmed.length === 10 && trimmed.charCodeAt(4) === 45 && trimmed.charCodeAt(7) === 45) {|4->5#1"]:
+    mathEntry("index 5 is also parsed as digit m0, so a hyphen there is rejected and valid ISO dates fall through to parseDateSlow"),
+  ["src/tax/holding-period.ts|dayNumber|if (trimmed.length === 10 && trimmed.charCodeAt(4) === 45 && trimmed.charCodeAt(7) === 45) {|7->6#1"]:
+    mathEntry("index 6 is also parsed as digit m1, so a hyphen there is rejected and valid ISO dates fall through to parseDateSlow"),
+  ["src/tax/holding-period.ts|dayNumber|if (trimmed.length === 10 && trimmed.charCodeAt(4) === 45 && trimmed.charCodeAt(7) === 45) {|7->8#1"]:
+    mathEntry("index 8 is also parsed as digit d0, so a hyphen there is rejected and valid ISO dates fall through to parseDateSlow"),
+  ["src/tax/holding-period.ts|dayNumber|if ((y0 | y1 | y2 | y3 | m0 | m1 | d0 | d1) < 0 || y0 > 9 || y1 > 9 || y2 > 9 || y3 > 9 || m0 > 9 || m1 > 9 || d0 > 9 || d1 > 9) {|<-><=#1"]:
+    mathEntry("bitwise OR of the eight digit offsets is 0 only for 0000-00-00, which fails year < 100 || month < 1 || day < 1"),
+  ["src/tax/holding-period.ts|dayNumber|if ((y0 | y1 | y2 | y3 | m0 | m1 | d0 | d1) < 0 || y0 > 9 || y1 > 9 || y2 > 9 || y3 > 9 || m0 > 9 || m1 > 9 || d0 > 9 || d1 > 9) {|0->1#1"]:
+    mathEntry("bitwise OR of the eight digit offsets is 0 only for 0000-00-00, which fails year < 100 || month < 1 || day < 1"),
+  ["src/tax/holding-period.ts|dayNumber|if ((y0 | y1 | y2 | y3 | m0 | m1 | d0 | d1) < 0 || y0 > 9 || y1 > 9 || y2 > 9 || y3 > 9 || m0 > 9 || m1 > 9 || d0 > 9 || d1 > 9) {|>->>=#5"]:
+    mathEntry("any m0 >= 2 already makes month >= 20, which is rejected by month > 12"),
+  ["src/tax/holding-period.ts|dayNumber|if ((y0 | y1 | y2 | y3 | m0 | m1 | d0 | d1) < 0 || y0 > 9 || y1 > 9 || y2 > 9 || y3 > 9 || m0 > 9 || m1 > 9 || d0 > 9 || d1 > 9) {|9->8#5"]:
+    mathEntry("any m0 >= 2 already makes month >= 20, which is rejected by month > 12"),
+  ["src/tax/holding-period.ts|dayNumber|if ((y0 | y1 | y2 | y3 | m0 | m1 | d0 | d1) < 0 || y0 > 9 || y1 > 9 || y2 > 9 || y3 > 9 || m0 > 9 || m1 > 9 || d0 > 9 || d1 > 9) {|9->10#5"]:
+    mathEntry("any m0 >= 2 already makes month >= 20, which is rejected by month > 12"),
+  ["src/tax/holding-period.ts|dayNumber|if ((y0 | y1 | y2 | y3 | m0 | m1 | d0 | d1) < 0 || y0 > 9 || y1 > 9 || y2 > 9 || y3 > 9 || m0 > 9 || m1 > 9 || d0 > 9 || d1 > 9) {|>->>=#7"]:
+    mathEntry("any d0 >= 4 already makes day >= 40, which is rejected by day > maxDayInMonth"),
+  ["src/tax/holding-period.ts|dayNumber|if ((y0 | y1 | y2 | y3 | m0 | m1 | d0 | d1) < 0 || y0 > 9 || y1 > 9 || y2 > 9 || y3 > 9 || m0 > 9 || m1 > 9 || d0 > 9 || d1 > 9) {|9->8#7"]:
+    mathEntry("any d0 >= 4 already makes day >= 40, which is rejected by day > maxDayInMonth"),
+  ["src/tax/holding-period.ts|dayNumber|if ((y0 | y1 | y2 | y3 | m0 | m1 | d0 | d1) < 0 || y0 > 9 || y1 > 9 || y2 > 9 || y3 > 9 || m0 > 9 || m1 > 9 || d0 > 9 || d1 > 9) {|9->10#7"]:
+    mathEntry("any d0 >= 4 already makes day >= 40, which is rejected by day > maxDayInMonth"),
+  ["src/tax/holding-period.ts|dayNumber|if (year < 100 || month < 1 || month > 12 || day < 1 || day > maxDayInMonth(year, month)) {|1->0#1"]:
+    mathEntry("for month === 0, maxDayInMonth returns 0 and day >= 1 still triggers day > maxDayInMonth"),
+  ["src/tax/holding-period.ts|inferHoldingPeriod|const dateKey = (year: number, month: number, day: number) => year * 10_000 + month * 100 + day;|10_000->9999#1"]:
+    mathEntry("for valid dates 1 <= month <= 12 and 1 <= day <= 31, month * 100 + day <= 1231 < 9999, so lexicographic order is preserved"),
+  ["src/tax/holding-period.ts|inferHoldingPeriod|const dateKey = (year: number, month: number, day: number) => year * 10_000 + month * 100 + day;|10_000->10001#1"]:
+    mathEntry("for valid dates 1 <= month <= 12 and 1 <= day <= 31, month * 100 + day <= 1231 < 10001, so lexicographic order is preserved"),
+  ["src/tax/holding-period.ts|inferHoldingPeriod|const dateKey = (year: number, month: number, day: number) => year * 10_000 + month * 100 + day;|100->99#1"]:
+    mathEntry("for valid dates 1 <= day <= 31 < 99, month * 99 + day preserves exact lexicographic order of (month, day)"),
+  ["src/tax/holding-period.ts|inferHoldingPeriod|const dateKey = (year: number, month: number, day: number) => year * 10_000 + month * 100 + day;|100->101#1"]:
+    mathEntry("for valid dates 1 <= day <= 31 < 101, month * 101 + day preserves exact lexicographic order of (month, day)"),
 };

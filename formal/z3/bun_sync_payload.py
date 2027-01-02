@@ -21,6 +21,10 @@ from federal_state_allocations import federal_state_allocations_sync_cases
 from safe_harbor_calculators import safe_harbor_calculators_sync_cases
 from section_501c18d import section_501c18d_sync_cases
 from form_1099r_helpers import form_1099r_helpers_sync_cases
+from form_8962_helpers import form_8962_helpers_sync_cases
+from health_giving_calculators import health_giving_calculators_sync_cases
+from holding_period import holding_period_sync_cases
+from form_1040_balance import form_1040_balance_sync_cases
 from core_federal_sync_tasks import core_federal_sync_cases
 from capital_deferral_sync_tasks import capital_deferral_sync_cases
 from credit_carryover_sync_tasks import credit_carryover_sync_cases
@@ -101,6 +105,7 @@ def build_sync_payload(tables: list[dict], witness: dict) -> dict:
     extra_forms = {**extra_form_cases(tables), **federal_credits_surtax_cases(tables), **loss_amendment_extra_cases(), **reconciler_extra_cases(), **non_joint_spouse_extra_cases(), **core_federal_sync_cases(), **credits_forms_sync_cases(), **capital_deferral_sync_cases(), **credit_carryover_sync_cases(), **business_deductions_sync_cases(), **capital_assets_sync_cases(), **business_property_sync_cases(), **individual_return_sync_cases(), **state_sync_cases()}
     extra_forms["form461"], extra_forms["schedule8812WorksheetB"], extra_forms["formCollectionExpansion"], extra_forms["federalStateAllocations"] = form_461_sync_cases(), worksheet_b_sync_cases(), form_collection_expansion_sync_cases(), federal_state_allocations_sync_cases()
     extra_forms["safeHarborCalculators"], extra_forms["section501c18d"], extra_forms["form1099rHelpers"] = safe_harbor_calculators_sync_cases(), section_501c18d_sync_cases(), form_1099r_helpers_sync_cases()
+    extra_forms["form8962Helpers"], extra_forms["healthGivingCalculators"], extra_forms["holdingPeriod"], extra_forms["form1040Balance"] = form_8962_helpers_sync_cases(), health_giving_calculators_sync_cases(), holding_period_sync_cases(), form_1040_balance_sync_cases()
     extra_forms["form8949"].extend(form8949_basis_reduction_cases())
     add_conservation_rows(extra_forms, carry_cases)
     extra_forms["form6251"].extend(z3_w["form6251"])
