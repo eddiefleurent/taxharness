@@ -130,13 +130,13 @@ function makeInvestorInput(broker = "Secret Broker 987654321", accountId = "ACCT
 }
 
 describe("HTTP MCP stateless reasoning tools", () => {
-  it("lists all 18 stateless tools under 32 KB, excludes stdio-only tools, and keeps stdio deduplicated", async () => {
+  it("lists all 19 stateless tools under 32 KB, excludes stdio-only tools, and keeps stdio deduplicated", async () => {
     const list = await postMcp({ jsonrpc: "2.0", id: 1, method: "tools/list" });
     expect(list.status).toBe(200);
     const result = list.json.result as { tools: Array<{ name: string }> };
     const httpNames = result.tools.map((tool) => tool.name);
-    expect(httpNames).toHaveLength(18);
-    expect(new Set(httpNames).size).toBe(18);
+    expect(httpNames).toHaveLength(19);
+    expect(new Set(httpNames).size).toBe(19);
     expect(Buffer.byteLength(JSON.stringify(result), "utf8")).toBeLessThanOrEqual(32 * 1024);
     for (const name of REASONING_TOOL_NAMES) expect(httpNames).toContain(name);
 
@@ -144,7 +144,7 @@ describe("HTTP MCP stateless reasoning tools", () => {
     expect(catalogRes.status).toBe(200);
     const catalogText = (catalogRes.json.result as { contents: Array<{ text: string }> }).contents[0]?.text ?? "{}";
     const catalog = JSON.parse(catalogText) as { httpTools: string[]; stdioOnlyTools: Array<{ name: string; stdioOnly: boolean }> };
-    expect(catalog.httpTools).toHaveLength(18);
+    expect(catalog.httpTools).toHaveLength(19);
     expect([...catalog.httpTools].sort()).toEqual([...httpNames].sort());
     const stdioOnlyNames = new Set(catalog.stdioOnlyTools.map((tool) => tool.name));
     for (const name of REASONING_TOOL_NAMES) expect(stdioOnlyNames.has(name)).toBe(false);
@@ -152,10 +152,10 @@ describe("HTTP MCP stateless reasoning tools", () => {
 
     const headlessStdio = resolveStdioTools(true);
     const fullStdio = resolveStdioTools(false);
-    expect(headlessStdio).toHaveLength(36);
-    expect(new Set(headlessStdio.map((tool) => tool.name)).size).toBe(36);
-    expect(fullStdio).toHaveLength(38);
-    expect(new Set(fullStdio.map((tool) => tool.name)).size).toBe(38);
+    expect(headlessStdio).toHaveLength(37);
+    expect(new Set(headlessStdio.map((tool) => tool.name)).size).toBe(37);
+    expect(fullStdio).toHaveLength(39);
+    expect(new Set(fullStdio.map((tool) => tool.name)).size).toBe(39);
     const localSecondOpinion = headlessStdio.find((tool) => tool.name === "taxharness_second_opinion");
     expect(localSecondOpinion?.inputSchema.properties).toHaveProperty("packetPdfPath");
     expect(localSecondOpinion?.inputSchema.properties).toHaveProperty("workspace");

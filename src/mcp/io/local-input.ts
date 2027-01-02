@@ -36,6 +36,7 @@ export const INPUT_PATH_TOOLS: ReadonlySet<string> = new Set([
   "taxharness_cross_check",
   "taxharness_interview",
   "taxharness_explain_line",
+  "taxharness_scenario_plan",
   "taxharness_check_gaps",
   "taxharness_second_opinion",
   "taxharness_amend_return",
