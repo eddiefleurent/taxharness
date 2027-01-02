@@ -113,7 +113,7 @@ export function balancedTestShard(
 const FAST_CHECK_PATTERN = /from\s+["']fast-check["']|\bfc\.assert\s*\(|\brunProperty\s*\(/;
 const PDF_EXPORT_PATTERN = /\b(?:pdf-lib|pdfjs-dist|pdftoppm|pdftotext|HAS_TEMPLATES|fillAcroForm)\b|assets\/forms/;
 
-function inspectTestFile(file: string, root: string): { lane: TestExecutionLane; weight: number } {
+function inspectTestFile(file: string, root: string, allowBunFast = true): { lane: TestExecutionLane; weight: number } {
   const fullPath = join(root, file);
   const exists = existsSync(fullPath);
   const bytes = exists ? statSync(fullPath).size : 0;
@@ -123,7 +123,7 @@ function inspectTestFile(file: string, root: string): { lane: TestExecutionLane;
     const measured = measuredTestWeight(file);
     return { lane: "vitest-isolated", weight: measured ?? bytes * 4 + 12_000 + (isProperty ? bytes + 6_000 : 0) };
   }
-  if (file.endsWith(".test.ts") && source.length > 0 && eligible(file, source, root)) {
+  if (allowBunFast && file.endsWith(".test.ts") && source.length > 0 && eligible(file, source, root)) {
     const base = Math.max(1, Math.round(bytes * (isProperty ? 0.6 : 0.25)));
     return { lane: "bun-fast", weight: isProperty ? base + 1_500 : base };
   }
@@ -153,12 +153,20 @@ export function estimateTestWeight(file: string, root: string): number {
   return inspectTestFile(file, root).weight;
 }
 
-export function selectShardTests(files: readonly string[], shard: TestShard | undefined, root: string): string[] {
+export function selectShardTests(
+  files: readonly string[],
+  shard: TestShard | undefined,
+  root: string,
+  options: { allowBunFast?: boolean } = {},
+): string[] {
   if (shard === undefined || shard.count === 1) return [...files];
+  if (!(options.allowBunFast ?? true)) {
+    return balancedTestShard(files, shard, (file) => inspectTestFile(file, root, false).weight);
+  }
   const byLane: Record<TestExecutionLane, string[]> = { "vitest-isolated": [], "vitest-shared": [], "bun-fast": [] };
   const weights = new Map<string, number>();
   for (const file of new Set(files)) {
-    const info = inspectTestFile(file, root);
+    const info = inspectTestFile(file, root, true);
     byLane[info.lane].push(file);
     weights.set(file, info.weight);
   }

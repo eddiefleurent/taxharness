@@ -81,9 +81,14 @@ function readReport(jsonPath: string): { testResults?: VitestFileResult[] } {
 
 export type TestGroup = "shared" | "isolated";
 
-export function shardTestFiles(files: readonly string[], shard?: TestShard, cwd = process.cwd()): string[] {
+export function shardTestFiles(
+  files: readonly string[],
+  shard?: TestShard,
+  cwd = process.cwd(),
+  options: { allowBunFast?: boolean } = {},
+): string[] {
   if (!shard || shard.count === 1) return [...files].sort();
-  return selectShardTests(files, shard, cwd);
+  return selectShardTests(files, shard, cwd, options);
 }
 
 interface TestPartition {
@@ -118,9 +123,9 @@ function partitionFastLane(
   files: readonly string[],
   cwd: string,
   partition: TestPartition,
-  extraArgs: readonly string[],
+  allowBunFast: boolean,
 ): { bunFast: string[]; vitestFallback: string[] } {
-  if (!supportsBunFastLane(extraArgs)) return { bunFast: [], vitestFallback: [...files] };
+  if (!allowBunFast) return { bunFast: [], vitestFallback: [...files] };
   const sharedSet = new Set(partition.shared);
   const bunFast: string[] = [];
   const vitestFallback: string[] = [];
@@ -223,11 +228,12 @@ export async function runCachedTests(
   const cwd = options.cwd ?? process.cwd();
   const env = options.env ?? process.env;
   const baseFiles = options.files ?? filesForGroups([], cwd, options.partition);
-  const files = shardTestFiles(baseFiles, options.shard, cwd);
+  const extraArgs = options.extraArgs ?? [];
+  const allowBunFast = supportsBunFastLane(extraArgs);
+  const files = shardTestFiles(baseFiles, options.shard, cwd, { allowBunFast });
   const failOnStderr = options.failOnStderr ?? isFailOnStderrEnabled(env);
   const partition = options.partition ?? partitionTestFiles(cwd);
-  const extraArgs = options.extraArgs ?? [];
-  const lanes = partitionFastLane(files, cwd, partition, extraArgs);
+  const lanes = partitionFastLane(files, cwd, partition, allowBunFast);
   const bunPlan = planLane(lanes.bunFast, { ...options, runner: "bun-test" });
   const vitestPlan = planLane(lanes.vitestFallback, { ...options, runner: "vitest" });
   const plan = mergePlans(files, bunPlan, vitestPlan);
