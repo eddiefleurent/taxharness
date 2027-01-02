@@ -74,7 +74,7 @@ const OR_WFHDC_ORACLE_UNIT_CENTS: Record<TaxYear, readonly number[]> = {
   2023: [197_200, 248_600, 300_000, 351_400, 402_800, 454_200, 505_600],
   2024: [204_400, 258_200, 312_000, 365_800, 419_600, 473_400, 527_200],
   2025: [211_500, 266_500, 321_500, 376_500, 431_500, 486_500, 541_500],
-  2026: [211_500, 266_500, 321_500, 376_500, 431_500, 486_500, 541_500],
+  2026: [216_400, 273_200, 330_000, 386_800, 443_600, 500_400, 557_200],
 };
 
 const OR_WFHDC_ORACLE_ROW_MAX_UNITS: readonly number[] = [
@@ -483,10 +483,7 @@ function verifyOrWfhdcOracle(): number {
           spouseEarnedCents: scenario.spouseWages,
         });
         assert.equal(lineAmount(res, "36"), expected, `OR WFHDC ${taxYear}/${scenario.status}/${mode}/${scenario.primaryWages}`);
-        const maxUnitCents = (OR_WFHDC_ORACLE_UNIT_CENTS[taxYear][Math.min(1 + (scenario.status === "mfj" ? 1 : 0) + scenario.ages.length, 8) - 2] ?? 0) * 30;
-        const nearMax = Math.floor((maxUnitCents * 105) / 100);
-        const expected2026Warning = taxYear === 2026 && scenario.status !== "mfs" && (expected > 0 || res.federal.agiCents <= nearMax);
-        assert.equal(hasWarningCode(res, "OR_WFHDC_2026_ESTIMATE"), expected2026Warning, `OR WFHDC 2026 warning ${taxYear}/${scenario.status}/${mode}`);
+        assert.equal(hasWarningCode(res, "OR_WFHDC_2026_ESTIMATE"), false, `OR WFHDC 2026 warning ${taxYear}/${scenario.status}/${mode}`);
         checks++;
       }
     }

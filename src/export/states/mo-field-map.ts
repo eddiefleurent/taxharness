@@ -1,8 +1,9 @@
 import { isPrimaryAtLeastAge, isSpouseAtLeastAge } from "../../tax/core/index.js";
-import { sumSafeCents } from "../../tax/core/money.js";
+import { roundToWholeDollarsCents, sumSafeCents } from "../../tax/core/money.js";
 import type { TaxReturnInputDraft } from "../../tax/core/schemas.js";
 import type { TaxCalculationResult } from "../../tax/engine.js";
-import type { StateReturnResult } from "../../tax/states/client.js";
+import { individualBreakAmounts } from "../../tax/index.js";
+import { moFederalTaxDeductionLines, type StateReturnResult } from "../../tax/states/client.js";
 import type { FormFieldValues } from "../field-format.js";
 import { mo1040Names2026 } from "./mo-1040-field-names-2026.js";
 import {
@@ -182,7 +183,7 @@ export function mapMoMo1040Fields(
   const amendedTotalPayments = isAmended ? sumSafeCents([totalPayments, priorPaidCents, -priorOverpaymentCents]) : 0;
   const settlementOverpayment = isAmended ? Math.max(0, sumSafeCents([amendedTotalPayments, -balance])) : s.refundCents;
   const settlementUnderpayment = isAmended ? Math.max(0, sumSafeCents([balance, -amendedTotalPayments])) : s.amountOwedCents;
-  const fedBase = Math.max(
+  const fedLine22 = Math.max(
     0,
     sumSafeCents([
       r.federal.totalTaxCents,
@@ -197,9 +198,30 @@ export function mapMoMo1040Fields(
       -r.federal.otherTaxesCents,
     ]),
   );
-  const fedTax = fedBase;
-  const fedOtherTax = 0;
-  const fedTaxTotal = fedBase;
+  const { line9Cents, line10Cents } = moFederalTaxDeductionLines(
+    {
+      federalIncomeTaxAfterCreditsCents: fedLine22,
+      earnedIncomeCreditCents: r.federal.earnedIncomeCreditCents,
+      educationRefundableCreditCents: r.federal.educationRefundableCreditCents,
+      adoptionRefundableCreditCents: individualBreakAmounts(r.federal.individualBreaks).adoptionRefundableCreditCents,
+      netPremiumTaxCreditCents: r.federal.netPremiumTaxCreditCents,
+      schedule2Line5TaxCents: sumSafeCents([r.federal.earlyDistributionPenaltyCents, r.federal.form1099Q?.totalAdditionalTaxCents ?? 0]),
+      schedule2Line8TaxCents: sumSafeCents([
+        r.federal.earlyDistributionPenaltyCents,
+        r.federal.form5329?.totalPartThreeTaxCents ?? 0,
+        r.federal.form5329?.totalPartFourTaxCents ?? 0,
+        r.federal.form5329?.totalPartNineTaxCents ?? 0,
+        r.federal.hsa?.primary.excessContributionExciseCents ?? 0,
+        r.federal.hsa?.spouse?.excessContributionExciseCents ?? 0,
+        r.federal.form1099Q?.totalAdditionalTaxCents ?? 0,
+      ]),
+      foreignTaxCreditCents: r.federal.foreignTaxCreditCents,
+    },
+    input.taxYear,
+  );
+  const fedTax = roundToWholeDollarsCents(line9Cents);
+  const fedOtherTax = roundToWholeDollarsCents(line10Cents);
+  const fedTaxTotal = Math.max(0, sumSafeCents([fedTax, fedOtherTax]));
   const warnings: string[] = [];
   if (pensionSsExemption > 0) {
     warnings.push(

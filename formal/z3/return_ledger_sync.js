@@ -1,7 +1,8 @@
 import { calculateReturnWithState } from "../../src/tax/core-engine.ts";
+import { MO_STATE_MODULE } from "../../src/tax/states/jurisdictions/mo.ts";
 
 export function run({ input, attachment, kind }) {
-  const result = calculateReturnWithState(input);
+  const result = calculateReturnWithState(input, kind === "moForeignTax" ? () => MO_STATE_MODULE : undefined);
   const f = result.federal;
   if (kind) {
     const values = {
@@ -11,6 +12,7 @@ export function run({ input, attachment, kind }) {
       averaging: f.amtCents, elderly: f.priorYearAmtCreditUsedCents, pass: f.scheduleK1Waterfall?.excessBusinessLossCents,
       child: f.form6251?.exemptionCents, drilling: f.oilGasBreaks?.totalIdcAmtPreferenceCents,
       emptyWell: f.oilGasBreaks?.totalIdcAmtPreferenceCents, standard: f.niitCents, itemized: f.niitCents,
+      moForeignTax: result.state.lines.find(l => l.line === "13")?.amountCents,
     };
     return { value: values[kind], stacking: f.form6251?.form2555StackingCents ?? null };
   }

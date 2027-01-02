@@ -379,7 +379,11 @@ export function reconcileStateReadback(
       if (check.equals === undefined) continue;
     }
     let rhs = 0n;
-    if (check.equals !== undefined) {
+    if (check.expectedCents !== undefined) {
+      const rawExpected = check.expectedCents(input, stateReturn, result, residency);
+      if (rawExpected === undefined) continue;
+      rhs = applyStateRounding(rawExpected, "wholeDollar", returnMode);
+    } else if (check.equals !== undefined) {
       const rhsRefs = Array.isArray(check.equals) ? check.equals : [check.equals];
       for (const ref of rhsRefs) rhs += readRefCents(issues, readback.text, ref, fieldLabel);
     }

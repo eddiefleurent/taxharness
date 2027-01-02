@@ -34,14 +34,12 @@ const OR_WFHDC_PERCENT: readonly (readonly number[])[] = [
   [0, 0, 0, 0],
 ];
 
-const OR_WFHDC_UNIT_DOLLARS_2025: readonly number[] = [2_115, 2_665, 3_215, 3_765, 4_315, 4_865, 5_415];
-
 const OR_WFHDC_UNIT_DOLLARS: Record<TaxYear, readonly number[]> = {
   2022: [1_831, 2_303, 2_775, 3_247, 3_719, 4_191, 4_663],
   2023: [1_972, 2_486, 3_000, 3_514, 4_028, 4_542, 5_056],
   2024: [2_044, 2_582, 3_120, 3_658, 4_196, 4_734, 5_272],
-  2025: OR_WFHDC_UNIT_DOLLARS_2025,
-  2026: OR_WFHDC_UNIT_DOLLARS_2025,
+  2025: [2_115, 2_665, 3_215, 3_765, 4_315, 4_865, 5_415],
+  2026: [2_164, 2_732, 3_300, 3_868, 4_436, 5_004, 5_572],
 };
 
 function orWfhdcUnitDollars(taxYear: TaxYear): readonly number[] {

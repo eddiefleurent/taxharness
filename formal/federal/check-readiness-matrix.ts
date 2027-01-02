@@ -1758,16 +1758,6 @@ function verifyAdditionalReadinessCodes(): number {
       },
     },
     {
-      label: "2026 OR provisional tax tables",
-      expectedCode: "OR_TAX_TABLES_2026_ESTIMATE",
-      draft: {
-        ...cleanBase(),
-        taxYear: 2026,
-        state: "OR",
-        w2s: [baseW2({ state: "OR" })],
-      },
-    },
-    {
       label: "Form 1099-SA Archer MSA requires Form 8853",
       expectedCode: "FORM_1099SA_MSA_FORM_8853_REVIEW",
       draft: {
