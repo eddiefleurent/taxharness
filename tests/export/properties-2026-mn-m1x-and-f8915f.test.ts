@@ -171,7 +171,8 @@ describe("TY2026 MN M1X, Form 8915-F (Rev. Dec 2026), and Form 4868 AcroForm con
         expect(readback.checkboxes[F.line8Yes]).toBe(true);
         expect(Boolean(readback.checkboxes[F.line11ElectOut])).toBe(electOut);
         expect(dollars(F.line5aColA)).toBe(distDollars);
-        expect(dollars("topmostSubform[0].Page2[0].Table_Lines1-5[0].Row5c[0].f2_28[0]")).toBe(distDollars);
+        expect(dollars(F.line5cColA)).toBe(distDollars);
+        expect(dollars(F.line5cColB)).toBe(distDollars);
         expect(dollars(F.line6TotalQualified)).toBe(distDollars);
 
         const issues: ExportReconciliationIssue[] = [];
@@ -186,6 +187,51 @@ describe("TY2026 MN M1X, Form 8915-F (Rev. Dec 2026), and Form 4868 AcroForm con
       { numRuns: 6 },
     );
   });
+
+  it.skipIf(!existsSync(F8915F_2026))(
+    "maps TY2026 Form 8915-F excess distributions above $22,000 to line 5c col B and line 7",
+    async () => {
+      await fc.assert(
+        fc.asyncProperty(fc.integer({ min: 22_001, max: 50_000 }), async (distDollars) => {
+          const input = TaxReturnInputSchema.parse({
+            taxYear: 2026,
+            filingStatus: "single",
+            state: "none",
+            roundingMode: "wholeDollar",
+            w2s: [{ id: "w1", owner: "primary", employer: "Example Corp", box1WagesCents: 6_000_000, box2FedWithheldCents: 800_000 }],
+            form1099Rs: [
+              {
+                id: "r1",
+                payer: "Employer 401k",
+                box1GrossDistributionCents: distDollars * 100,
+                box2aTaxableAmountCents: distDollars * 100,
+                box7DistributionCode: "1",
+                iraSepSimple: false,
+                qualifiedDisasterRecoveryDistribution: true,
+                disasterId: "DR-4827-NC",
+                electOutOfThreeYearDisasterSpread: false,
+              },
+            ],
+          });
+          const result = calculateReturn(input);
+          const mapped = mapForm8915FFields(input, result);
+          const doc = await loadPinned2026("f8915f", F8915F_2026);
+          expect(applyFieldValuesToDocument(doc, "f8915f", mapped).diagnostics).toEqual([]);
+          const F = form8915FFieldsForYear(2026);
+          const readback = readFormFieldValues(await PDFDocument.load(await doc.save(), { ignoreEncryption: true }));
+          const dollars = (field: string) => Number((readback.text[field] ?? "").replaceAll(",", ""));
+          expect(readback.checkboxes["topmostSubform[0].Page1[0].c1_1[5]"]).toBe(true);
+          expect(readback.checkboxes["topmostSubform[0].Page1[0].c1_2[5]"]).toBe(true);
+          expect(readback.checkboxes["topmostSubform[0].Page1[0].c1_2[6]"]).toBe(false);
+          expect(dollars(F.line5cColA)).toBe(distDollars);
+          expect(dollars(F.line5cColB)).toBe(22_000);
+          expect(dollars(F.line6TotalQualified)).toBe(22_000);
+          expect(dollars(F.line7TaxableExcess)).toBe(distDollars - 22_000);
+        }),
+        { numRuns: 4 },
+      );
+    },
+  );
 
   it.skipIf(!existsSync(F4868_2026))("fills and reads back TY2026 Form 4868 (Dec 2026 revision) with zero diagnostics", async () => {
     await fc.assert(
