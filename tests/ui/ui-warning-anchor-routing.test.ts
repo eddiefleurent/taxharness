@@ -7,6 +7,7 @@ import {
   FORM_1116_ANCHOR,
   FORM_5695_ANCHOR,
   HSA_FORM_8889_ANCHOR,
+  JSON_ONLY_FIELD_ANCHOR,
   MFS_SPOUSE_ITEMIZING_ANCHOR,
   QBI_ANCHOR,
   SCHEDULE_A_ANCHOR,
@@ -20,6 +21,7 @@ describe("Structured warning targets", () => {
       AUGUSTA_RULE_DOCUMENTATION_MISSING: SCHEDULE_C_ANCHOR,
       FORM_4562_COST_SEG_STUDY_INCOMPLETE: "review-section-breaks-form4562",
       FORM_5695_EXTERIOR_DOORS_UNITEMIZED: FORM_5695_ANCHOR,
+      FORM_2441_OVERLAPPING_DEEMED_MONTHS: JSON_ONLY_FIELD_ANCHOR,
       SECTION_83I_ELECTION_WINDOW_EXCEEDED: "review-group-capitalLots",
     };
     for (const [code, anchor] of Object.entries(expected)) {

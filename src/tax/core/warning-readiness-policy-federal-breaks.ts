@@ -186,9 +186,9 @@ export const FEDERAL_BREAKS_WARNING_READINESS_POLICY = {
   NIIT_FORM_4797_BUSINESS_ATTRIBUTION_REVIEW: {
     disposition: "confirmable",
     manualStep:
-      "Exclude any non-K-1 Form 4797 ordinary gain or loss attributable to an active non-trading trade or business from Form 8960 NIIT, or confirm that including the full amount on Form 8960 line 5a is accurate.",
-    confirmLabel: "Confirm as accurate",
-    confirmedSummary: "Form 4797 NIIT business attribution confirmed",
+      "Review non-K-1 Form 4797 ordinary gains or losses included on Form 8960 line 5a. TaxHarness only applies Form 8960 line 5b active-business exclusions automatically for K-1 Section 1231 entries (niitAdditionalModificationsCents is nonnegative only and cannot exclude a direct loss); confirm you have reviewed this treatment before exporting, or adjust Form 8960 line 5b outside TaxHarness.",
+    confirmLabel: "Confirm as reviewed",
+    confirmedSummary: "Form 4797 NIIT line 5a/5b attribution reviewed",
   },
   QSBS_LEGACY_PRIOR_EXCLUDED_USED: {
     disposition: "confirmable",
@@ -214,7 +214,7 @@ export const FEDERAL_BREAKS_WARNING_READINESS_POLICY = {
   FORM_1099R_EXCESS_RETURN_MISSING_BOX2A: {
     disposition: "confirmable",
     manualStep:
-      "Enter the taxable net income in Box 2a for each excess-contribution Form 1099-R with omitted Box 2a, or confirm that $0 taxable earnings is accurate.",
+      "For code 8, enter the taxable net income in Box 2a (0 if no earnings). For code P (taxable in the year before the year printed on the Form 1099-R), enter earnings in Box 2a only on that prior-year return; on a same-year return, do not enter prior-year earnings in Box 2a—confirm $0 here and report any earnings on the prior-year return or Form 1040-X.",
     confirmLabel: "Confirm as accurate",
     confirmedSummary: "Form 1099-R excess-contribution $0 taxable earnings confirmed",
   },
