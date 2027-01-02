@@ -9,6 +9,7 @@ import {
   CORE_IRS_FORM_KEYS,
   evaluateExportReadiness,
   type FilingPacketTemplateLoaders,
+  formatFetchFormsCommand,
   generateForm8949Pdf,
   generateValidatedFilingPacket,
   hasOfficialAcroFormTemplates,
@@ -16,6 +17,7 @@ import {
   type OfficialIrsTemplates,
   renderFullFilingPacketPdf,
   requiredCoreIrsTemplates,
+  returnStateCodes,
   type StatePdfExportSummary,
   shouldAttachForm8949,
 } from "../../export/index.js";
@@ -169,10 +171,11 @@ export async function dispatchLocalFilingPacket(rawArgs: unknown, limits?: Compl
     return toolResult(mcpBlockedPayload(gate.readiness, result.invariants, sanitize), true);
   }
 
+  const stateCodes = returnStateCodes(input);
   const hasOfficialTemplates = hasOfficialAcroFormTemplates(input.taxYear);
   const templatesRoot = hasOfficialTemplates ? findTemplatesRoot(input.taxYear) : null;
   if (hasOfficialTemplates && !templatesRoot) {
-    return toolResult(buildMissingTemplatesPayload(input.taxYear, requiredCoreIrsTemplates(input, result)), true);
+    return toolResult(buildMissingTemplatesPayload(input.taxYear, requiredCoreIrsTemplates(input, result), stateCodes), true);
   }
 
   const flatten = rawArgs.flatten === true;
@@ -208,7 +211,14 @@ export async function dispatchLocalFilingPacket(rawArgs: unknown, limits?: Compl
     const notReady = federalPacket.readiness.status !== "ready" || federalPacket.pdf.byteLength === 0;
     if (notReady || missingTemplates.length > 0 || hasMissingField) {
       return toolResult(
-        mcpPostGenBlockedPayload(federalPacket.readiness, result.invariants, missingTemplates, hasMissingField, sanitize),
+        mcpPostGenBlockedPayload(
+          federalPacket.readiness,
+          result.invariants,
+          missingTemplates,
+          hasMissingField,
+          sanitize,
+          formatFetchFormsCommand(input.taxYear, stateCodes),
+        ),
         true,
       );
     }
@@ -267,7 +277,9 @@ export async function dispatchLocalFilingPacket(rawArgs: unknown, limits?: Compl
         form8949Bytes = await extractPdfPages(federalPacket.pdf, form8949PageIndices, input.taxYear, flatten);
       } else {
         if (!template8949) {
-          throw new LocalTemplateError("Export blocked: required IRS PDF template (f8949) is missing locally. Run make fetch-forms.");
+          throw new LocalTemplateError(
+            `Export blocked: required IRS PDF template (f8949) is missing locally. Run ${formatFetchFormsCommand(input.taxYear, stateCodes)}.`,
+          );
         }
         const raw8949 = await generateForm8949Pdf(input, result, template8949, { flatten: filer ? false : flatten, strict: true });
         form8949Bytes = filer ? await applyFilerToFederalPacket(raw8949, filer, flatten, input, result) : raw8949;
