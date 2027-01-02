@@ -1,12 +1,15 @@
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import type ts from "typescript5";
-import { mergeBase, withTree } from "./main-judge.ts";
+import { mergeBase } from "./main-judge.ts";
 
 const compiler: typeof ts = createRequire(import.meta.url)("typescript5");
 const EQUIVALENCE_FILE = /^formal\/mutation\/equivalent-mutants[^/]*\.ts$/;
+const EQUIVALENCE_SUPPORT_FILE = /^formal\/mutation\/(?:equivalent-mutants[^/]*|mutation-limits)\.ts$/;
+const EQUIVALENCE_DIFF_PATHSPECS = ["formal/mutation/equivalent-mutants*.ts", "formal/mutation/mutation-limits.ts"] as const;
 const ENTRY_MAP_NAME = /^EQUIVALENT_MUTANTS?_[A-Z_]+$/;
 
 export function isEquivalenceFile(rel: string): boolean {
@@ -69,15 +72,52 @@ function entrySignatures(entries: Readonly<Record<string, EquivalenceEntryData>>
   return Object.fromEntries(Object.entries(entries).map(([key, entry]) => [key, `${entry.category}\u0000${entry.reason}`]));
 }
 
+function equivalenceSupportFilesAt(root: string, ref: string): string[] {
+  const listed = execFileSync("git", ["ls-tree", "-r", "--name-only", ref, "--", "formal/mutation/"], {
+    cwd: root,
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+    maxBuffer: 64 * 1024 * 1024,
+  });
+  return listed
+    .split("\n")
+    .filter((rel) => rel.length > 0 && EQUIVALENCE_SUPPORT_FILE.test(rel));
+}
+
+async function withEquivalenceFilesAt<T>(root: string, ref: string, task: (dir: string) => T | Promise<T>): Promise<T> {
+  const files = equivalenceSupportFilesAt(root, ref);
+  if (files.length === 0) throw new Error(`no equivalence files found at ${ref}`);
+  const dir = mkdtempSync(path.join(tmpdir(), "taxharness-eq-"));
+  try {
+    mkdirSync(path.join(dir, "formal/mutation"), { recursive: true });
+    for (const rel of files) {
+      writeFileSync(path.join(dir, rel), textAt(root, ref, rel), "utf8");
+    }
+    return await task(dir);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+export function hasEquivalenceDiff(root: string, base: string): boolean {
+  const out = execFileSync("git", ["diff", "--name-only", base, "--", ...EQUIVALENCE_DIFF_PATHSPECS], {
+    cwd: root,
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+    maxBuffer: 64 * 1024 * 1024,
+  }).trim();
+  return out.length > 0;
+}
+
 export function loadEquivalences(root: string, ref: string): Promise<Record<string, string>> {
-  return withTree(root, ref, null, async (dir) => {
+  return withEquivalenceFilesAt(root, ref, async (dir) => {
     const module: { EQUIVALENT_MUTANTS: Record<string, string> } = await import(path.join(dir, "formal/mutation/equivalent-mutants.ts"));
     return module.EQUIVALENT_MUTANTS;
   });
 }
 
 export function loadEquivalenceSignatures(root: string, ref: string): Promise<Record<string, string>> {
-  return withTree(root, ref, null, async (dir) => {
+  return withEquivalenceFilesAt(root, ref, async (dir) => {
     const module: EquivalenceModule = await import(path.join(dir, "formal/mutation/equivalent-mutants.ts"));
     return entrySignatures(module.EQUIVALENT_MUTANT_ENTRIES);
   });
@@ -86,6 +126,22 @@ export function loadEquivalenceSignatures(root: string, ref: string): Promise<Re
 export async function loadWorkingEquivalenceSignatures(root: string): Promise<Record<string, string>> {
   const module: EquivalenceModule = await import(path.join(root, "formal/mutation/equivalent-mutants.ts"));
   return entrySignatures(module.EQUIVALENT_MUTANT_ENTRIES);
+}
+
+export async function claimsAddedSince(
+  root: string,
+  baseRef: string | undefined,
+  current?: Readonly<Record<string, string>>,
+): Promise<ReadonlySet<string>> {
+  if (baseRef === undefined) return new Set();
+  const base = mergeBase(root, baseRef);
+  if (!hasEquivalenceDiff(root, base)) return new Set();
+  const main = await loadEquivalences(root, base);
+  const working =
+    current ??
+    ((await import(path.join(root, "formal/mutation/equivalent-mutants.ts"))) as { EQUIVALENT_MUTANTS: Readonly<Record<string, string>> })
+      .EQUIVALENT_MUTANTS;
+  return new Set(Object.keys(working).filter((key) => !Object.hasOwn(main, key)));
 }
 
 function textAt(root: string, ref: string, rel: string): string {
