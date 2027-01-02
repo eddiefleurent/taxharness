@@ -6,8 +6,8 @@ import { SUBMIT_BATCH_SCHEMA } from "./batch-schema.js";
 
 const DOCUMENT_ITEM_PROPERTIES: Record<string, unknown> = {
   pageNumber: { type: "integer" },
-  pageKind: { type: "string", enum: [...PAGE_KINDS, "noise"] },
-  legibility: { type: "string", enum: ["clear", "degraded", "illegible", "unclear"] },
+  pageKind: { enum: [...PAGE_KINDS, "noise"] },
+  legibility: { enum: ["clear", "degraded", "illegible", "unclear"] },
   uncertainFields: { type: "array" },
   sourcePath: { type: "string" },
   documentId: { type: "string" },
@@ -26,7 +26,6 @@ const DOCUMENT_ITEM_PROPERTIES: Record<string, unknown> = {
 
 export const LOCAL_SUBMIT_EXTRACTION_TOOL: McpToolDefinition = {
   name: "taxharness_submit_extraction",
-  title: "Submit extraction",
   description: "Validate/dedupe/merge pages or batch",
   inputSchema: {
     type: "object",
@@ -38,7 +37,7 @@ export const LOCAL_SUBMIT_EXTRACTION_TOOL: McpToolDefinition = {
       includeInput: { type: "boolean" },
       documents: { type: "array", items: { type: "object", properties: DOCUMENT_ITEM_PROPERTIES } },
       taxYear: { type: "integer" },
-      filingStatus: { type: "string", enum: ["single", "mfj", "hoh", "mfs"] },
+      filingStatus: { enum: ["single", "mfj", "hoh", "mfs"] },
       state: { type: "string" },
       primaryNames: OWNER_NAMES_SCHEMA,
       spouseNames: OWNER_NAMES_SCHEMA,

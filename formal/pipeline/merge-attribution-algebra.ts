@@ -265,9 +265,29 @@ function verifyDraftAndSubmitPermutations(): number {
     const iBobSpouseHinted = mkInt("bsh", 10_000, { acct: "1111", recip: "Bob Smith", owner: "spouse", hint: "spouse" });
     const dHintGuard = runDraftSeq(fs, [{ form1099Ints: [iBobSpouseHinted] }, { form1099Ints: [iBobJointCorr] }]);
     assert(dHintGuard.form1099Ints.length === 2, `explicit spouse hint guard failed (${fs})`);
-    const dNoRecipGuard = runDraftSeq(fs, [{ form1099Ints: [iSpouse] }, { form1099Ints: [mkInt("jc", 15_000, { acct: "3333", owner: "joint", hint: "joint", corr: true })] }]);
-    assert(dNoRecipGuard.form1099Ints.length === 2, `missing recipient joint guard failed (${fs})`);
-    cases += 2;
+    const iJointNoRecipCorr = mkInt("jc", 15_000, { acct: "3333", owner: "joint", hint: "joint", corr: true });
+    for (const orig of [iPrimary, iSpouse, mkInt("pm", 10_000, { acct: "****3333", owner: "primary" })]) {
+      for (const order of perms([[orig], [iJointNoRecipCorr]])) {
+        const d = runDraftSeq(fs, order.map((form1099Ints) => ({ form1099Ints: [...form1099Ints] })));
+        const s = runSubmitInts(fs, order);
+        assert(
+          d.form1099Ints.length === 1 && d.form1099Ints[0]?.box1InterestCents === 15_000 && d.form1099Ints[0]?.owner === "joint",
+          `nameless joint upgrade draft failed (${fs})`,
+        );
+        assert(
+          s.form1099Ints.length === 1 && s.form1099Ints[0]?.box1InterestCents === 15_000 && s.form1099Ints[0]?.owner === "joint",
+          `nameless joint upgrade submit failed (${fs})`,
+        );
+        cases += 2;
+      }
+    }
+    const iPrimaryNoAcct = mkInt("pna", 10_000, { owner: "primary" });
+    const dNoAcctGuard = runDraftSeq(fs, [{ form1099Ints: [iPrimaryNoAcct] }, { form1099Ints: [iJointNoRecipCorr] }]);
+    assert(dNoAcctGuard.form1099Ints.length === 2, `missing account joint guard failed (${fs})`);
+    const iAliceJointCorr = mkInt("ajc", 15_000, { acct: "1111", recip: "Alice Smith", owner: "joint", hint: "joint", corr: true });
+    const dDiffRecipJointGuard = runDraftSeq(fs, [{ form1099Ints: [iBobSpouse] }, { form1099Ints: [iAliceJointCorr] }]);
+    assert(dDiffRecipJointGuard.form1099Ints.length === 2, `distinct recipient joint guard failed (${fs})`);
+    cases += 3;
 
     const w2Triple = [
       { w2s: [mkW2("wp", 8_000_000, { owner: "primary", acct: "1111" })] },

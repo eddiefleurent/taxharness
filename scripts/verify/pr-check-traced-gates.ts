@@ -105,6 +105,7 @@ function resolveGateInputs(gateName: TracedGateName, root: string, fallbackRoot:
     if (cached !== undefined) return cached;
   }
   const tracedFiles = new Set<string>();
+  const entrypointsByRoot = new Map<string, string[]>();
   for (const entrypoint of entrypoints) {
     const traceRoot = hasUsableEntrypoint(resolvedRoot, entrypoint)
       ? resolvedRoot
@@ -112,8 +113,13 @@ function resolveGateInputs(gateName: TracedGateName, root: string, fallbackRoot:
         ? resolvedFallback
         : null;
     if (traceRoot === null) return { failed: true, tracedFiles: new Set(), extraInputs: [] };
+    const list = entrypointsByRoot.get(traceRoot);
+    if (list !== undefined) list.push(entrypoint);
+    else entrypointsByRoot.set(traceRoot, [entrypoint]);
+  }
+  for (const [traceRoot, rootEntrypoints] of entrypointsByRoot) {
     try {
-      for (const abs of traceStaticImports([entrypoint], traceRoot)) {
+      for (const abs of traceStaticImports(rootEntrypoints, traceRoot)) {
         const rel = path.relative(traceRoot, abs).split(path.sep).join("/");
         if (!rel.startsWith("..") && !path.isAbsolute(rel)) tracedFiles.add(rel);
       }

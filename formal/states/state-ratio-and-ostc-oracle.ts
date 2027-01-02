@@ -8,6 +8,7 @@ import {
   type TaxYear,
 } from "../../src/tax/core/schemas.js";
 import { oracleCtBaseline } from "./ct-published-tax.js";
+import { createStateVariantRunner } from "./state-oracle-rows.js";
 import {
   bigBrackets,
   bigLine,
@@ -64,6 +65,7 @@ function verifyConnecticutSourceExceedsWorldwide(
             w2s: [{ id: "w", owner: "primary", employer: "Co", state: "CT", box1WagesCents: tier.wages, box2FedWithheldCents: 0, box17StateWithheldCents: 0 }],
             form1099Ints: [{ id: "i", payer: "Tsy", box1InterestCents: 0, box3UsTreasuryInterestCents: tier.treasury }],
           };
+          const runner = createStateVariantRunner(base);
           const fedAgi = bigLine(tier.wages, mode) + bigLine(tier.treasury, mode);
           const ctWorldAgi = fedAgi - bigLine(tier.treasury, mode);
           const expectedWorld = oracleCtBaseline(ctWorldAgi, taxYear, filingStatus, mode);
@@ -73,10 +75,7 @@ function verifyConnecticutSourceExceedsWorldwide(
           for (const residency of ["part_year", "nonresident"] as const) {
             let cellChecks = 0;
             for (const [ratioVal, rNum, rDen] of [[0, 0n, 1n], [0.3487, 3487n, 10_000n], [1, 1n, 1n]] as const) {
-              const ratioRow = requireStateReturn(calculateReturn({
-                ...base,
-                partYearStates: [{ state: "CT", residency, apportionmentRatio: ratioVal }],
-              }));
+              const ratioRow = runner.first([{ state: "CT", residency, apportionmentRatio: ratioVal }]);
               assert.equal(ratioRow.formName, "Form CT-1040NR/PY");
               assert.equal(ratioRow.taxableIncomeCents, bigRational(expectedWorld.taxable, rNum, rDen, mode), `CT ratio taxable ${taxYear}/${oracleStatus}/${residency}/${mode}/${ratioVal}`);
               assert.equal(ratioRow.totalTaxCents, bigRational(expectedWorld.totalTax, rNum, rDen, mode), `CT ratio tax ${taxYear}/${oracleStatus}/${residency}/${mode}/${ratioVal}`);
@@ -84,10 +83,7 @@ function verifyConnecticutSourceExceedsWorldwide(
               cellChecks++;
             }
 
-            const excessRow = requireStateReturn(calculateReturn({
-              ...base,
-              partYearStates: [{ state: "CT", residency, stateSourceIncomeCents: excessSource }],
-            }));
+            const excessRow = runner.first([{ state: "CT", residency, stateSourceIncomeCents: excessSource }]);
             assert.equal(excessRow.formName, "Form CT-1040NR/PY");
             assert.equal(excessRow.apportionmentRatio, 1, `CT excess ratio ${taxYear}/${oracleStatus}/${residency}/${mode}`);
             assert.equal(excessRow.taxableIncomeCents, expectedExcess.taxable, `CT excess taxable ${taxYear}/${oracleStatus}/${residency}/${mode}`);
@@ -96,10 +92,7 @@ function verifyConnecticutSourceExceedsWorldwide(
             assert.ok(excessRow.warnings.some((w) => w.code === "STATE_PART_YEAR_OUT_OF_STATE_LOSS_REVIEW"));
 
             const partialSource = Math.floor((ctWorldAgi * 4123) / 10_000);
-            const partialRow = requireStateReturn(calculateReturn({
-              ...base,
-              partYearStates: [{ state: "CT", residency, stateSourceIncomeCents: partialSource }],
-            }));
+            const partialRow = runner.first([{ state: "CT", residency, stateSourceIncomeCents: partialSource }]);
             const expectedPartialTax = bigRational(expectedWorld.totalTax, bigRoundRatio(BigInt(partialSource), BigInt(ctWorldAgi), 10_000n), 10_000n, mode);
             assert.equal(partialRow.totalTaxCents, expectedPartialTax, `CT partial tax ${taxYear}/${oracleStatus}/${residency}/${mode}`);
             assert.ok(!partialRow.warnings.some((w) => w.code === "STATE_PART_YEAR_OUT_OF_STATE_LOSS_REVIEW"));
@@ -306,6 +299,7 @@ function verifyMaineNonresidentRefundableSuppression(
             w2s: [{ id: "w", owner: "primary", employer: "Co", state: "ME", box1WagesCents: tier.wages, box2FedWithheldCents: 0, box17StateWithheldCents: 0 }],
             ...(tier.treasury > 0 ? { form1099Ints: [{ id: "i", payer: "Tsy", box1InterestCents: 0, box3UsTreasuryInterestCents: tier.treasury }] } : {}),
           };
+          const statusRunner = createStateVariantRunner(statusBase);
           const fedAgi = bigLine(tier.wages, mode) + bigLine(tier.treasury, mode);
           const meWorldAgi = fedAgi - bigLine(tier.treasury, mode);
           for (const residency of ["part_year", "nonresident"] as const) {
@@ -322,20 +316,14 @@ function verifyMaineNonresidentRefundableSuppression(
               includeStfc: residency === "part_year",
             });
             for (const [ratioVal, rNum, rDen] of [[0, 0n, 1n], [0.65, 65n, 100n], [1, 1n, 1n]] as const) {
-              const row = requireStateReturn(calculateReturn({
-                ...statusBase,
-                partYearStates: [{ state: "ME", residency, apportionmentRatio: ratioVal }],
-              }));
+              const row = statusRunner.first([{ state: "ME", residency, apportionmentRatio: ratioVal }]);
               assert.equal(row.taxableIncomeCents, bigRational(expStatus.taxable, rNum, rDen, mode), `ME taxable ${taxYear}/${oracleStatus}/${residency}/${mode}/${ratioVal}`);
               assert.equal(row.totalTaxCents, bigRational(expStatus.totalTax, rNum, rDen, mode), `ME tax ${taxYear}/${oracleStatus}/${residency}/${mode}/${ratioVal}`);
               checks++;
               cellChecks++;
             }
             const srcVal = Math.floor((meWorldAgi * 4123) / 10_000);
-            const srcRow = requireStateReturn(calculateReturn({
-              ...statusBase,
-              partYearStates: [{ state: "ME", residency, stateSourceIncomeCents: srcVal }],
-            }));
+            const srcRow = statusRunner.first([{ state: "ME", residency, stateSourceIncomeCents: srcVal }]);
             assert.equal(srcRow.taxableIncomeCents, bigRational(expStatus.taxable, BigInt(srcVal), BigInt(meWorldAgi), mode), `ME src taxable ${taxYear}/${oracleStatus}/${residency}/${mode}`);
             assert.equal(srcRow.totalTaxCents, bigRational(expStatus.totalTax, BigInt(srcVal), BigInt(meWorldAgi), mode), `ME src tax ${taxYear}/${oracleStatus}/${residency}/${mode}`);
             checks++;

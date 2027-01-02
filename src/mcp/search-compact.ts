@@ -41,13 +41,17 @@ function propertyKeys(schema: Record<string, unknown>): string {
     .join(",")}}`;
 }
 
-function typeSummary(schema: unknown): string {
+function typeSummary(schema: unknown, defs?: Record<string, unknown>, seen: ReadonlySet<string> = new Set()): string {
   if (!isRecord(schema)) return "any";
+  if (typeof schema.$ref === "string" && defs && schema.$ref.startsWith("#/$defs/") && !seen.has(schema.$ref)) {
+    const target = defs[schema.$ref.slice("#/$defs/".length)];
+    if (target !== undefined) return typeSummary(target, defs, new Set([...seen, schema.$ref]));
+  }
   if (Array.isArray(schema.enum)) return schema.enum.map(String).join("|");
   const variants = [schema.oneOf, schema.anyOf].find(Array.isArray);
-  if (variants) return [...new Set(variants.map(typeSummary))].join("|");
+  if (variants) return [...new Set(variants.map((variant) => typeSummary(variant, defs, seen)))].join("|");
   if (schema.type === "array") {
-    const item = typeSummary(schema.items);
+    const item = typeSummary(schema.items, defs, seen);
     return item.includes("|") ? `(${item})[]` : `${item}[]`;
   }
   if (schema.type === "object") return propertyKeys(schema);
@@ -80,11 +84,12 @@ export function argumentSummary(schema: Record<string, unknown>): {
   argKeys: Record<string, string>;
 } {
   const properties = isRecord(schema.properties) ? schema.properties : {};
+  const defs = isRecord(schema.$defs) ? schema.$defs : undefined;
   const requiredOneOf = requiredOneOfGroups(schema);
   return {
     required: Array.isArray(schema.required) ? schema.required.map(String) : [],
     ...(requiredOneOf !== undefined && { requiredOneOf }),
-    argKeys: Object.fromEntries(Object.entries(properties).map(([key, child]) => [key, typeSummary(child)])),
+    argKeys: Object.fromEntries(Object.entries(properties).map(([key, child]) => [key, typeSummary(child, defs)])),
   };
 }
 

@@ -20,16 +20,16 @@ import { COMPACT_TAX_INPUT_PROPERTY, READ_ONLY_ANNOTATIONS } from "./tool-schema
 
 export const INTERVIEW_TOOL: McpToolDefinition = {
   name: "taxharness_interview",
-  title: "Plan interview",
+  title: "Interview",
   description: "Interview questions: deductions, credits, gaps",
   inputSchema: {
     type: "object",
     properties: {
       input: COMPACT_TAX_INPUT_PROPERTY,
       intent: INTENT_SCHEMA_PROPERTY,
-      inventory: { type: "array", items: { type: "object" } },
+      inventory: { type: "array" },
       answers: { type: "object", additionalProperties: { type: "string" } },
-      expected: { type: "array", items: { type: "string", enum: [...EXPECTED_CATEGORIES] }, maxItems: EXPECTED_CATEGORIES.length },
+      expected: { type: "array", items: { enum: [...EXPECTED_CATEGORIES] }, maxItems: EXPECTED_CATEGORIES.length },
       prior: { type: "object" },
       prior1040Text: { type: "string", maxLength: MAX_PRIOR_1040_TEXT_CHARS },
       includeChecklist: { type: "boolean" },

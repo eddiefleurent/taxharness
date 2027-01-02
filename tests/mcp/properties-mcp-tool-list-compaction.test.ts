@@ -5,9 +5,10 @@ import { MCP_PROTOCOL_VERSION_META, type McpToolAnnotations, type McpToolDefinit
 import { handleMcpRequestAsync } from "../../src/mcp/core/server.js";
 import { compactToolDefinitions } from "../../src/mcp/core/tool-list.js";
 import { MCP_TOOLS } from "../../src/mcp/core/tools.js";
+import { argumentSummary } from "../../src/mcp/search-compact.js";
 import { resolveStdioTools } from "../../src/mcp/server.js";
 import { createStdioToolDispatcher } from "../../src/mcp/stdio-dispatch.js";
-import { DISCOVERY_TOOLS } from "../../src/mcp/tool-discovery.js";
+import { DISCOVERY_TOOLS, searchTools } from "../../src/mcp/tool-discovery.js";
 import { calculateReturn } from "../../src/tax/engine.js";
 import { AuditInputSchema } from "../../src/tax/index.js";
 import { createArchive } from "../../src/ui/amend/filed-archive.js";
@@ -142,9 +143,26 @@ describe("MCP tools/list compaction", () => {
       expect(Buffer.byteLength(JSON.stringify(wire2026.result))).toBeLessThanOrEqual(30_000);
     }
     const compactBytes = Buffer.byteLength(JSON.stringify({ tools: compactToolDefinitions(DISCOVERY_TOOLS) }));
-    expect(compactBytes).toBeLessThanOrEqual(2_200);
+    expect(compactBytes).toBeLessThanOrEqual(2_050);
+    expect(wireBytes).toBeLessThanOrEqual(27_500);
     const crossCheck = listed.find((candidate) => candidate.name === "taxharness_cross_check");
     expect(crossCheck?.description).toBe("Compare filed 1040 text or cent filedLines vs return");
+    const hubManage = listed.find((candidate) => candidate.name === "taxharness_hub_manage");
+    expect(hubManage?.description).toContain("householdId|householdLabel");
+    expect(hubManage?.description).not.toContain("householdId|Label");
+    const secondOpinion = listed.find((candidate) => candidate.name === "taxharness_second_opinion");
+    const secondOpinionProps = record(record(secondOpinion?.inputSchema).properties);
+    expect(record(secondOpinionProps.input).required).toEqual(["taxYear", "filingStatus", "state", "roundingMode"]);
+    expect(record(record(record(secondOpinionProps.packet).properties).input).required).toEqual([
+      "taxYear",
+      "filingStatus",
+      "state",
+      "roundingMode",
+    ]);
+    const filingPacket = listed.find((candidate) => candidate.name === "taxharness_filing_packet");
+    expect(record(record(record(filingPacket?.inputSchema).properties).filer).additionalProperties).toBe(false);
+    const diffReturns = listed.find((candidate) => candidate.name === "taxharness_diff_returns");
+    expect(record(record(record(diffReturns?.inputSchema).$defs).s).additionalProperties).toBe(false);
     const intentTools = listed.filter((candidate) => Object.hasOwn(record(candidate.inputSchema.properties), "intent"));
     expect(intentTools).toHaveLength(37);
     for (const tool of intentTools) {
@@ -325,5 +343,49 @@ describe("MCP tools/list compaction", () => {
         },
       ),
     );
+  });
+
+  it("summarizes local $defs/$ref schemas identically to inlined schemas in argumentSummary", () => {
+    const diffTool = resolveStdioTools(false).find((tool) => tool.name === "taxharness_diff_returns");
+    expect(diffTool?.name).toBe("taxharness_diff_returns");
+    if (!diffTool) throw new Error("missing taxharness_diff_returns");
+    const summary = argumentSummary(diffTool.inputSchema);
+    expect(summary.argKeys.before).toBe("{input?,inputPath?,workspace?,revision?}");
+    expect(summary.argKeys.after).toBe("{input?,inputPath?,workspace?,revision?}");
+    const propKey = fc.constantFrom("input", "inputPath", "workspace", "revision");
+    const subSchema = fc
+      .subarray(["input", "inputPath", "workspace", "revision"], { minLength: 1, maxLength: 4 })
+      .chain((keys) => fc.subarray(keys).map((required) => ({ keys, required })));
+    fc.assert(
+      fc.property(subSchema, fc.constantFrom("s", "side", "ref1"), propKey, ({ keys, required }, defName, extraKey) => {
+        const shared = {
+          type: "object",
+          properties: Object.fromEntries(keys.map((key) => [key, { type: "string" }])),
+          ...(required.length > 0 ? { required } : {}),
+        };
+        const inlined = { type: "object", properties: { before: shared, after: shared, [extraKey]: { type: "boolean" } } };
+        const deduplicated = {
+          type: "object",
+          $defs: { [defName]: shared },
+          properties: { before: { $ref: `#/$defs/${defName}` }, after: { $ref: `#/$defs/${defName}` }, [extraKey]: { type: "boolean" } },
+        };
+        expect(argumentSummary(deduplicated)).toEqual(argumentSummary(inlined));
+      }),
+    );
+  });
+
+  it("finds tools for exact description keywords restored after compaction", () => {
+    const registered = resolveStdioTools(false);
+    const cases: readonly (readonly [string, string])[] = [
+      ["rollForwardFromPacket", "taxharness_workspace_open"],
+      ["inputsConfirmed", "taxharness_second_opinion"],
+      ["hashes", "taxharness_workpaper_verify"],
+      ["checklist", "taxharness_filing_packet"],
+    ];
+    for (const [query, expectedTool] of cases) {
+      const found = record(searchTools(registered, { query }).structuredContent).matches;
+      const names = Array.isArray(found) ? found.map((entry) => String(record(entry).name)) : [];
+      expect(names, query).toContain(expectedTool);
+    }
   });
 });

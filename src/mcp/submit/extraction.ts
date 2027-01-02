@@ -159,7 +159,7 @@ export async function dispatchLocalSubmitExtraction(
     work: options.work,
   });
   const { reconciled } = assembled;
-  const mergedRecords = mergeReconciledWithDraft(draft, reconciled, scheduleCOwner);
+  const mergedRecords = mergeReconciledWithDraft(draft, reconciled, scheduleCOwner, assemblyMeta.lifecycles);
   const lotMerge = mergeSubmittedLots(draft.capitalLots, reconciled.capitalLots, docStates, warningsList);
   const iso = mergeDraftIso(draft, { isoBargainElementCents: assembled.isoBargainElementCents, isoExercises: reconciled.form3921s });
   const keptObjects = new Set<object>([
@@ -193,6 +193,7 @@ export async function dispatchLocalSubmitExtraction(
     mergeLineage: assemblyMeta.mergeLineage,
     allFindings,
     warningsList,
+    isoLifecycleWarnings: iso.lifecycleWarnings,
     hasWorkspace: ws.loaded !== null,
     priorProvenance,
   });

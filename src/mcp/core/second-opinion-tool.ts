@@ -12,7 +12,7 @@ const taxInput = { ...COMPACT_TAX_INPUT_PROPERTY, required: ["taxYear", "filingS
 
 export const SECOND_OPINION_TOOL: McpToolDefinition = {
   name: "taxharness_second_opinion",
-  title: "Audit filed packet",
+  title: "Audit packet",
   description: "Audit filed lines; replay input+inputsConfirmed",
   annotations: READ_ONLY_ANNOTATIONS,
   inputSchema: {
@@ -23,12 +23,10 @@ export const SECOND_OPINION_TOOL: McpToolDefinition = {
       input: taxInput,
       packet: {
         type: "object",
-        additionalProperties: false,
         required: ["taxYear", "lines"],
         properties: {
           taxYear: { type: "integer", description: "Must match workspace year" },
           schedule2Layout: {
-            type: "string",
             enum: ["legacy", "ty2026"],
             description: "Schedule 2 line layout for 2026 packets (use legacy for older extracted JSON with lines 11/12/13)",
           },
@@ -41,21 +39,19 @@ export const SECOND_OPINION_TOOL: McpToolDefinition = {
             items: {
               type: "object",
               required: ["form", "line", "amountCents"],
-              additionalProperties: false,
               properties: {
-                form: { type: "string", enum: PACKET_FORMS },
+                form: { enum: PACKET_FORMS },
                 state: { type: "string" },
                 line: { type: "string", maxLength: 64 },
                 amountCents: { type: "integer" },
                 evidence: {
                   type: "object",
-                  additionalProperties: false,
                   required: ["page", "printedLabel", "legibility"],
                   properties: {
                     page: { type: "integer", minimum: 1, maximum: 500 },
                     printedLabel: { type: "string", maxLength: 160 },
-                    legibility: { type: "string", enum: ["clear", "degraded"] },
-                    sourceKind: { type: "string", enum: ["acroform", "local_mcp", "manual"] },
+                    legibility: { enum: ["clear", "degraded"] },
+                    sourceKind: { enum: ["acroform", "local_mcp", "manual"] },
                   },
                 },
               },

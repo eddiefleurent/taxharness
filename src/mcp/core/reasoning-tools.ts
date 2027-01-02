@@ -53,13 +53,13 @@ export const EXPLAIN_LINE_TOOL: McpToolDefinition = {
 
 export const DIFF_RETURNS_TOOL: McpToolDefinition = {
   name: "taxharness_diff_returns",
-  title: "Diff two returns",
+  title: "Diff returns",
   description: "Cent diff lines/rate/refund/warnings;",
   inputSchema: {
     type: "object",
     properties: {
-      before: { type: "object", properties: { input: COMPACT_TAX_INPUT_PROPERTY }, required: ["input"], additionalProperties: false },
-      after: { type: "object", properties: { input: COMPACT_TAX_INPUT_PROPERTY }, required: ["input"], additionalProperties: false },
+      before: { type: "object", properties: { input: COMPACT_TAX_INPUT_PROPERTY }, required: ["input"] },
+      after: { type: "object", properties: { input: COMPACT_TAX_INPUT_PROPERTY }, required: ["input"] },
       includeUnchanged: { type: "boolean" },
       intent: INTENT_SCHEMA_PROPERTY,
     },
@@ -72,14 +72,14 @@ export const DIFF_RETURNS_TOOL: McpToolDefinition = {
 const CHECK_GAPS_TOOL: McpToolDefinition = {
   name: "taxharness_check_gaps",
   title: "Check gaps",
-  description: "Find missing docs, savings, credits",
+  description: "Missing docs, savings, credits",
   inputSchema: {
     type: "object",
     properties: {
       input: COMPACT_TAX_INPUT_PROPERTY,
       priorSummary: { type: "object" },
       prior1040Text: { type: "string", maxLength: MAX_PRIOR_1040_TEXT_CHARS },
-      inventory: { type: "array", items: { type: "object" } },
+      inventory: { type: "array" },
       detail: DETAIL_SCHEMA_PROPERTY,
       verbose: { type: "boolean" },
       intent: INTENT_SCHEMA_PROPERTY,
