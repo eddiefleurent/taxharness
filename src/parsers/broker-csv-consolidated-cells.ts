@@ -179,6 +179,11 @@ export function isConsolidatedHeader(row: string[], tag: string): boolean {
   if (tag === CONSOLIDATED_INT_TAG) {
     return normalized.includes("intincome") || normalized.includes("interestincome");
   }
+  if (tag === CONSOLIDATED_DA_TAG) {
+    if (normalizeHeader(row[1] ?? "") === "header") return false;
+    const cols = columnsFor(row);
+    return cols.description >= 0 && cols.proceeds >= 0;
+  }
   if (normalizeHeader(row[1] ?? "") === "header") return false;
   const cols = columnsFor(row);
   return cols.description >= 0 && cols.proceeds >= 0 && cols.basis >= 0;
@@ -188,6 +193,7 @@ export function createConsolidated1099Detector(): Consolidated1099Detector {
   let detected = false;
   let firstBHeader: string[] | null = null;
   let sawIbkrBHeader = false;
+  let sawIbkrDaHeader = false;
   let sawOther1099Tag = false;
 
   const onRow = (row: string[]): boolean => {
@@ -207,8 +213,9 @@ export function createConsolidated1099Detector(): Consolidated1099Detector {
       return true;
     }
     if (normalizeHeader(row[1] ?? "") === "header") {
-      if (tag === CONSOLIDATED_B_TAG) {
-        sawIbkrBHeader = true;
+      if (tag === CONSOLIDATED_B_TAG || tag === CONSOLIDATED_DA_TAG) {
+        if (tag === CONSOLIDATED_B_TAG) sawIbkrBHeader = true;
+        else sawIbkrDaHeader = true;
         if (firstBHeader !== null || sawOther1099Tag) {
           detected = true;
           return true;
@@ -218,7 +225,12 @@ export function createConsolidated1099Detector(): Consolidated1099Detector {
     }
     if (tag === CONSOLIDATED_B_TAG && isConsolidatedHeader(row, CONSOLIDATED_B_TAG)) {
       const normalized = row.map(normalizeHeader);
-      if (sawIbkrBHeader || sawOther1099Tag || (firstBHeader !== null && !sameNormalizedHeaders(firstBHeader, normalized))) {
+      if (
+        sawIbkrBHeader ||
+        sawIbkrDaHeader ||
+        sawOther1099Tag ||
+        (firstBHeader !== null && !sameNormalizedHeaders(firstBHeader, normalized))
+      ) {
         detected = true;
         return true;
       }
@@ -230,7 +242,7 @@ export function createConsolidated1099Detector(): Consolidated1099Detector {
       tag !== CONSOLIDATED_DIV_TAG &&
       tag !== CONSOLIDATED_INT_TAG &&
       tag !== CONSOLIDATED_B_TAG &&
-      tag !== CONSOLIDATED_DA_TAG
+      !(tag === CONSOLIDATED_DA_TAG && sawIbkrDaHeader)
     ) {
       sawOther1099Tag = true;
       if (firstBHeader !== null || sawIbkrBHeader) {
