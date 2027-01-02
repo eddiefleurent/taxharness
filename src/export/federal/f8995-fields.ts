@@ -3,6 +3,7 @@ import type { TaxReturnInput } from "../../tax/core/schemas.js";
 import type { TaxCalculationResult } from "../../tax/engine.js";
 import { form1040LineLabels, individualBreakAmounts, k1PtpIncomeCents, makeLineMath } from "../../tax/index.js";
 import { allocateWholeDollarsCents, buildTwoColumnContinuation } from "../field-format.js";
+import { k1DeductibleHalfSeTaxCentsForReturn } from "./f1040sse-fields.js";
 import { scheduleCExportSources } from "./schedule-c-sources.js";
 import { positive, returnParams, type SupportingFormFields, supportingFieldWriter } from "./supporting-kit.js";
 
@@ -112,7 +113,7 @@ export function mapForm8995WithFields(
       : farmProfitCents !== 0
         ? `${scheduleCTradeName(input, result)} and Schedule F`
         : scheduleCTradeName(input, result);
-  const businessHalfSeTaxCents = sumSafeCents([federal.deductibleHalfSeTaxCents, -(federal.k1DeductibleHalfSeTaxCents ?? 0)]);
+  const businessHalfSeTaxCents = sumSafeCents([federal.deductibleHalfSeTaxCents, -k1DeductibleHalfSeTaxCentsForReturn(input, result)]);
   const trades: Array<{ name: string; qbiCents: number }> =
     federal.qbiTrades && federal.qbiTrades.length > 0
       ? federal.qbiTrades.map((trade, index) => ({ name: trade.name ?? `Trade or business ${index + 1}`, qbiCents: trade.scaledQbiCents }))

@@ -203,7 +203,6 @@ export interface Federal1040Result {
   seNetEarningsCents: number;
   seTaxCents: number;
   deductibleHalfSeTaxCents: number;
-  k1DeductibleHalfSeTaxCents?: number;
   earlyWithdrawalPenaltyCents: number;
   otherAdjustmentsCents: number;
   section501c18dCents: number;

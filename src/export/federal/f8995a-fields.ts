@@ -9,6 +9,7 @@ import {
   makeLineMath,
   type ReturnTaxParams,
 } from "../../tax/index.js";
+import { k1DeductibleHalfSeTaxCentsForReturn } from "./f1040sse-fields.js";
 import { scheduleCTradeName } from "./f8995-fields.js";
 import { type Form8995AColumnData, fillForm8995ACopyColumns } from "./f8995a-columns.js";
 import { divergence, positive, returnParams, type SupportingFormFields, supportingFieldWriter } from "./supporting-kit.js";
@@ -148,7 +149,7 @@ function buildColumns(
 
   const breaks = individualBreakAmounts(federal.individualBreaks);
   const farmProfitCents = federal.scheduleF?.line34NetFarmProfitCents ?? 0;
-  const businessHalfSeTaxCents = sumSafeCents([federal.deductibleHalfSeTaxCents, -(federal.k1DeductibleHalfSeTaxCents ?? 0)]);
+  const businessHalfSeTaxCents = sumSafeCents([federal.deductibleHalfSeTaxCents, -k1DeductibleHalfSeTaxCentsForReturn(input, result)]);
   const currentBusinessQbi = sumSafeCents([
     federal.scheduleCNetProfitCents,
     farmProfitCents,

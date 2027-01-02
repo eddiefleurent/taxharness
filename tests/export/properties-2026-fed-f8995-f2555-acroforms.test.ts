@@ -397,7 +397,10 @@ describe.skipIf(!HAS_PDFS)("TY2026 federal Form 8995, 8995-A, and 2555 AcroForms
     };
     const k1SeOut = await fillReadbackAndReconcile(2026, "f8995", k1SeDraft, mapForm89952026Fields);
     expect(k1SeOut.result.federal.qbiTrades).toBeUndefined();
-    expect(k1SeOut.result.federal.k1DeductibleHalfSeTaxCents).toBeGreaterThan(0);
+    expect(k1SeOut.result.federal.deductibleHalfSeTaxCents).toBeGreaterThan(0);
+    expect(parseFieldDollars(k1SeOut.readback.text[FORM_8995_2026_FIELDS.line2TotalQbi])).toBeGreaterThan(
+      (k1SeOut.result.federal.scheduleCNetProfitCents - k1SeOut.result.federal.deductibleHalfSeTaxCents) / 100,
+    );
   });
 
   it("reconciles multi-business 2026 Form 8995 rounding across arbitrary whole-dollar and cent QBI inputs", () => {
