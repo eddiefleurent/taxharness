@@ -91,7 +91,9 @@ describe("multi-state oracle vectors", () => {
       expect(result.status, result.stderr).toBe(0);
       const cases: { id: string }[] = JSON.parse(readFileSync(join(dir, "policyengine-input.json"), "utf8"));
       const [home, work] = states.split(",");
-      expect(cases.some(({ id }) => id === `${work}:single:paired_mover:${home}>${work}`)).toBe(true);
+      for (const year of [2025, 2026]) {
+        expect(cases.some(({ id }) => id === `${year}:${work}:single:paired_mover:${home}>${work}`)).toBe(true);
+      }
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -129,31 +131,87 @@ describe("multi-state oracle vectors", () => {
   });
 
   it("spans both filings for the paired commuters and movers in each filing status", () => {
-    const paired = vectors.filter(({ profile }) => profile.startsWith("paired_"));
-    expect(paired).toHaveLength(252);
-    for (const filingStatus of ["single", "mfj", "hoh"]) {
-      const group = paired.filter((entry) => entry.filingStatus === filingStatus);
-      expect(group.filter(({ residency }) => residency === "part_year")).toHaveLength(34);
-      expect(group.filter(({ residency }) => residency === "full_year")).toHaveLength(25);
-      expect(group.filter(({ residency }) => residency === "nonresident")).toHaveLength(25);
+    const paired = vectors.filter(({ profile }) => ["paired_commuter", "paired_reciprocal_commuter", "paired_mover"].includes(profile));
+    expect(paired).toHaveLength(768);
+    for (const year of [2025, 2026]) {
+      for (const filingStatus of ["single", "mfj", "hoh"]) {
+        const group = paired.filter((entry) => entry.filingStatus === filingStatus && entry.draft.taxYear === year);
+        expect(group.filter(({ residency }) => residency === "part_year")).toHaveLength(54);
+        expect(group.filter(({ residency }) => residency === "full_year")).toHaveLength(37);
+        expect(group.filter(({ residency }) => residency === "nonresident")).toHaveLength(37);
+      }
     }
 
-    const home = vector("NJ:hoh:paired_commuter:NJ>NY:home");
+    const home = vector("2025:NJ:hoh:paired_commuter:NJ>NY:home");
     expect(home.draft.federalDependentCredits?.dependents).toEqual([expect.objectContaining({ age: 10 })]);
     expect(oracleCasesFor(home).map(({ state, source }) => [state, source])).toEqual([
       ["NJ", 120_000],
       ["NY", 48_000],
     ]);
-    const mover = vector("WA:mfj:paired_mover:CA>WA");
-    expect(mover.draft.partYearStates).toMatchObject([
-      { state: "CA", endDate: "2025-06-30", stateSourceIncomeCents: 7_200_000 },
-      { state: "WA", startDate: "2025-07-01", stateSourceIncomeCents: 4_800_000 },
-    ]);
-    const reciprocal = vector("PA:hoh:paired_reciprocal_commuter:NJ>PA:work");
+    for (const year of [2025, 2026]) {
+      const mover = vector(`${year}:WA:mfj:paired_mover:CA>WA`);
+      expect(mover.draft.partYearStates).toMatchObject([
+        { state: "CA", startDate: `${year}-01-01`, endDate: `${year}-06-30`, stateSourceIncomeCents: 7_200_000 },
+        { state: "WA", startDate: `${year}-07-01`, endDate: `${year}-12-31`, stateSourceIncomeCents: 4_800_000 },
+      ]);
+    }
+    const reciprocal = vector("2025:PA:hoh:paired_reciprocal_commuter:NJ>PA:work");
     expect(oracleCasesFor(reciprocal)).toEqual([]);
     expect(summarizeTaxHarness("PA", calculateReturn(reciprocal.draft), calculateReturn(reciprocal.residentDraft))).toMatchObject({
       stateNet: 0,
       federalUnchanged: true,
+    });
+  });
+
+  it("adds the requested border pairs and sources only wages on the nonresident depth returns", () => {
+    for (const year of [2025, 2026]) {
+      for (const pair of ["NY>PA", "NY>MA", "MA>RI", "VA>NC", "OR>WA", "KS>MO", "MN>WI", "OH>PA", "DE>PA", "DE>MD"]) {
+        expect(vector(`${year}:${pair.slice(-2)}:single:paired_mover:${pair}`).draft.taxYear).toBe(year);
+      }
+      for (const pair of ["OH>PA", "PA>OH"]) {
+        const exempt = vector(`${year}:${pair.slice(-2)}:single:paired_reciprocal_commuter:${pair}:work`);
+        expect(exempt.exempt).toBe(true);
+        expect(oracleCasesFor(exempt)).toEqual([]);
+      }
+      expect(vector(`${year}:WI:single:paired_commuter:MN>WI:work`).exempt).toBe(false);
+      for (const pair of ["NJ>NY", "CA>OR", "PA>NJ", "VA>MD", "IL>WI", "MA>NH"]) {
+        for (const [kind, ratio] of [
+          ["investment", 0.3],
+          ["retirement", 0.3],
+          ["itemized", 0.4],
+        ] as const) {
+          const work = vector(`${year}:${pair.slice(-2)}:single:paired_${kind}_commuter:${pair}:work`);
+          expect(work.sourceCents / work.incomeCents).toBe(ratio);
+          expect(work.draft.partYearStates?.[1]?.stateSourceIncomeCents).toBe(4_800_000);
+        }
+      }
+    }
+    expect(generateMultiStateVectors([])).toEqual([]);
+  });
+
+  it("compares the locality alone without inheriting local differences from the resident baseline", () => {
+    const nyc = vector("2026:NY:single:local_nyc");
+    const actual = summarizeTaxHarness(nyc.state, calculateReturn(nyc.draft), calculateReturn(nyc.residentDraft), nyc.localProfile);
+    expect(actual.stateNet).toBeGreaterThan(0);
+    const local = actual.stateNet ?? 0;
+    expect(classifyMultiState(nyc, actual, rows({ id: nyc.id, resident: local, expected: local })).category).toBe("match");
+    expect(classifyMultiState(nyc, actual, rows({ id: nyc.id, resident: local + 20, expected: local + 20 }))).toMatchObject({
+      category: "unexplained",
+      year: 2026,
+      delta: -20,
+    });
+    expect(() => classifyMultiState(nyc, actual, rows())).toThrow(nyc.id);
+    const philly = vector("2026:PA:single:local_philadelphia");
+    const absent = summarizeTaxHarness(
+      philly.state,
+      calculateReturn(philly.draft),
+      calculateReturn(philly.residentDraft),
+      philly.localProfile,
+    );
+    expect(classifyMultiState(philly, absent, rows({ id: philly.id, resident: 4488, expected: 4488 }))).toMatchObject({
+      category: "scope_gap",
+      expected: 4488,
+      reason: "TaxHarness does not model Philadelphia wage tax",
     });
   });
 });
@@ -177,6 +235,16 @@ describe("PolicyEngine multi-state bridge", () => {
         deductions: "prorated",
       }),
       bridgeCase("home", { kind: "resident", refundableCredits: ["zz_refund"], unproratedTaxes: ["zz_flat"] }),
+      bridgeCase("local", { kind: "local_tax", variable: "zz_flat" }),
+      bridgeCase("state_ratio", { kind: "ratio_of_tax", incomeVariable: "zz_taxable", ratioDecimals: 4 }),
+      bridgeCase("home_income", { kind: "resident", creditIncomeVariable: "zz_taxable" }),
+      bridgeCase("state_income_addback", {
+        ...taxable,
+        taxVariable: "zz_before_credits",
+        deductions: "prorated",
+        incomeVariable: "zz_taxable",
+        incomeAddbacks: ["zz_refund"],
+      }),
     ]);
     const expected = Object.fromEntries([...result].map(([id, row]) => [id, row.expected]));
     expect(expected).toEqual({
@@ -189,7 +257,12 @@ describe("PolicyEngine multi-state bridge", () => {
       credit: 1_660,
       person: 1_600,
       home: 4_190,
+      local: 10,
+      state_ratio: 2_000,
+      home_income: 4_000,
+      state_income_addback: 1_995.01,
     });
+    expect(result.get("home_income")?.creditIncome).toBe(80_000);
   });
 });
 
@@ -246,9 +319,43 @@ describe("multi-state classification", () => {
     expect(classifyMultiState(home, taxharness(2_200), oracle)).toMatchObject({ category: "match", expected: 2_200 });
   });
 
+  it("caps Indiana's Schedule 6 credit at 3% of overlapping income and total state tax", () => {
+    const home = vector("IN:single:resident_two_work_states");
+    const oracle = (resident: number, ny: number, ga: number) =>
+      rows(
+        { id: home.id, resident, expected: resident },
+        { id: `${home.id}>NY`, resident: ny, expected: ny },
+        { id: `${home.id}>GA`, resident: ga, expected: ga },
+      );
+    expect(classifyMultiState(home, taxharness(2_490), oracle(3_570, 1_258.41, 560.52))).toMatchObject({
+      category: "match",
+      expected: 2_490,
+    });
+    expect(classifyMultiState(home, taxharness(2_850), oracle(3_570, 1_258.41, 0))).toMatchObject({ category: "match", expected: 2_850 });
+    expect(classifyMultiState(home, taxharness(0), oracle(1_000, 1_258.41, 560.52))).toMatchObject({ category: "match", expected: 0 });
+    expect(() => classifyMultiState(home, taxharness(2_490), rows())).toThrow(home.id);
+  });
+
+  it.each([2025, 2026] as const)("uses the same qualifying child credit in the %i Kansas and Missouri commuter fixture", (year) => {
+    const home = vector(`${year}:KS:hoh:paired_commuter:KS>MO:home`);
+    const work = vector(`${year}:MO:hoh:paired_commuter:KS>MO:work`);
+    expect(calculateReturn(home.draft).federal.childTaxCreditAndOdcCents).toBe(220_000);
+    expect(calculateReturn(work.residentDraft).federal.childTaxCreditAndOdcCents).toBe(220_000);
+  });
+
+  it("cites the 2026 District joint deduction divergence without accepting different amounts", () => {
+    const mover = vector("2026:DC:mfj:paired_mover:VA>DC");
+    const oracle = rows({ id: mover.id, resident: 5_994.75, expected: 1_752.96 });
+    expect(classifyMultiState(mover, taxharness(1_773), oracle)).toMatchObject({
+      category: "inherited_baseline",
+      reason: expect.stringContaining("§ 47-1801.04(3A)(A)(ii)(III)"),
+    });
+    expect(classifyMultiState(mover, taxharness(1_772), oracle).category).toBe("unexplained");
+  });
+
   it("places the California–Oregon reverse credit only on the Oregon filing", () => {
-    const work = vector("OR:single:paired_commuter:CA>OR:work");
-    const home = vector("CA:single:paired_commuter:CA>OR:home");
+    const work = vector("2025:OR:single:paired_commuter:CA>OR:work");
+    const home = vector("2025:CA:single:paired_commuter:CA>OR:home");
     const oracle = rows(
       { id: work.id, resident: 9_000, expected: 3_500 },
       { id: `${work.id}>CA`, resident: 6_000, expected: 6_000 },
@@ -260,6 +367,23 @@ describe("multi-state classification", () => {
     ]);
     expect(classifyMultiState(work, taxharness(1_100), oracle)).toMatchObject({ category: "match", expected: 1_100 });
     expect(classifyMultiState(home, taxharness(6_000), oracle)).toMatchObject({ category: "match", expected: 6_000 });
+  });
+
+  it("limits the resident credit using state rather than federal income when the form requires it", () => {
+    const home = vector("2025:NJ:single:paired_retirement_commuter:NJ>NY:home");
+    const oracle = rows(
+      { id: home.id, resident: 6_000, expected: 6_000, creditIncome: 144_000 },
+      { id: `${home.id}>NY`, resident: 0, expected: 2_200 },
+    );
+    expect(classifyMultiState(home, taxharness(4_000), oracle)).toMatchObject({ category: "match", expected: 4_000 });
+    const mn = vector("2025:MN:single:paired_commuter:MN>WI:home");
+    expect(
+      classifyMultiState(
+        mn,
+        taxharness(2_300),
+        rows({ id: mn.id, resident: 4_500, expected: 4_500 }, { id: `${mn.id}>WI`, resident: 0, expected: 2_200 }),
+      ),
+    ).toMatchObject({ category: "match", expected: 2_300 });
   });
 
   it("names a reported engine defect only while the difference remains", () => {

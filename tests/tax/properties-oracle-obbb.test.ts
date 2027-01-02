@@ -3,11 +3,24 @@ import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { normalizeTaxHarness } from "../../scripts/oracles/compare.js";
+import { obbbDivergenceReason } from "../../scripts/oracles/divergences-obbb.js";
+import { normalizeTaxHarnessObbb } from "../../scripts/oracles/obbb-fields.js";
+import { mapToPolicyEngineObbb } from "../../scripts/oracles/obbb-mapper.js";
 import { generateObbbVectors } from "../../scripts/oracles/obbb-profiles.js";
 import { calculateReturn } from "../../src/tax/engine.js";
 
 const runner = "scripts/oracles/oracle-obbb.ts";
+
+describe("federal oracle's cited PolicyEngine differences", () => {
+  it("uses the exact profile, year, field, and amount and leaves other differences unexplained", () => {
+    const claim = { profile: "marketplace_aptc_repayment", year: 2026, field: "ptc", delta: -2.16 } as const;
+    expect(obbbDivergenceReason(claim)).toContain("Rev. Proc. 2025-25");
+    expect(obbbDivergenceReason({ ...claim, year: 2025 })).toBeUndefined();
+    expect(obbbDivergenceReason({ ...claim, delta: -2.15 })).toBeUndefined();
+    expect(obbbDivergenceReason({ ...claim, field: "fiitax", delta: -5802 })).toContain("§ 36B(f)(2)(A)");
+    expect(obbbDivergenceReason({ ...claim, profile: "rental_loss_suspended_with_niit", field: "niit", delta: -570 })).toContain("§ 469");
+  });
+});
 
 function withTempDir(run: (directory: string) => void) {
   const directory = mkdtempSync(join(tmpdir(), "taxharness-obbb-"));
@@ -21,11 +34,12 @@ function withTempDir(run: (directory: string) => void) {
 function fakeOutputRows(overrideYear?: number) {
   return generateObbbVectors().map(({ taxsimid, draft }) => {
     const result = calculateReturn(draft);
-    const normalized = normalizeTaxHarness(result);
+    const normalized = normalizeTaxHarnessObbb(result);
     return {
       taxsimid,
       year: overrideYear ?? draft.taxYear,
       state: 0,
+      siitax: 0,
       ...normalized,
       additionalMedicareTax: result.federal.additionalMedicareTaxCents / 100,
     };
@@ -50,7 +64,7 @@ describe("oracle-obbb CLI safety guards", () => {
     });
   });
 
-  it("removes stale output files before invoking live Python bridges when either bridge fails", () => {
+  it("removes stale output files before invoking the live Python bridge even when it fails", () => {
     withTempDir((dir) => {
       const outputPath = join(dir, "policyengine-output.json");
       const comparisonPath = join(dir, "comparison.json");
@@ -67,14 +81,11 @@ describe("oracle-obbb CLI safety guards", () => {
 
       writeStale();
       const fakePython = join(dir, "fake-python");
-      writeFileSync(
-        fakePython,
-        '#!/usr/bin/env bash\nif [[ "$1" == *run_policyengine.py ]]; then echo "[]"; exit 0; fi\necho "medicare failure" >&2\nexit 2\n',
-      );
+      writeFileSync(fakePython, '#!/usr/bin/env bash\necho "federal bridge failure" >&2\nexit 2\n');
       chmodSync(fakePython, 0o755);
       const secondBridge = spawnSync("bun", [runner, "--live", "--python", fakePython, "--out", dir], { encoding: "utf8" });
       expect(secondBridge.status).toBe(1);
-      expect(secondBridge.stderr).toContain("medicare failure");
+      expect(secondBridge.stderr).toContain("federal bridge failure");
       expect(existsSync(outputPath)).toBe(false);
       expect(existsSync(comparisonPath)).toBe(false);
     });
@@ -91,16 +102,10 @@ describe("oracle-obbb CLI safety guards", () => {
       expect(existsSync(join(dir, "comparison.json"))).toBe(true);
 
       const mismatched = fakeOutputRows(2024);
-      const medicare = Object.fromEntries(mismatched.map((row) => [String(row.taxsimid), row.additionalMedicareTax]));
       const rowsPath = join(dir, "rows.json");
-      const medicarePath = join(dir, "medicare.json");
       writeFileSync(rowsPath, JSON.stringify(mismatched));
-      writeFileSync(medicarePath, JSON.stringify(medicare));
       const fakePython = join(dir, "fake-python");
-      writeFileSync(
-        fakePython,
-        `#!/usr/bin/env bash\nif [[ "$1" == *run_policyengine.py ]]; then cat "${rowsPath}"; exit 0; fi\ncat "${medicarePath}"\n`,
-      );
+      writeFileSync(fakePython, `#!/usr/bin/env bash\ncat "${rowsPath}"\n`);
       chmodSync(fakePython, 0o755);
       const liveMismatch = spawnSync("bun", [runner, "--live", "--python", fakePython, "--out", dir], { encoding: "utf8" });
       expect(liveMismatch.status).toBe(1);
@@ -108,5 +113,62 @@ describe("oracle-obbb CLI safety guards", () => {
       expect(existsSync(savedPath)).toBe(false);
       expect(existsSync(join(dir, "comparison.json"))).toBe(false);
     });
+  });
+
+  it("rejects replay missing a federal interaction amount instead of silently accepting it", () => {
+    withTempDir((dir) => {
+      const savedPath = join(dir, "saved-report.json");
+      const rows = fakeOutputRows();
+      writeFileSync(savedPath, JSON.stringify(rows.map(({ ptc: _ptc, ...row }) => row)));
+      const replay = spawnSync("bun", [runner, "--external", savedPath, "--out", dir], { encoding: "utf8" });
+      expect(replay.status).toBe(1);
+      expect(replay.stderr).toContain('"ptc"');
+      expect(existsSync(join(dir, "comparison.json"))).toBe(false);
+    });
+  });
+});
+
+describe("federal oracle depth inputs", () => {
+  it.each([2025, 2026] as const)("maps the %i synthetic inputs at the right entity and dollar scale", (year) => {
+    const vectors = generateObbbVectors().filter(({ draft }) => draft.taxYear === year);
+    const situation = (name: (typeof vectors)[number]["profile"]) => {
+      const vector = vectors.find(({ profile }) => profile === name);
+      if (!vector) throw new Error(`Missing profile ${name}`);
+      return mapToPolicyEngineObbb(vector.draft, vector.taxsimid).situation;
+    };
+    expect(situation("amt_iso_exercise").tax_units.filer).toHaveProperty("amt_non_agi_income", { [year]: 120_000 });
+    expect(situation("itemized_charitable_floor").people.primary?.charitable_cash_donations).toEqual({ [year]: 8_000 });
+    expect(situation("cdcc_two_children").tax_units.filer.tax_unit_childcare_expenses).toEqual({ [year]: 7_800 });
+    expect(situation("education_aotc").people.primary?.qualified_tuition_expenses).toEqual({ [year]: 4_200 });
+    expect(
+      situation("education_llc_phaseout").people.primary?.attends_eligible_educational_institution_for_lifetime_learning_credit,
+    ).toEqual({ [year]: true });
+    expect(situation("savers_credit").people.primary?.roth_ira_contributions).toEqual({ [year]: 2_100 });
+    expect(situation("marketplace_ptc_cliff").tax_units.filer).toMatchObject({
+      aca_ptc_slcsp: { [year]: 12_000 },
+      selected_marketplace_plan_premium_proxy: { [year]: 11_500 },
+    });
+    expect(situation("social_security_senior_partial").people.primary?.social_security_retirement).toEqual({ [year]: 24_000 });
+    expect(situation("rental_loss_suspended_with_niit").people.primary?.rental_income).toEqual({ [year]: -22_000 });
+    expect(situation("salt_cap").tax_units.filer).not.toHaveProperty("amt_non_agi_income");
+    expect(situation("salt_cap").tax_units.filer.takes_up_aca_if_eligible).toEqual({ [year]: false });
+  });
+
+  it.each([2025, 2026] as const)("exercises the %i AMT phaseout, marketplace rules, and rental-loss bands", (year) => {
+    const vectors = generateObbbVectors().filter(({ draft }) => draft.taxYear === year);
+    const federal = (name: (typeof vectors)[number]["profile"]) => {
+      const vector = vectors.find(({ profile }) => profile === name);
+      if (!vector) throw new Error(`Missing profile ${name}`);
+      return calculateReturn(vector.draft).federal;
+    };
+    expect(federal("amt_salt_addback").amtCents).toBeGreaterThan(0);
+    expect(federal("amt_exemption_phaseout").form6251?.exemptionCents).toBe(year === 2025 ? 8_093_750 : 1_260_000);
+    expect(federal("marketplace_ptc_cliff").form8962?.cliffIneligible).toBe(year === 2026);
+    expect(federal("marketplace_aptc_repayment").form8962?.repaymentCapCents).toBe(year === 2025 ? 97_500 : null);
+    expect(federal("rental_loss_allowance_full").form8582?.specialAllowanceCents).toBe(2_500_000);
+    expect(federal("rental_loss_allowance_phaseout").form8582?.specialAllowanceCents).toBe(1_250_000);
+    const suspended = federal("rental_loss_suspended_with_niit");
+    expect(suspended.form8582?.passiveLossDisallowedCents).toBe(2_200_000);
+    expect(suspended.niitCents).toBe(57_000);
   });
 });
