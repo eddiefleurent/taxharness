@@ -1,4 +1,5 @@
 import { Form2210InputSchema, Form8606InputSchema, type TaxReturnInputDraft } from "../tax/core/schemas.js";
+import type { PageAuditRecord } from "./types.js";
 
 export type Form2210Draft = Partial<NonNullable<TaxReturnInputDraft["form2210"]>>;
 
@@ -54,4 +55,18 @@ export function parseForm2210(value: unknown): Form2210Draft | undefined {
   read("letIrsCalculatePenalty", s.letIrsCalculatePenalty);
   read("penaltyTiming", s.penaltyTiming);
   return Object.keys(out).length > 0 ? out : undefined;
+}
+
+export function dedupeByJson<T>(items: readonly T[]): T[] {
+  const seen = new Set<string>();
+  return items.filter((item) => {
+    const key = JSON.stringify(item);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+export function auditKey(record: PageAuditRecord): string {
+  return JSON.stringify([record.source?.uploadIndex ?? null, record.source?.physicalPage ?? null, record.filename, record.pageIndex]);
 }
