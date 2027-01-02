@@ -269,14 +269,25 @@ describe("2026 provisional parameter warnings across ID, OR, AR, MD, and DC", ()
     expect(warningCodes(dcStd2025)).not.toContain("DC_STANDARD_DEDUCTION_2026_ESTIMATE");
   });
 
-  it("emits MI_SENIOR_INVESTMENT_CAP_2026_ESTIMATE only for 2026 pre-1946 filers with positive eligible investment income", () => {
-    const mi2026Pre1946 = calculateReturn(
+  it("suppresses MI_SENIOR_INVESTMENT_CAP_2026_ESTIMATE after confirming the 2026 Schedule 1 cap", () => {
+    const mi2026Pre1946Single = calculateReturn(
       baseDraft("MI", 2026, "single", d(50_000), {
         primaryAge: 83,
-        form1099Ints: [{ id: "i1", payer: "Example Bank", box1InterestCents: d(10_000) }],
+        form1099Ints: [{ id: "i1", payer: "Example Bank", box1InterestCents: d(20_000) }],
       }),
     );
-    expect(warningCodes(mi2026Pre1946)).toContain("MI_SENIOR_INVESTMENT_CAP_2026_ESTIMATE");
+    expect(warningCodes(mi2026Pre1946Single)).not.toContain("MI_SENIOR_INVESTMENT_CAP_2026_ESTIMATE");
+    expect(lineAmount(mi2026Pre1946Single, "2")).toBe(d(15_070 + 5_900));
+
+    const mi2026Pre1946Joint = calculateReturn(
+      baseDraft("MI", 2026, "mfj", d(50_000), {
+        primaryAge: 83,
+        spouseAge: 82,
+        form1099Ints: [{ id: "i1", payer: "Example Bank", box1InterestCents: d(40_000) }],
+      }),
+    );
+    expect(warningCodes(mi2026Pre1946Joint)).not.toContain("MI_SENIOR_INVESTMENT_CAP_2026_ESTIMATE");
+    expect(lineAmount(mi2026Pre1946Joint, "2")).toBe(d(30_140 + 5_900 * 2));
 
     const mi2026Post1945 = calculateReturn(
       baseDraft("MI", 2026, "single", d(50_000), {
@@ -286,16 +297,14 @@ describe("2026 provisional parameter warnings across ID, OR, AR, MD, and DC", ()
     );
     expect(warningCodes(mi2026Post1945)).not.toContain("MI_SENIOR_INVESTMENT_CAP_2026_ESTIMATE");
 
-    const mi2026ZeroEligible = calculateReturn(baseDraft("MI", 2026, "single", d(50_000), { primaryAge: 83 }));
-    expect(warningCodes(mi2026ZeroEligible)).not.toContain("MI_SENIOR_INVESTMENT_CAP_2026_ESTIMATE");
-
     const mi2025Pre1946 = calculateReturn(
       baseDraft("MI", 2025, "single", d(50_000), {
         primaryAge: 82,
-        form1099Ints: [{ id: "i1", payer: "Example Bank", box1InterestCents: d(10_000) }],
+        form1099Ints: [{ id: "i1", payer: "Example Bank", box1InterestCents: d(20_000) }],
       }),
     );
     expect(warningCodes(mi2025Pre1946)).not.toContain("MI_SENIOR_INVESTMENT_CAP_2026_ESTIMATE");
+    expect(lineAmount(mi2025Pre1946, "2")).toBe(d(14_688 + 5_800));
   });
 
   it("does not emit MI_SENIOR_INVESTMENT_CAP_2026_ESTIMATE when pension deduction exhausts the senior investment cap", () => {
@@ -359,14 +368,17 @@ describe("2026 provisional parameter warnings across ID, OR, AR, MD, and DC", ()
     const mdResult = calculateReturn(mdDraft);
     expect(filingReadiness(mdDraft, mdResult).status).toBe("ready");
     expect(evaluateExportGate(mdDraft, mdResult).ok).toBe(true);
-    expectProvisionalBlocked(
-      baseDraft("MI", 2026, "single", d(50_000), {
-        ...readyExtra,
-        primaryAge: 83,
-        form1099Ints: [{ id: "i1", payer: "Example Bank", box1InterestCents: d(10_000) }],
-      }),
-      "MI_SENIOR_INVESTMENT_CAP_2026_ESTIMATE",
-    );
+    const miConfirmedDraft = baseDraft("MI", 2026, "single", d(50_000), {
+      ...readyExtra,
+      w2s: [{ id: "w1", owner: "primary", employer: "Co", state: "MI", box1WagesCents: d(50_000), box2FedWithheldCents: d(12_000) }],
+      primaryAge: 83,
+      form1099Ints: [{ id: "i1", payer: "Example Bank", box1InterestCents: d(20_000) }],
+    });
+    const miConfirmedResult = calculateReturn(miConfirmedDraft);
+    expect(warningCodes(miConfirmedResult)).not.toContain("MI_SENIOR_INVESTMENT_CAP_2026_ESTIMATE");
+    expect(lineAmount(miConfirmedResult, "2")).toBe(d(15_070 + 5_900));
+    expect(filingReadiness(miConfirmedDraft, miConfirmedResult).status).toBe("ready");
+    expect(evaluateExportGate(miConfirmedDraft, miConfirmedResult).ok).toBe(true);
     expectProvisionalBlocked(
       baseDraft("OR", 2026, "single", d(25_000), {
         ...readyExtra,
