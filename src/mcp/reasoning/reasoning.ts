@@ -68,7 +68,7 @@ function withLocalSecondOpinionPdfSchema(tool: McpToolDefinition): McpToolDefini
       ...schema,
       properties: {
         ...properties,
-        packetPdfPath: { type: "string", description: "Absolute filed-packet PDF path; requires input, inputPath, or workspace" },
+        packetPdfPath: { type: "string", description: "Filed-packet PDF path; needs input/inputPath/workspace" },
       },
       required,
     },

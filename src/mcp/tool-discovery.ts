@@ -1,7 +1,7 @@
 import { UI_BRIDGE_TOOL_NAMES } from "./bridge/tools.js";
 import type { McpToolCallResult, McpToolDefinition } from "./core/protocol.js";
 import { toolResult } from "./core/result.js";
-import { compactToolDefinitions, SCHEMA_DESCRIPTION_TOOLS } from "./core/tool-list.js";
+import { compactToolDefinitions } from "./core/tool-list.js";
 import { DETAIL_SCHEMA_PROPERTY } from "./core/tool-schemas.js";
 import { MAX_TOOL_NAME_LENGTH, unknownTaxharnessToolError } from "./core/unknown-tool.js";
 import { validateStdioToolArgs } from "./io/stdio-envelope.js";
@@ -173,9 +173,7 @@ function formatSearchMatch(tool: McpToolDefinition, view: SchemaView, detail: To
     description: tool.description,
     ...(full && { annotations: tool.annotations }),
     ...(view === "args" && argumentSummary(tool.inputSchema)),
-    ...(view === "schema" && {
-      inputSchema: full ? tool.inputSchema : compactSearchSchema(tool.inputSchema, SCHEMA_DESCRIPTION_TOOLS.has(tool.name)),
-    }),
+    ...(view === "schema" && { inputSchema: full ? tool.inputSchema : compactSearchSchema(tool.inputSchema, true) }),
     ...(full && view === "schema" && tool.outputSchema && { outputSchema: tool.outputSchema }),
   };
 }
