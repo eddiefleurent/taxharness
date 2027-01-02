@@ -38,13 +38,14 @@ import { loadSupportingTemplates, planSupportingForms } from "../../src/export/f
 import { formatIrsDollarString } from "../../src/export/field-format.js";
 import { ExportReconciliationError, reconcileOfficialPdfFields } from "../../src/export/reconcile/runtime-reconcile.js";
 import { roundToWholeDollarsCents } from "../../src/tax/core/money.js";
-import { type TaxReturnInputDraft, US_STATE_CODES } from "../../src/tax/core/schemas.js";
+import { type TaxReturnInputDraft, TaxReturnInputSchema, US_STATE_CODES } from "../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../src/tax/engine.js";
 import {
   nonItemizerCharitableDeductionCents,
   scheduleOneADeductionsCents,
   scheduleThreeCreditsCents,
   scheduleTwoPartTwoTaxCents,
+  secondOpinion,
 } from "../../src/tax/index.js";
 import { statePdfExportLabel, statePdfExportTier } from "../../src/tax/states/pdf-tier.js";
 
@@ -244,7 +245,7 @@ describe("Unified tax-year AcroForm pipeline registry", () => {
           expect(got.get("Form 1040::25d")).toBe(round(f.totalWithheldCents));
           expect(got.get("Form 1040::33")).toBe(round(f.totalPaymentsCents));
 
-          expect(got.get("Schedule 2::11")).toBe(round(f.additionalMedicareTaxCents));
+          expect(got.get(taxYear === 2026 ? "Schedule 2::17b" : "Schedule 2::11")).toBe(round(f.additionalMedicareTaxCents));
           expect(got.get("Schedule 2::21")).toBe(round(scheduleTwoPartTwoTaxCents(f)));
 
           expect(got.get("Schedule 3::1")).toBe(round(f.foreignTaxCreditCents));
@@ -508,6 +509,69 @@ describe("Unified tax-year AcroForm pipeline registry", () => {
     }
     expect(federalFormSourcesForYear(2024)).toBe(FEDERAL_FORM_SOURCES_BY_YEAR[2025]);
   });
+
+  it("extracts TY2026 Schedule 2 lines 6, 11, 17b, and 17c and reconciles cleanly with secondOpinion", async () => {
+    const templates2026 = await syntheticTemplatesForYear(2026);
+    await fc.assert(
+      fc.asyncProperty(
+        fc.integer({ min: 22_000_000, max: 30_000_000 }),
+        fc.integer({ min: 1_500_000, max: 5_000_000 }),
+        fc.integer({ min: 1_000_000, max: 4_000_000 }),
+        fc.integer({ min: 20_000, max: 150_000 }),
+        async (wagesCents, seProfitCents, interestCents, uncollectedFicaCents) => {
+          const input: TaxReturnInputDraft = {
+            taxYear: 2026,
+            filingStatus: "single",
+            state: "none",
+            roundingMode: "wholeDollar",
+            w2s: [
+              {
+                id: "w1",
+                owner: "primary",
+                employer: "Synthetic Corp",
+                box1WagesCents: wagesCents,
+                box2FedWithheldCents: 4_000_000,
+                box5MedicareWagesCents: wagesCents,
+                box12: [{ code: "A", amountCents: uncollectedFicaCents }],
+              },
+            ],
+            scheduleCNetProfitCents: seProfitCents,
+            form1099Ints: [{ id: "i1", payer: "Synthetic Bank", box1InterestCents: interestCents }],
+          };
+          const parsedInput = TaxReturnInputSchema.parse(input);
+          const result = calculateReturn(parsedInput);
+          const f = result.federal;
+          const filled = await fillOfficialIrsForms(parsedInput, result, templates2026, { strict: true });
+          expect(filled.diagnostics).toEqual([]);
+          expect(filled.attachedForms).toContain("f1040s2");
+
+          const extracted = await acroformToFiledPacket(filled.pdf, { taxYear: 2026 });
+          expect(extracted.ok).toBe(true);
+          if (!extracted.ok) return;
+          expect(extracted.packet.schedule2Layout).toBe("ty2026");
+
+          const got = lineMap(extracted.packet.lines);
+          const round = (cents: number) => roundToWholeDollarsCents(cents);
+          expect(got.get("Schedule 2::6")).toBe(round(f.niitCents));
+          const seMed = got.get("Schedule 2::11") ?? -1;
+          const wageMed = got.get("Schedule 2::17b") ?? -1;
+          expect(seMed).toBeGreaterThan(0);
+          expect(wageMed).toBeGreaterThan(0);
+          expect(seMed + wageMed).toBe(round(f.additionalMedicareTaxCents));
+          expect(got.get("Schedule 2::17c")).toBe(round(uncollectedFicaCents));
+          expect(got.has("Schedule 2::12")).toBe(false);
+          expect(got.has("Schedule 2::13")).toBe(false);
+
+          const report = secondOpinion(parsedInput, result, extracted.packet, calculateReturn);
+          expect(report).toMatchObject({ compared: extracted.packet.lines.length, differences: 0, unresolved: 0 });
+          for (const lineId of ["6", "11", "17b", "17c"]) {
+            expect(report.rows.find((row) => row.form === "Schedule 2" && row.line === lineId)?.status).toBe("match");
+          }
+        },
+      ),
+      { numRuns: 6 },
+    );
+  }, 60_000);
 
   it("labels staged 2026 state forms as worksheets and preserves mapped 2025 tiers", () => {
     const states2025 = new Set(Object.keys(manifest2025.states));

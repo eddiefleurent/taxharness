@@ -1,13 +1,21 @@
 import { formatUsd, sumSafeCents } from "../core/index.js";
+import { makeLineMath } from "../core/line-math.js";
 import type { TaxReturnInput } from "../core/schemas.js";
 import type { StateReturnResult } from "../core/state-types.js";
+import { applyQcdScheduleAGuard } from "../qcd.js";
 import type { TaxCalculationResult } from "../results.js";
+import { maFloorlessCharitableDeductionCents } from "../states/index.js";
 import { LineTrace } from "./line-provenance-trace.js";
 import type { LineProvenance } from "./line-provenance-types.js";
 
 export function maCharitableDeductionCents(input: TaxReturnInput, federal?: TaxCalculationResult["federal"]): number {
   if (input.taxYear < 2023) return 0;
   if (!input.scheduleA) return input.obbbDeductions?.nonItemizerCharitableCashCents ?? 0;
+  if (input.taxYear >= 2026 && federal) {
+    const math = makeLineMath(input.roundingMode);
+    const enteredCashCents = applyQcdScheduleAGuard(input, federal.individualBreaks?.qcd, math).input.scheduleA?.charitableCashCents;
+    return maFloorlessCharitableDeductionCents(input, federal.agiCents, enteredCashCents, math);
+  }
   if (federal?.scheduleA) {
     return Math.max(
       0,

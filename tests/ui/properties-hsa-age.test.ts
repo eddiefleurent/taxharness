@@ -1,7 +1,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vitest";
-import { HsaFields } from "../../src/ui/review/BreakAdjustmentSections.js";
+import { HsaFields } from "../../src/ui/review/HsaSection.js";
 
 it.each([
   [60, 54, true, false],
@@ -32,10 +32,12 @@ it.each([
 });
 
 it.each([
-  ["primary", "age55OrOlder", "self"],
-  ["spouse", "spouseAge55OrOlder", "self"],
-  ["spouse", "spouseAge55OrOlder", undefined],
-] as const)("keeps a conflicting saved %s age box clearable (%s, spouse coverage %s)", (owner, field, spouseCoverage) => {
+  ["primary", "age55OrOlder", "self", "self"],
+  ["primary", "age55OrOlder", undefined, undefined],
+  ["spouse", "spouseAge55OrOlder", "self", "self"],
+  ["spouse", "spouseAge55OrOlder", "self", undefined],
+  ["spouse", "spouseAge55OrOlder", "family", "none"],
+] as const)("keeps a conflicting saved %s age box clearable (%s, primary %s, spouse %s)", (owner, field, coverage, spouseCoverage) => {
   const render = (saved: boolean) =>
     renderToStaticMarkup(
       createElement(HsaFields, {
@@ -45,7 +47,7 @@ it.each([
           state: "none",
           primaryAge: 54,
           spouseAge: 54,
-          hsa: { coverage: "self", spouseCoverage, ...(saved && { [field]: true }) },
+          hsa: { coverage, spouseCoverage, ...(saved && { [field]: true }) },
         },
         onChange: () => undefined,
       }),

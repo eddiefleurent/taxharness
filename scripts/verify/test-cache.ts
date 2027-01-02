@@ -1,4 +1,3 @@
-import { spawnSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import os from "node:os";
@@ -6,10 +5,10 @@ import path from "node:path";
 import { z } from "zod";
 import { resolveTestCacheMode } from "./cache-mode.js";
 import { resolveNodeVersion } from "./runtime-version.js";
+import { bunVersion, digestFiles, type Hasher, label, resolveRelative, scanSpecifiers, trackedPathsDigest } from "./test-cache-hash.js";
 
-export const TEST_CACHE_SCHEMA_VERSION = "test-cache-v1";
+export const TEST_CACHE_SCHEMA_VERSION = "test-cache-v2";
 const DEFAULT_MAX_AGE_MS = 24 * 60 * 60 * 1000;
-const SOURCE_EXTENSIONS = [".ts", ".tsx", ".mts", ".js", ".mjs", ".jsx", ".json"] as const;
 const CACHE_SCOPE = z
   .object({
     skipNames: z.array(z.string()),
@@ -57,54 +56,6 @@ interface TestCacheEntry {
   timestamp: string;
 }
 
-type Hasher = (abs: string) => string;
-
-interface Transpiler {
-  scanImports(code: string): Array<{ path: string }>;
-}
-
-declare const Bun: { version?: string; Transpiler: new (options: { loader: string }) => Transpiler } | undefined;
-function transpilerFor(loader: "ts" | "tsx"): Transpiler | null {
-  const bun = typeof Bun === "undefined" ? undefined : Bun;
-  return bun ? new bun.Transpiler({ loader }) : null;
-}
-
-const STATIC_IMPORT_RE =
-  /(?:^|[\s;])(?:import|export)\s+(?:type\s+)?(?:[^;'"]*?\s+from\s+)?["']([^"']+)["']|\bimport\(\s*["']([^"']+)["']\s*\)/g;
-
-function scanSpecifiers(file: string, source: string): string[] {
-  const transpiler = /\.[cm]?[jt]sx?$/.test(file) ? transpilerFor(file.endsWith("x") ? "tsx" : "ts") : null;
-  const found = new Set<string>();
-  if (transpiler) {
-    try {
-      for (const entry of transpiler.scanImports(source)) found.add(entry.path);
-    } catch {
-      found.add("\0unparsed");
-    }
-  }
-  for (const match of source.matchAll(STATIC_IMPORT_RE)) {
-    const specifier = match[1] ?? match[2];
-    if (specifier) found.add(specifier);
-  }
-  return [...found];
-}
-
-function resolveRelative(fromFile: string, specifier: string): string | null {
-  const clean = specifier.replace(/\?.*$/, "");
-  if (!clean.startsWith(".")) return null;
-  const raw = path.resolve(path.dirname(fromFile), clean);
-  const stripped = raw.replace(/\.(?:js|mjs|cjs|jsx|ts|tsx|mts)$/, "");
-  const candidates = [
-    raw,
-    ...SOURCE_EXTENSIONS.map((ext) => `${stripped}${ext}`),
-    ...SOURCE_EXTENSIONS.map((ext) => path.join(stripped, `index${ext}`)),
-  ];
-  for (const candidate of candidates) {
-    if (existsSync(candidate) && statSync(candidate).isFile()) return candidate;
-  }
-  return null;
-}
-
 function walkFiles(dir: string, out: string[], filter: (abs: string) => boolean = () => true): void {
   if (!existsSync(dir)) return;
   for (const entry of readdirSync(dir)) {
@@ -121,20 +72,8 @@ function walkFiles(dir: string, out: string[], filter: (abs: string) => boolean 
   }
 }
 
-function label(cwd: string, abs: string): string {
-  const rel = path.relative(cwd, abs);
-  return (rel.startsWith("..") || path.isAbsolute(rel) ? abs : rel).split(path.sep).join("/");
-}
-
 function isTestFile(abs: string): boolean {
   return /\.test\.tsx?$/.test(abs);
-}
-
-function digestFiles(cwd: string, files: Iterable<string>, hashFile: Hasher): string {
-  const hash = createHash("sha256");
-  const labelled = [...new Set(files)].map((abs) => [label(cwd, abs), abs] as const).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
-  for (const [name, abs] of labelled) hash.update(`${name}\0${hashFile(abs)}\0`);
-  return hash.digest("hex");
 }
 
 function envDigest(env: NodeJS.ProcessEnv): string {
@@ -146,17 +85,8 @@ function envDigest(env: NodeJS.ProcessEnv): string {
   return createHash("sha256").update(pairs).digest("hex");
 }
 
-function trackedPathsDigest(cwd: string): string {
-  const listing = spawnSync("git", ["ls-files", "-z"], { cwd, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
-  return listing.status === 0 ? createHash("sha256").update(listing.stdout).digest("hex") : "untracked";
-}
-
 export function resolveTestCacheDir(cacheDir?: string, env: NodeJS.ProcessEnv = process.env): string {
   return cacheDir ?? env.TAXHARNESS_TEST_CACHE_DIR ?? path.join(os.homedir(), ".cache", "taxharness-tests");
-}
-
-export function shouldBypassTestCache(env: NodeJS.ProcessEnv = process.env): boolean {
-  return resolveTestCacheMode(env) === "bypass";
 }
 
 export function computeTestKeys(testFiles: readonly string[], options: TestCacheOptions = {}): Map<string, string> {
@@ -190,7 +120,7 @@ export function computeTestKeys(testFiles: readonly string[], options: TestCache
     return targets;
   };
 
-  const globalFiles: string[] = [];
+  const globalFiles: string[] = [path.join(cwd, "tests/setup-fast-check.ts")];
   for (const entry of readdirSync(cwd)) {
     const abs = path.join(cwd, entry);
     if (!SKIP_NAMES.has(entry) && !ROOT_DOC_FILES.has(entry) && existsSync(abs) && statSync(abs).isFile()) globalFiles.push(abs);
@@ -200,7 +130,7 @@ export function computeTestKeys(testFiles: readonly string[], options: TestCache
     TEST_CACHE_SCHEMA_VERSION,
     `runner:${options.runner ?? "vitest"}`,
     `node:${resolveNodeVersion()}`,
-    `bun:${typeof Bun === "undefined" ? "none" : (Bun.version ?? "none")}`,
+    `bun:${bunVersion()}`,
     `platform:${process.platform}-${process.arch}`,
     `env:${envDigest(env)}`,
   ].join("\0");

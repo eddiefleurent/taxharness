@@ -262,7 +262,13 @@ export function parseCapitalLotRow(
       box16StateWithholding2Cents > 0 ? [{ state: state2 ?? "", withheldCents: box16StateWithholding2Cents }] : undefined;
     const unreported = box === "C" || box === "F" || box === "I" || box === "L" || boxlessCryptoHistory;
     const reportedOn1099B =
-      box && isDigitalAssetBox(box) ? box === "G" || box === "H" || box === "J" || box === "K" : unreported ? false : undefined;
+      box && isDigitalAssetBox(box)
+        ? box === "G" || box === "H" || box === "J" || box === "K"
+        : unreported
+          ? false
+          : crypto && active.isTagged1099Da
+            ? true
+            : undefined;
     const lot = validateCapitalLotFast({
       id: options.lotId?.(source, i) ?? `${source}-${brokerSlug}-${i + 1}`,
       source,

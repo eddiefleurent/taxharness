@@ -114,7 +114,7 @@ function checkHsaMedicare(input: TaxReturnInput, includesSpouse: boolean): Engin
       input.spouseAge,
       input.hsa?.spouseDirectContributionsCents ?? 0,
       input.hsa?.spouseMedicareStartMonth,
-      input.hsa?.spouseEligibleMonths ?? 12,
+      input.hsa?.spouseCoverage === "none" ? 0 : (input.hsa?.spouseEligibleMonths ?? 12),
     );
   }
   return warnings;

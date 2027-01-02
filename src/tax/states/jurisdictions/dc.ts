@@ -136,7 +136,7 @@ function calculateDc(input: TaxReturnInput, federal: StateFederalContext, math: 
     withholdingLine: "withholding",
     refundLine: "refund",
     amountOwedLine: "owed",
-    warnings: provisional2026WarningsIf(input.taxYear, !usingItemized, "DC_STANDARD_DEDUCTION_2026_ESTIMATE"),
+    warnings: [...provisional2026WarningsIf(input.taxYear, !usingItemized, "DC_STANDARD_DEDUCTION_2026_ESTIMATE"), ...eitc.warnings],
     lines: [
       { line: "1", label: "District of Columbia AGI", amountCents: agiCents },
       { line: "1t", label: "U.S. Treasury interest subtraction", amountCents: treasuryInterestCents(federal, math) },
@@ -203,6 +203,7 @@ function dcNonresidentReturn(): StatutoryStateApportionment {
         message: "DC does not tax nonresidents' income; request a refund of any DC withholding on Form D-40B.",
       },
     ],
+    excludeResidentWarningCodes: ["DC_CHILDLESS_EITC_2026_ESTIMATE"],
     lines: [],
   };
 }

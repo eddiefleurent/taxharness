@@ -147,7 +147,7 @@ function stripBrowserZodJsonSchemaPlugin(): Plugin {
 
 const ALLOWED_BUILD_WARNING_CODES = new Set<string>([]);
 const REACT_VENDOR_MODULE_PATTERN =
-  /(?:[\\/]node_modules[\\/](?:react|react-dom|scheduler)[\\/]|[\\/]src[\\/]ui[\\/](?:chunk-recovery\.ts|components[\\/](?:LazyBoundary|ConfirmDialog|ErrorBoundary|primitives|Field|Dialog|LiveAnnouncer)\.tsx))/;
+  /(?:[\\/]node_modules[\\/](?:react|react-dom|scheduler)[\\/]|[\\/]src[\\/]ui[\\/](?:chunk-recovery\.ts|components[\\/](?:modal-isolation\.ts|(?:LazyBoundary|ConfirmDialog|ErrorBoundary|primitives|Field|Dialog|LiveAnnouncer)\.tsx)))/;
 const TAX_BREAKS_PATTERN =
   /[\\/]src[\\/]tax[\\/](?:foreign-assets|(?:business-investor|oil-gas|schedule-c)-breaks|schedule-c-safe-harbors|form-2210-schedule-ai|form-4562-vehicles-costseg|section-83i|individual-break-warnings|opportunity-zones|charitable-gifts|statutory-exclusions|form-1040x-dependents|form-1116-[a-z-]+|form-5695|earned-income-credit-review|deduction-selection|(?:age|business|filing)-consistency-warnings|totals-detail-warnings|w2-withholding-warnings)\./;
 const TAX_CAPITAL_PATTERN =
