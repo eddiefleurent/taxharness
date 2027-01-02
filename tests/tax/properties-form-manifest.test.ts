@@ -189,7 +189,7 @@ describe("single declarative PDF form manifest invariants", () => {
     const all2026StateKeys = [...stateOfficial2026, ...stateCredit2026, ...stateAmendment2026];
     const all2026Keys = [...all2026FederalKeys, ...all2026StateKeys];
 
-    expect(all2026FederalKeys).toHaveLength(54);
+    expect(all2026FederalKeys).toHaveLength(57);
     expect(stateOfficial2026).toEqual([
       "nj_1040",
       "nj_1040nr",
@@ -232,7 +232,7 @@ describe("single declarative PDF form manifest invariants", () => {
       "ne_1040n",
       "ne_1040n_sch3",
     ]);
-    expect(stateAmendment2026).toEqual(["az_140x", "wi_schedule_ar", "ga_500x", "ia_102"]);
+    expect(stateAmendment2026).toEqual(["az_140x", "wi_schedule_ar", "ga_500x", "ia_102", "md_502x"]);
     expect(voucher2026).toContain("f4868");
     expect(Object.keys(manifest2026.states)).toEqual([
       "NJ",
@@ -259,7 +259,7 @@ describe("single declarative PDF form manifest invariants", () => {
     expect(new Set(all2026Keys).size).toBe(all2026Keys.length);
     expect(Object.keys(manifest2026.downloads).sort()).toEqual([...all2026Keys].sort());
 
-    const omittedStill2025 = ["f8949", "f1040sa", "f2210", "f4562", "f4797", "f8615", "f8995", "f8995a", "f8997"];
+    const omittedStill2025 = ["f8949", "f1040sa", "f2210", "f4562", "f4797", "f8615", "f8997"];
     for (const key of omittedStill2025) {
       expect(Object.hasOwn(manifest2026.downloads, key), `${key} must be omitted until 2026 final publishes`).toBe(false);
       expect(hasFormTemplateForYear(2026, key)).toBe(false);

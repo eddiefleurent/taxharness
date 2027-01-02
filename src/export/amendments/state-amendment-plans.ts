@@ -11,8 +11,14 @@ import {
   mapVa760AmendedFields,
   VA_760_AMENDED_FIELDS,
 } from "./state-amendment-ma-va-maps.js";
-import { MD_502X_LINE_SUMS } from "./state-amendment-md-line-sums.js";
-import { MD_502X_FIELDS, MD_502X_FORM_PAGE_INDICES, MD_502X_ROWS, mapMd502XFields } from "./state-amendment-md-map.js";
+import { md502XLineSumsForYear } from "./state-amendment-md-line-sums.js";
+import {
+  MD_502X_2026_MARYLAND_TAX_CORRECTED_FIELD,
+  MD_502X_FIELDS,
+  MD_502X_FORM_PAGE_INDICES,
+  mapMd502XFields,
+  md502XRowsForYear,
+} from "./state-amendment-md-map.js";
 import { planMtDeDcVtRiNdAmendment } from "./state-amendment-mt-de-dc-vt-ri-nd-maps.js";
 import {
   mapNcD400AmendedFields,
@@ -33,6 +39,7 @@ import { type OfficialAmendedFormEntry, RESIDENT_AMENDMENT_LINE_SUMS, reconcileP
 import { planWiInIaKsKyOrAmendment } from "./state-amendment-wi-in-ia-ks-ky-or-maps.js";
 
 export const MD_502X_2025_TEMPLATE_SHA256 = "d777856c7ca2ac043f7e923383791a1cb3ebbb9d7041578b28e02a91ce3deb86";
+const MD_502X_2026_TEMPLATE_SHA256 = "96e6f089e0eda0a5a42dd8d21445b33f6d50a36aabb81ee2ef88480cd7cb9a5f";
 export const PA_40X_2025_TEMPLATE_SHA256 = "bd41d3881cda3d809f81a821250d441e531f62be7ed9bf449fd7c26f056cbf94";
 export const NC_D400_AM_TEMPLATE_SHA256 = "9f696ba314ae3ef66d334ab1b48a0c4c3b3a4d64a0c4dfa26e140899920c525c";
 export const NC_D400_2025_TEMPLATE_SHA256 = "2bf6e0b44e628a05cc401d22f7cf6f8c7b39db529d345f4bcf7d93ccfe170d63";
@@ -143,6 +150,8 @@ export function planStateAmendmentEntries(args: StateAmendmentPlanArgs): Officia
     ];
   }
   if (code === "MD") {
+    const is2026 = input.taxYear >= 2026;
+    const rows = md502XRowsForYear(input.taxYear);
     const values = mapMd502XFields(input, beforeState, before, afterState, after, stateReport, report);
     const F = MD_502X_FIELDS;
     return [
@@ -151,9 +160,10 @@ export function planStateAmendmentEntries(args: StateAmendmentPlanArgs): Officia
         label: "MD Form 502X",
         values,
         pageIndices: MD_502X_FORM_PAGE_INDICES,
-        expectedTemplateSha256: MD_502X_2025_TEMPLATE_SHA256,
+        expectedTemplateSha256: is2026 ? MD_502X_2026_TEMPLATE_SHA256 : MD_502X_2025_TEMPLATE_SHA256,
         reconcileFields: reconcilePairs(values, [
-          ...correctedColumns(MD_502X_ROWS),
+          ...correctedColumns(rows),
+          ...(is2026 ? [MD_502X_2026_MARYLAND_TAX_CORRECTED_FIELD] : []),
           F.priorPaid,
           F.priorOverpayment,
           F.refund,
@@ -161,7 +171,7 @@ export function planStateAmendmentEntries(args: StateAmendmentPlanArgs): Officia
           F.totalAmountDue,
         ]),
         reconcileCheckboxes: [F.amendedFederal],
-        reconcileLineSums: MD_502X_LINE_SUMS,
+        reconcileLineSums: md502XLineSumsForYear(input.taxYear),
       },
     ];
   }

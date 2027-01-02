@@ -36,21 +36,24 @@ export function mcpBlockedPayload(
   });
 }
 
-function postGenBlock(missingTemplates: readonly OfficialIrsFormKey[], hasMissingField: boolean) {
+function postGenBlock(missingTemplates: readonly OfficialIrsFormKey[], hasMissingField: boolean, suggestedCommand?: string) {
+  const hint = suggestedCommand ?? "make fetch-forms";
+  const commandExtra = suggestedCommand ? { suggestedCommand } : {};
   if (missingTemplates.length > 0) {
     const onlySchedule8812 = missingTemplates.length === 1 && missingTemplates[0] === "f1040s8";
     return {
-      error: "Export blocked: required IRS PDF template is missing locally. Run make fetch-forms.",
+      error: `Export blocked: required IRS PDF template is missing locally. Run ${hint}.`,
       details: {
         code: onlySchedule8812 ? "schedule_8812_template_missing" : "irs_template_unavailable",
         missingTemplates: [...missingTemplates],
+        ...commandExtra,
       },
     };
   }
   if (hasMissingField) {
     return {
-      error: "Export blocked: an installed IRS PDF template lacks an expected form field. Run make fetch-forms.",
-      details: { code: "missing_field" },
+      error: `Export blocked: an installed IRS PDF template lacks an expected form field. Run ${hint}.`,
+      details: { code: "missing_field", ...commandExtra },
     };
   }
   return { error: "Export blocked: generated federal packet fell back to draft and is not filing-ready.", details: {} };
@@ -62,8 +65,9 @@ export function mcpPostGenBlockedPayload(
   missingTemplates: readonly OfficialIrsFormKey[],
   hasMissingField: boolean,
   sanitize: (text: string) => string,
+  suggestedCommand?: string,
 ): Record<string, unknown> {
-  const { error, details } = postGenBlock(missingTemplates, hasMissingField);
+  const { error, details } = postGenBlock(missingTemplates, hasMissingField, suggestedCommand);
   return { ...mcpBlockedPayload(readiness, invariants, sanitize, error), ...details };
 }
 
@@ -94,13 +98,23 @@ export function formatRenderedPacketError(
       return {
         ok: false,
         error: rendered.message,
-        payload: { error: rendered.message, code: rendered.code, missingTemplates: ["f1040s8"] },
+        payload: {
+          error: rendered.message,
+          code: rendered.code,
+          missingTemplates: ["f1040s8"],
+          suggestedCommand: rendered.suggestedCommand,
+        },
       };
     case "irs_template_unavailable":
       return {
         ok: false,
         error: rendered.message,
-        payload: { error: rendered.message, code: rendered.code, missingTemplates: rendered.missingTemplates },
+        payload: {
+          error: rendered.message,
+          code: rendered.code,
+          missingTemplates: rendered.missingTemplates,
+          suggestedCommand: rendered.suggestedCommand,
+        },
       };
   }
 }
