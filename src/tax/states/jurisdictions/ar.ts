@@ -26,9 +26,9 @@ import {
   taxableAfter,
 } from "../brackets.js";
 import { pre2018CasualtyLosses } from "../casualty-loss.js";
-import { preObbbaDependentCareAdditionCents, preObbbaForm2441EligibleExpensesCents } from "../dependent-care-benefits.js";
 import { stateMuniInterestSummary } from "../muni-interest.js";
 import { withRatioOfTaxApportionment } from "../part-year-methods.js";
+import { preObbbaDependentCareAdditionCents, preObbbaForm2441EligibleExpensesCents } from "../pre-obbba-dependent-care.js";
 import { provisional2026WarningsIf } from "../provisional-params.js";
 import { ptetExclusionForStateCents } from "../ptet-settlement.js";
 import type { StateFederalContext, StateModule } from "../types.js";

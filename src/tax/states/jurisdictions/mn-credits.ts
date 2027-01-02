@@ -3,7 +3,6 @@ import type { LineMath } from "../../core/line-math.js";
 import { roundRationalToWholeDollarsCents, sumSafeCents } from "../../core/money.js";
 import type { TaxReturnInput } from "../../core/schemas.js";
 import { isJointSpouseReturn, qualifyingChildUnder17Count } from "../brackets.js";
-import { preObbbaForm2441EligibleExpensesCents } from "../dependent-care-benefits.js";
 import {
   isMnDependentFiler,
   isMnRentersTaxYear,
@@ -15,6 +14,7 @@ import {
   mnRentersCreditBracket,
   mnRentersHouseholdIncomeCents,
 } from "../mn-tables.js";
+import { preObbbaForm2441EligibleExpensesCents } from "../pre-obbba-dependent-care.js";
 import type { StateFederalContext } from "../types.js";
 
 type ApplyRate = (cents: number, num: bigint, den: bigint) => number;

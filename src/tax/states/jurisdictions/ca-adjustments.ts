@@ -3,7 +3,7 @@ import { d } from "../../core/index.js";
 import type { LineMath } from "../../core/line-math.js";
 import { formatUsd, sumSafeCents } from "../../core/money.js";
 import type { FilingStatus, TaxReturnInput } from "../../core/schemas.js";
-import { preObbbaDependentCareAdditionCents } from "../dependent-care-benefits.js";
+import { preObbbaDependentCareAdditionCents } from "../pre-obbba-dependent-care.js";
 import type { StateFederalContext } from "../types.js";
 
 const CA_CAPITAL_LOSS_LIMIT_DOLLARS: Record<FilingStatus, number> = { single: 3_000, mfj: 3_000, hoh: 3_000, mfs: 1_500 };

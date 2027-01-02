@@ -15,7 +15,6 @@ import {
   stateLines,
   taxableAfter,
 } from "../brackets.js";
-import { preObbbaDependentCareAdditionCents } from "../dependent-care-benefits.js";
 import {
   isMnDependentFiler,
   MN_AGE65_ADDITIONAL_DEDUCTION_CENTS,
@@ -36,6 +35,7 @@ import {
   mnSpouseEarnedCents,
 } from "../mn-tables.js";
 import { stateMuniInterestSummary } from "../muni-interest.js";
+import { preObbbaDependentCareAdditionCents } from "../pre-obbba-dependent-care.js";
 import { evaluateMnAmt } from "./mn-amt.js";
 import { mnChildAndWorkingFamilyCredit, mnDependentCareCreditCents, mnRentersCreditCents } from "./mn-credits.js";
 import { minnesotaItemizedDeductionCents, minnesotaNonItemizerCharitableSubtractionCents } from "./mn-itemized.js";

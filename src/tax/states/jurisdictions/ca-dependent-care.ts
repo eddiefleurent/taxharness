@@ -2,7 +2,7 @@ import { computeForm2441RatePercent, taxParamsFor } from "../../core/index.js";
 import type { LineMath } from "../../core/line-math.js";
 import { sumSafeCents } from "../../core/money.js";
 import type { TaxReturnInput } from "../../core/schemas.js";
-import { preObbbaForm2441EligibleExpensesCents } from "../dependent-care-benefits.js";
+import { preObbbaForm2441EligibleExpensesCents } from "../pre-obbba-dependent-care.js";
 import type { StateFederalContext } from "../types.js";
 import { caCdccMultiplierPercent } from "./ca-helpers.js";
 import { caSourcedEarnedIncomeCents } from "./ca-nr-credits.js";

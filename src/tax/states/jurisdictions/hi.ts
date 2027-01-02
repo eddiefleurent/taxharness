@@ -22,9 +22,9 @@ import {
   stateItemizedDeductionCents,
 } from "../brackets.js";
 import { pre2018CasualtyLosses } from "../casualty-loss.js";
-import { preObbbaDependentCareAdditionCents } from "../dependent-care-benefits.js";
 import { stateMuniInterestSummary } from "../muni-interest.js";
 import { proratedDeductionApportionment } from "../part-year-methods.js";
+import { preObbbaDependentCareAdditionCents } from "../pre-obbba-dependent-care.js";
 import { ptetAddbackForStateCents } from "../ptet-settlement.js";
 import type { StateFederalContext, StateModule, StateModuleOutput } from "../types.js";
 import {

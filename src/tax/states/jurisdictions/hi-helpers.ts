@@ -3,8 +3,9 @@ import type { LineMath } from "../../core/line-math.js";
 import { sumSafeCents } from "../../core/money.js";
 import type { FilingStatus, TaxReturnInput } from "../../core/schemas.js";
 import { applyMillionths, computeBracketTaxCents, computeFlatTaxCents, exemptionCount, type ProgressiveBracket } from "../brackets.js";
-import { excludedDependentCareBenefitsCents, preObbbaDependentCareExclusionLimitCents } from "../dependent-care-benefits.js";
+import { excludedDependentCareBenefitsCents } from "../dependent-care-benefits.js";
 import { dayOfYear, daysInTaxYear, parseIsoDate } from "../move-dates.js";
+import { preObbbaDependentCareExclusionLimitCents } from "../pre-obbba-dependent-care.js";
 import type { StateFederalContext } from "../types.js";
 
 const HI_CAPITAL_GAIN_RATE = 72_500;
