@@ -79,10 +79,16 @@ export function stateReceipt(state: StateReturnResult | ApportionedStateReturn, 
   const neCapCents = state.code === "NE" ? lineAmountCents(state, "8f") : 0;
   const wi = state.code === "WI" ? wiCredits(state, residency === "full_year") : undefined;
   const ga529Cents = state.code === "GA" ? lineAmountCents(state, "S1 9") || lineAmountCents(state, "Sch 3 S1 9") : 0;
+  const ga529Line = input.taxYear >= 2026 ? 10 : 9;
   const gaCredits = state.code === "GA" ? gaAppliedCredits(state.lines) : undefined;
   if (ga529Cents > 0) {
     inputs.push(
-      fact("state.GA.path2college_529", "Path2College 529 plan deduction (Schedule 1 Line 9)", ga529Cents, "O.C.G.A. § 48-7-27(a)(11.1)"),
+      fact(
+        "state.GA.path2college_529",
+        `Path2College 529 plan deduction (Schedule 1 Line ${ga529Line})`,
+        ga529Cents,
+        "O.C.G.A. § 48-7-27(a)(11.1)",
+      ),
     );
   }
   if (wi?.isPartYearSchool && apportioned) {
@@ -167,8 +173,8 @@ export function stateReceipt(state: StateReturnResult | ApportionedStateReturn, 
       ...(ga529Cents > 0
         ? [
             residency === "full_year"
-              ? "Path2College 529 plan deduction (Schedule 1 Line 9, O.C.G.A. § 48-7-27(a)(11.1)) reduces Georgia AGI and taxable income."
-              : "Path2College 529 plan deduction (Schedule 1 Line 9, O.C.G.A. § 48-7-27(a)(11.1)) is taken into total Georgia AGI before Schedule 3 income allocation.",
+              ? `Path2College 529 plan deduction (Schedule 1 Line ${ga529Line}, O.C.G.A. § 48-7-27(a)(11.1)) reduces Georgia AGI and taxable income.`
+              : `Path2College 529 plan deduction (Schedule 1 Line ${ga529Line}, O.C.G.A. § 48-7-27(a)(11.1)) is taken into total Georgia AGI before Schedule 3 income allocation.`,
           ]
         : []),
       ...(apportioned && gaCredits && gaCredits.lowIncomeUsedCents > 0

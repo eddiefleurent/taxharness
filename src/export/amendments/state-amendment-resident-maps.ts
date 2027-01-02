@@ -4,7 +4,8 @@ import type { TaxCalculationResult } from "../../tax/engine.js";
 import type { AmendmentReport, StateAmendmentReport } from "../../tax/index.js";
 import type { StateReturnResult } from "../../tax/states/client.js";
 import type { FormFieldValues } from "../field-format.js";
-import { GA_500_FIELDS, MI_1040_FIELDS, mapGa500Fields, mapMi1040Fields, mapOhIt1040Fields } from "../states/il-pa-oh-ga-mi-field-maps.js";
+import { GA_500_FIELDS, ga500FieldsForYear, mapGa500Fields } from "../states/ga-500-field-map.js";
+import { MI_1040_FIELDS, mapMi1040Fields, mapOhIt1040Fields } from "../states/il-pa-oh-ga-mi-field-maps.js";
 import type { StateAmendmentFieldInput } from "../states/state-field-map-kit.js";
 export interface StateAmendmentPlanArgs {
   code: string;
@@ -87,7 +88,10 @@ export function residentAmendment({
       label,
       values: v,
       pageIndices,
-      expectedTemplateSha256: hashes[templateKey],
+      expectedTemplateSha256:
+        templateKey === "ga_500x" && input.taxYear === 2026
+          ? "cd49bef86c557adcd1e6fb0893009f911e48d597156f0767af4f918dc2c92f9b"
+          : hashes[templateKey],
       reconcileFields: reconcilePairs(v, Object.keys(v.text)),
       reconcileCheckboxes: Object.keys(v.checkboxes).filter((k) => v.checkboxes[k] === true),
       reconcileRadios: reconcileRadioPairs(v, Object.keys(v.radios ?? {})),
@@ -104,7 +108,7 @@ export function residentAmendment({
     const v = mapGa500Fields(input, s, after);
     delete v.text.L45;
     delete v.text.L46;
-    delete v.text.S1L9;
+    delete v.text[ga500FieldsForYear(input.taxYear).sch1Path2College529];
     delete v.text.S1L14;
     Object.assign(v.text, {
       L27: w(paid),
