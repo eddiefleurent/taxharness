@@ -579,6 +579,7 @@
     "tests/workspace/properties-read-recovery.test.ts": 5.7,
     "tests/workspace/properties-revision-parent-guards.test.ts": 10.9,
     "tests/workspace/properties-workspace-audit-hardening.test.ts": 2.1,
+    "tests/workspace/properties-workspace-durability-model.test.ts": 0.7,
     "tests/workspace/properties-workspace-symlink-containment.test.ts": 1.7
   }
 }
