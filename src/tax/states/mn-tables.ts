@@ -57,6 +57,14 @@ export const MN_BRACKET_EDGES: Record<TaxYear, Record<FilingStatus, readonly num
 
 export const MN_RATES = [53_500, 68_000, 78_500, 98_500];
 
+export const MN_TAX_TABLE_CEILING_CENTS: Record<TaxYear, number> = {
+  2022: d(90_000),
+  2023: d(90_000),
+  2024: d(90_000),
+  2025: d(86_800),
+  2026: d(90_000),
+};
+
 export const MN_STANDARD_DEDUCTION_CENTS: Record<TaxYear, Record<FilingStatus, number>> = {
   2022: { single: d(12_900), mfj: d(25_800), hoh: d(19_400), mfs: d(12_900) },
   2023: { single: d(13_825), mfj: d(27_650), hoh: d(20_800), mfs: d(13_825) },
