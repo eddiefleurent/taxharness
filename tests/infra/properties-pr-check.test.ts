@@ -8,19 +8,15 @@ import { capFailureOutput, executePlan, MAX_FAILURE_OUTPUT_CHARS } from "../../s
 import { runProperty, type SeededRng } from "../helpers/property-harness.js";
 
 const CONSERVATION = { command: "bun", args: ["formal/mutation/federal-conservation.ts", "formal/.venv/bin/python"] };
-const STATES_TXF = { command: "make", args: ["verify-formal-states-txf", "SPECS=state-tax,federal-forms,txf-export"] };
+const STATES_TXF = {
+  command: "make",
+  args: ["verify-formal-states-txf", "SPECS=state-tax,federal-forms,txf-export,broker-ingest-algebra"],
+};
 const STATE_CLIFFS = { command: "make", args: ["verify-formal-states-txf", "SPECS=state-cliffs"] };
-const PATH_GATE_NAMES = [
-  "mcp-live",
-  "formal-z3",
-  "formal-return-merge",
-  "formal-source-conservation",
-  "formal-readiness-matrix",
-  "export-gates",
-  "formal-states-txf",
-  "formal-state-cliffs",
-  "formal-mutation",
-] as const;
+const PATH_GATE_NAMES =
+  "mcp-live formal-z3 formal-return-merge formal-source-conservation formal-readiness-matrix export-gates formal-states-txf formal-state-cliffs formal-mutation".split(
+    " ",
+  );
 const workspaces: string[] = [];
 
 afterAll(() => {

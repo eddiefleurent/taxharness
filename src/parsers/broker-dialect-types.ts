@@ -19,6 +19,7 @@ export interface CapitalColumns {
   basis: number;
   fee: number;
   wash: number;
+  marketDiscount: number;
   term: number;
   transactionType: number;
   covered: number;

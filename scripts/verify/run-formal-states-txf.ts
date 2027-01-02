@@ -22,6 +22,7 @@ export function statesTxfCacheMap(formalDir: string): Record<string, Omit<Formal
       extraInputs: [...commonInputs],
     },
     "txf-export": { entrypoints: [formal("export/check-txf-export.ts")], extraInputs: [...commonInputs] },
+    "broker-ingest-algebra": { entrypoints: [formal("parsers/check-broker-ingest-algebra.ts")], extraInputs: [...commonInputs] },
     "state-cliffs": {
       entrypoints: [formal("states/check-state-cliffs.ts"), formal("states/cliff-worker.ts")],
       extraInputs: [...commonInputs],
@@ -49,6 +50,12 @@ export function defaultStatesTxfChecks(options: Pick<RunnerOptions, "formalDir" 
       command: options.bunPath,
       args: [path.join(options.formalDir, "export", "check-txf-export.ts")],
       cache: caches["txf-export"],
+    },
+    {
+      name: "broker-ingest-algebra",
+      command: options.bunPath,
+      args: [path.join(options.formalDir, "parsers", "check-broker-ingest-algebra.ts")],
+      cache: caches["broker-ingest-algebra"],
     },
     {
       name: "state-cliffs",

@@ -1,4 +1,5 @@
 import { isInheritedDate } from "../tax/core/guards.js";
+import { sumSafeCents } from "../tax/core/money.js";
 import type { CapitalLot } from "../tax/core/schemas.js";
 import { capitalDateWarnings, inferHoldingPeriod, isW2Jurisdiction, parseHoldingPeriod } from "../tax/index.js";
 import { parseQuantity, requiredMoneyCents } from "./amount.js";
@@ -12,6 +13,7 @@ import {
   cryptoGainWarning,
   cryptoProceedsWarning,
   invalidBox14StateWarning,
+  marketDiscountWarning,
   missingCoverageWarning,
   missingCryptoReportingWarning,
   negativeBasisMessage,
@@ -202,8 +204,10 @@ export function parseCapitalLotRow(
       rawCodes && !/^[-–—]+$/.test(rawCodes) && !OPTIONAL_PLACEHOLDER.test(rawCodes) ? parseAdjustmentCodeFast(rawCodes) : undefined;
     const parsedAdjustmentCents = optionalMoney(cell(cols.adjustment), roundFractional);
     const dedicatedWash = washMoney(cell(cols.wash), roundFractional, isGenericWash);
-    const adjustmentCents =
-      parsedAdjustmentCents === 0 && adjustmentCode === undefined && dedicatedWash !== null && dedicatedWash !== 0
+    const dedicatedMarketDiscount = cols.marketDiscount >= 0 ? optionalMoney(cell(cols.marketDiscount), roundFractional) : null;
+    const marketDiscount = dedicatedMarketDiscount !== null && dedicatedMarketDiscount !== 0 ? Math.abs(dedicatedMarketDiscount) : 0;
+    let adjustmentCents =
+      parsedAdjustmentCents === 0 && adjustmentCode === undefined && ((dedicatedWash !== null && dedicatedWash !== 0) || marketDiscount > 0)
         ? null
         : parsedAdjustmentCents;
     if (adjustmentCode === "W" && adjustmentCents !== null) {
@@ -212,7 +216,27 @@ export function parseCapitalLotRow(
         throw new Error("Wash sale columns disagree");
       }
     }
+    if (adjustmentCode === "D" && adjustmentCents !== null) {
+      if (adjustmentCents > 0) throw new Error("Market discount adjustment must be negative");
+      if (marketDiscount > 0 && Math.abs(adjustmentCents) !== marketDiscount) {
+        throw new Error("Market discount columns disagree");
+      }
+    }
     const wash = Math.abs(dedicatedWash ?? (adjustmentCode === "W" ? adjustmentCents : null) ?? 0);
+    if (marketDiscount > 0) {
+      if (!adjustmentCode?.includes("D")) {
+        if (adjustmentCents === null) {
+          adjustmentCents = -marketDiscount;
+          adjustmentCode = adjustmentCode ? parseAdjustmentCodeFast(`${adjustmentCode}D`) : "D";
+        } else if (adjustmentCode === undefined && adjustmentCents === -marketDiscount) {
+          adjustmentCode = "D";
+        } else {
+          adjustmentCents = sumSafeCents([adjustmentCents, -marketDiscount]);
+          adjustmentCode = parseAdjustmentCodeFast(`${adjustmentCode ?? "O"}D`);
+        }
+      }
+      warnings.push(marketDiscountWarning(rowLabel, marketDiscount));
+    }
     const feeCents = optionalMoney(cell(cols.fee), roundFractional);
     const feeAbs = feeCents === null ? 0 : Math.abs(feeCents);
     const gain = cols.gain >= 0 ? optionalMoney(cell(cols.gain), roundFractional) : null;

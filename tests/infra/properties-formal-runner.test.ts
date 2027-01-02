@@ -88,11 +88,12 @@ describe("parallel formal-z3 runner properties", () => {
 
   it("builds states-txf check specs without TLA jar dependency and formats custom report labels", () => {
     const specs = defaultStatesTxfChecks({ formalDir: "formal", bunPath: "/usr/local/bin/bun" });
-    expect(specs.map((s) => s.name)).toEqual(["state-tax", "federal-forms", "txf-export", "state-cliffs"]);
+    expect(specs.map((s) => s.name)).toEqual(["state-tax", "federal-forms", "txf-export", "broker-ingest-algebra", "state-cliffs"]);
     expect(specs.map((s) => path.basename(s.args[0]!))).toEqual([
       "check-state-tax.ts",
       "check-federal-forms-invariants.ts",
       "check-txf-export.ts",
+      "check-broker-ingest-algebra.ts",
       "check-state-cliffs.ts",
     ]);
 
@@ -236,12 +237,18 @@ describe("parallel formal-z3 runner properties", () => {
         path.join(workspace, formalDir, "export", "check-txf-export.ts"),
         'import { t } from "./txf-dep.js";\nexport const txfOk = t;\n',
       );
+      mkdirSync(path.join(workspace, formalDir, "parsers"), { recursive: true });
+      writeFileSync(path.join(workspace, formalDir, "parsers", "parser-dep.ts"), "export const p = 1;\n");
+      writeFileSync(
+        path.join(workspace, formalDir, "parsers", "check-broker-ingest-algebra.ts"),
+        'import { p } from "./parser-dep.js";\nexport const parserOk = p;\n',
+      );
       writeFileSync(path.join(workspace, formalDir, "mutation", "equivalent-mutants.ts"), "export const m = 1;\n");
       writeFileSync(path.join(workspace, formalDir, "conservation", "check-conservation.ts"), "export const c = 1;\n");
 
       const cacheMap = statesTxfCacheMap(formalDir);
       const specs = defaultStatesTxfChecks({ formalDir, bunPath: "/usr/local/bin/bun" });
-      const checks = ["state-tax", "federal-forms", "txf-export", "state-cliffs"] as const;
+      const checks = ["state-tax", "federal-forms", "txf-export", "broker-ingest-algebra", "state-cliffs"] as const;
       for (const name of checks) {
         expect(cacheMap[name]?.extraInputs).toEqual(["tsconfig.json", "package.json"]);
         expect(cacheMap[name]?.extraInputs).not.toContain(path.join(formalDir, "**/*.ts"));

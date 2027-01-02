@@ -60,7 +60,7 @@ const FORMAL_STATES_TXF_TRIGGERS: readonly RegExp[] = [
   /^src\/tax\/core\/params\.ts$/,
   /^src\/tax\/states\//,
   /^src\/export\//,
-  /^formal\/(?:states|federal|export)\//,
+  /^formal\/(?:states|federal|export|parsers)\//,
 ];
 const FORMAL_STATE_CLIFFS_TRIGGERS: readonly RegExp[] = [/^src\/tax\/core\/params\.ts$/, /^src\/tax\/states\//, /^formal\/states\//];
 const ACTIVE_DOCS_TRIGGERS: readonly RegExp[] = [/\.md$/, /^src\/mcp\//, /^scripts\/verify\/check-active-docs\.ts$/];
@@ -137,7 +137,7 @@ const PATH_GATES: readonly PathGate[] = [
     name: "formal-states-txf",
     kind: "formal-states-txf",
     triggers: FORMAL_STATES_TXF_TRIGGERS,
-    command: { command: "make", args: ["verify-formal-states-txf", "SPECS=state-tax,federal-forms,txf-export"] },
+    command: { command: "make", args: ["verify-formal-states-txf", "SPECS=state-tax,federal-forms,txf-export,broker-ingest-algebra"] },
     skipReason: "no state tax, export, or formal changes",
   },
   {
