@@ -20,6 +20,11 @@ const WRAPPED_SCHEDULE_ONE_A = /\badditional deductions?\b|\badditional\s*$|\bsc
 const LABEL_REFERENCES =
   /\bschedule\s*1-?a\b(?:\s*,?\s*line\s*38\b)?|\bform\s*8995(?:-a)?\b|(?:\bform\(s\)\s*)?\bw-?2\b(?:\s*,?\s*box\s*1\b)?|\blines\s+\d+[a-z]?(?:(?:\s*,\s*(?:and\s+)?|\s+(?:and|through|to)\s+)\d+[a-z]?)+|(?<=[a-z0-9,.)]\s+)line\s+\d+[a-z]?\b/gi;
 const REFERENCE_TAIL = /\b(?:form|schedule|line|box)\s*$/i;
+const LIST_CONTINUATION_TAIL = /,\s*and\s*$/i;
+const DOT_LEADER_TAIL = /\.[\s.]*\.\s*$|…\s*|_{2,}\s*$/;
+const INLINE_LINE_CONTINUATION_TAIL =
+  /(?:\bschedule\s*\d+(?:-[a-z0-9]+)?\s*,?|\bform\s*\d+(?:-[a-z0-9]+)?\s*,?|\b(?:from|than|subtract|if|and|or|to|through|enter|see|on|in|of|with|for))\s*$/i;
+const INLINE_LINE_REF_START = /^[\s|*#>_-]*line\s+(\d{1,2}[a-z]?)(?!\s*:)(?=[\s.,)|]|$)/;
 const PROSE_ANCHOR_PREFIX = /\b(?:line|lines|form|schedule|box)\s+$/i;
 const NUMBERED_LINE_START = /^[\s|*#>_-]*(?:line\s*)?(\d{1,2}[a-z]?)(?=[\s|:.)]|$)(?![.,]\d)(?:\s*[a-z|:.)\d$-])/i;
 
@@ -140,16 +145,19 @@ function trailingAmount(text: string): TrailingAmount | undefined {
 interface CompiledPattern extends LinePattern {
   anchored: RegExp;
   matchesId: RegExp;
+  matchesBoxToken: RegExp;
   startsWithWord: RegExp;
   startsWithId: RegExp;
 }
 
 function compile(pattern: LinePattern): CompiledPattern {
   const lead = String.raw`^[\s|*#>_-]*`;
+  const boxDigits = pattern.id.replace(/\D.*$/, "");
   return {
     ...pattern,
     anchored: new RegExp(String.raw`(?<=^|[^\w.])${pattern.id}[\s.|:*$]*$`, "i"),
     matchesId: new RegExp(`^(?:${pattern.id})$`, "i"),
+    matchesBoxToken: new RegExp(`^(?:${pattern.id}|${boxDigits})$`, "i"),
     startsWithWord: new RegExp(String.raw`${lead}line\s*${pattern.id}\b[^\d]*$`, "i"),
     startsWithId: new RegExp(String.raw`${lead}${pattern.id}\b[^\d]*$`, "i"),
   };
@@ -171,33 +179,40 @@ function isCued(text: string, tail: TrailingAmount): boolean {
   return /[$.,()-]/.test(tail.token) || /[:|]/.test(text.slice(0, tail.start + 1)) || tail.token.replace(/\D/g, "").length >= 3;
 }
 
-function startsAsLine(text: string, tail: TrailingAmount, prefix: RegExp): boolean {
+function isTerminalBoxMarker(before: string, tail: TrailingAmount, compiled: CompiledPattern): boolean {
+  if (!/^\d+$/.test(tail.token)) return false;
+  return DOT_LEADER_TAIL.test(before) && compiled.matchesBoxToken.test(tail.token);
+}
+
+function startsAsLine(text: string, tail: TrailingAmount, prefix: RegExp, compiled: CompiledPattern): boolean {
   const before = text.slice(0, tail.start);
-  if (REFERENCE_TAIL.test(before)) return false;
+  if (REFERENCE_TAIL.test(before) || LIST_CONTINUATION_TAIL.test(before)) return false;
+  if (isTerminalBoxMarker(before, tail, compiled)) return false;
   if (prefix.test(before)) return true;
-  if (!isCued(text, tail)) return false;
   return prefix.test(before.replace(LABEL_REFERENCES, ""));
 }
 
 function explicitLineAmount(text: string, compiled: CompiledPattern): number | undefined {
   const tail = trailingAmount(text);
   if (!tail) return undefined;
-  if (startsAsLine(text, tail, compiled.startsWithWord) && (!compiled.requiresLabel || compiled.label.test(text)))
+  if (startsAsLine(text, tail, compiled.startsWithWord, compiled) && (!compiled.requiresLabel || compiled.label.test(text)))
     return parseFiled1040Amount(tail.token);
-  if (compiled.label.test(text) && startsAsLine(text, tail, compiled.startsWithId)) return parseFiled1040Amount(tail.token);
+  if (compiled.label.test(text) && startsAsLine(text, tail, compiled.startsWithId, compiled)) return parseFiled1040Amount(tail.token);
   return undefined;
 }
 
-function labelOnlyAmount(line: string): number | undefined {
+function labelOnlyAmount(line: string, compiled: CompiledPattern): number | undefined {
   const tail = trailingAmount(line);
   if (!tail) return undefined;
-  const token = tail.token;
-  if (/\b(?:form|schedule|line)\s*$/i.test(line.slice(0, tail.start))) return undefined;
-  return isCued(line, tail) ? parseFiled1040Amount(token) : undefined;
+  const before = line.slice(0, tail.start);
+  if (REFERENCE_TAIL.test(before) || LIST_CONTINUATION_TAIL.test(before)) return undefined;
+  if (isTerminalBoxMarker(before, tail, compiled)) return undefined;
+  return isCued(line, tail) ? parseFiled1040Amount(tail.token) : undefined;
 }
 
 function startsOtherLine(prevLine: string, nextLine: string, compiled: CompiledPattern): boolean {
   if (REFERENCE_TAIL.test(prevLine)) return false;
+  if (INLINE_LINE_CONTINUATION_TAIL.test(prevLine) && INLINE_LINE_REF_START.test(nextLine)) return false;
   const match = NUMBERED_LINE_START.exec(nextLine);
   const id = match?.[1];
   return id !== undefined && !compiled.matchesId.test(id);
@@ -228,7 +243,7 @@ function findLine(lines: readonly string[], compiled: CompiledPattern): number |
   }
   for (const line of lines) {
     if (!compiled.label.test(line)) continue;
-    const value = labelOnlyAmount(line);
+    const value = labelOnlyAmount(line, compiled);
     if (value !== undefined) return value;
   }
   return undefined;
@@ -253,7 +268,7 @@ function isExplicitLineSnippet(lines: readonly string[]): boolean {
     const tail = trailingAmount(line);
     if (!tail) return false;
     const before = line.slice(0, tail.start);
-    return COMPILED_PATTERNS.some((pattern) => startsAsLine(line, tail, pattern.startsWithWord) && pattern.label.test(before));
+    return COMPILED_PATTERNS.some((pattern) => startsAsLine(line, tail, pattern.startsWithWord, pattern) && pattern.label.test(before));
   });
 }
 
