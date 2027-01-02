@@ -10,10 +10,15 @@ import {
   parseTrackedCapitalRow,
 } from "./broker-csv-checks.js";
 import {
+  CONSOLIDATED_B_TAG,
+  CONSOLIDATED_DA_TAG,
+  CONSOLIDATED_DIV_TAG,
+  CONSOLIDATED_INT_TAG,
   type ConsolidatedDivColumns,
   type ConsolidatedIdentityColumns,
   type ConsolidatedIntColumns,
   cellAt,
+  isConsolidatedHeader,
   moneyOrZero,
   normalizeState,
   outflowOrZero,
@@ -28,9 +33,7 @@ import { parseAccountIdCell } from "./broker-dialect-values.js";
 import { type BrokerDialect, columnsFor, detectBrokerDialect, isSplitGainsSummary, normalizeHeader } from "./broker-dialects.js";
 import { incomeIdentity } from "./income-identity.js";
 
-const CONSOLIDATED_DIV_TAG = "1099div";
-const CONSOLIDATED_INT_TAG = "1099int";
-const CONSOLIDATED_B_TAG = "1099b";
+export { createConsolidated1099Detector, isConsolidated1099Csv } from "./broker-csv-consolidated-cells.js";
 
 interface ConsolidatedCsvAccumulator {
   onRow: (row: string[], i: number) => void;
@@ -41,79 +44,6 @@ interface ConsolidatedCsvAccumulator {
 export interface ConsolidatedRetry {
   bCryptoHeaders?: ReadonlySet<number> | undefined;
   ibkrCryptoHeaders?: ReadonlySet<number> | undefined;
-}
-
-interface Consolidated1099Detector {
-  onRow: (row: string[]) => boolean;
-}
-
-function isConsolidatedHeader(row: string[], tag: string): boolean {
-  if (row.length < 4 || normalizeHeader(row[0] ?? "") !== tag) return false;
-  const normalized = row.map(normalizeHeader);
-  if (tag === CONSOLIDATED_DIV_TAG) {
-    return normalized.includes("ordinarydiv") || normalized.includes("totalordinarydividends");
-  }
-  if (tag === CONSOLIDATED_INT_TAG) {
-    return normalized.includes("intincome") || normalized.includes("interestincome");
-  }
-  if (normalizeHeader(row[1] ?? "") === "header") return false;
-  const cols = columnsFor(row);
-  return cols.description >= 0 && cols.proceeds >= 0 && cols.basis >= 0;
-}
-
-export function createConsolidated1099Detector(): Consolidated1099Detector {
-  let detected = false;
-  let firstBHeader: string[] | null = null;
-  let sawIbkrBHeader = false;
-  let sawOther1099Tag = false;
-
-  const onRow = (row: string[]): boolean => {
-    if (detected) return true;
-    const tag = normalizeHeader(row[0] ?? "");
-    if (!tag) return false;
-    if (tag === CONSOLIDATED_DIV_TAG && isConsolidatedHeader(row, CONSOLIDATED_DIV_TAG)) {
-      detected = true;
-      return true;
-    }
-    if (tag === CONSOLIDATED_INT_TAG && isConsolidatedHeader(row, CONSOLIDATED_INT_TAG)) {
-      detected = true;
-      return true;
-    }
-    if (normalizeHeader(row[1] ?? "") === "header") {
-      if (tag === CONSOLIDATED_B_TAG) {
-        sawIbkrBHeader = true;
-        if (firstBHeader !== null || sawOther1099Tag) {
-          detected = true;
-          return true;
-        }
-      }
-      return false;
-    }
-    if (tag === CONSOLIDATED_B_TAG && isConsolidatedHeader(row, CONSOLIDATED_B_TAG)) {
-      const normalized = row.map(normalizeHeader);
-      if (sawIbkrBHeader || sawOther1099Tag || (firstBHeader !== null && !sameNormalizedHeaders(firstBHeader, normalized))) {
-        detected = true;
-        return true;
-      }
-      if (firstBHeader === null) firstBHeader = normalized;
-      return false;
-    }
-    if (/^1099[a-z]+$/.test(tag) && tag !== CONSOLIDATED_DIV_TAG && tag !== CONSOLIDATED_INT_TAG && tag !== CONSOLIDATED_B_TAG) {
-      sawOther1099Tag = true;
-      if (firstBHeader !== null || sawIbkrBHeader) {
-        detected = true;
-        return true;
-      }
-    }
-    return false;
-  };
-
-  return { onRow };
-}
-
-export function isConsolidated1099Csv(rows: readonly string[][]): boolean {
-  const detector = createConsolidated1099Detector();
-  return rows.some((row) => detector.onRow(row));
 }
 
 export function createConsolidatedCsvAccumulator(
@@ -141,7 +71,7 @@ export function createConsolidatedCsvAccumulator(
   const lotWarnings: string[] = [];
   const warnedMissingCoverage = new Set<ActiveSection>();
 
-  let activeKind: "div" | "int" | "b" | "ibkr" | "other" | null = null;
+  let activeKind: "div" | "int" | "b" | "da" | "ibkr" | "other" | null = null;
   let ibkr: ReturnType<typeof createIbkrCsvAccumulator> | undefined;
   let activeHeaders: string[] = [];
   let activeRawHeaders: string[] = [];
@@ -164,8 +94,8 @@ export function createConsolidatedCsvAccumulator(
     if (identity) incomeIdentities?.set(record, identity);
   };
 
-  const activateBSection = (row: string[], headerIndex: number): void => {
-    activeKind = "b";
+  const activateCapitalSection = (sectionKind: "b" | "da", row: string[], headerIndex: number): void => {
+    activeKind = sectionKind;
     activeRawHeaders = row;
     activeHeaders = row.map(normalizeHeader);
 
@@ -173,9 +103,12 @@ export function createConsolidatedCsvAccumulator(
     if (isSplitGainsSummary(bCols)) {
       throw new Error(`${kind} contains position totals. Export the individual tax lots.`);
     }
-    const defaultSource = retry.bCryptoHeaders?.has(headerIndex)
-      ? "crypto"
-      : inferDefaultSource(bCols, row, [], broker, filename, options.source);
+    const defaultSource =
+      sectionKind === "da"
+        ? (options.source ?? "crypto")
+        : retry.bCryptoHeaders?.has(headerIndex)
+          ? "crypto"
+          : inferDefaultSource(bCols, row, [], broker, filename, options.source);
     bSection = createActiveSection(row, bCols, broker, defaultSource, false, undefined, filename);
     bHeaderIndex = headerIndex;
     bBoxTracker = createStreamBoxTracker();
@@ -222,7 +155,7 @@ export function createConsolidatedCsvAccumulator(
           activeHeaders = normalized;
           return;
         }
-        activateBSection(row, i);
+        activateCapitalSection("b", row, i);
         return;
       }
       if (activeKind === "ibkr") {
@@ -231,6 +164,21 @@ export function createConsolidatedCsvAccumulator(
       }
       if (activeKind !== "b") {
         throw new Error(`${label}: unrecognized 1099-B header or row outside a 1099-B section`);
+      }
+    } else if (tag === CONSOLIDATED_DA_TAG) {
+      if (isConsolidatedHeader(row, CONSOLIDATED_DA_TAG)) {
+        const normalized = row.map(normalizeHeader);
+        if (bSection && sameNormalizedHeaders(normalized, bSection.normalizedHeaders)) {
+          activeKind = "da";
+          activeRawHeaders = row;
+          activeHeaders = normalized;
+          return;
+        }
+        activateCapitalSection("da", row, i);
+        return;
+      }
+      if (activeKind !== "da") {
+        throw new Error(`${label}: unrecognized 1099-DA header or row outside a 1099-DA section`);
       }
     } else if (/^1099[a-z]+$/.test(tag) && tag !== CONSOLIDATED_DIV_TAG && tag !== CONSOLIDATED_INT_TAG) {
       activeKind = "other";
@@ -338,9 +286,10 @@ export function createConsolidatedCsvAccumulator(
       return;
     }
 
-    if (activeKind === "b" || activeKind === "ibkr") {
-      if (tag !== CONSOLIDATED_B_TAG) {
-        warningTracker.push(`${label}: skipped unrecognized row in 1099-B section`);
+    if (activeKind === "b" || activeKind === "da" || activeKind === "ibkr") {
+      const expectedTag = activeKind === "da" ? CONSOLIDATED_DA_TAG : CONSOLIDATED_B_TAG;
+      if (tag !== expectedTag) {
+        warningTracker.push(`${label}: skipped unrecognized row in ${activeKind === "da" ? "1099-DA" : "1099-B"} section`);
         return;
       }
       if (!bSection) return;
@@ -357,7 +306,7 @@ export function createConsolidatedCsvAccumulator(
         warnedMissingCoverage,
         parseRow,
       );
-      if (bBoxTracker.sawDaBox && bHeaderIndex >= 0) bCryptoHeaders.add(bHeaderIndex);
+      if (activeKind === "b" && bBoxTracker.sawDaBox && bHeaderIndex >= 0) bCryptoHeaders.add(bHeaderIndex);
       firstBError ??= bBoxTracker.deferredError;
     }
   };
