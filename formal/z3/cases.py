@@ -259,7 +259,7 @@ def worksheet_cases(tables: list[dict]) -> dict:
                     "tax": tax, "wages": wages, "profit": profit, "halfSe": half_se, **extra_dep,
                 })
             for profit, box3 in (
-                (-50_000, wage_base), (cliff_profit[mode] - 1, 0), (cliff_profit[mode], 0),
+                (-50_000, wage_base), (0, wage_base), (cliff_profit[mode] - 1, 0), (cliff_profit[mode], 0),
                 (123_456, wage_base - 4_950), (123_456, wage_base + 50),
                 (2 * wage_base, wage_base // 2 + 50),
             ):

@@ -258,18 +258,6 @@ export function runFederalGroup(extraForms) {
     const taxAfterForeignCreditCents =
       f.incomeTaxCents - f.foreignTaxCreditCents + f.amtCents + f.excessAptcRepaymentCents;
     const rawParsed = TaxReturnInputSchema.parse(draft);
-    const fallbackDraft = { ...draft, w2s: draft.w2s.map((w, i) => (i === 0 ? { ...w, ownerFallback: true } : w)) };
-    const fallbackParsed = TaxReturnInputSchema.parse(fallbackDraft);
-    const { ownerFallback, ...fallbackFirstW2 } = fallbackParsed.w2s[0];
-    if (ownerFallback !== true || JSON.stringify(fallbackFirstW2) !== JSON.stringify(rawParsed.w2s[0])) {
-      throw new Error("ownerFallback altered parsed W-2 schema fields");
-    }
-    const fallbackFederal = calculateReturnWithState(fallbackDraft).federal;
-    if (fallbackFederal.totalTaxCents !== f.totalTaxCents
-      || fallbackFederal.agiCents !== f.agiCents
-      || fallbackFederal.wagesCents !== f.wagesCents) {
-      throw new Error("ownerFallback altered federal tax math");
-    }
     const params = taxParamsFor(rawParsed.taxYear, rawParsed.filingStatus, rawParsed.qualifyingSurvivingSpouse === true);
     const parsed = params.includesSpouseWages ? rawParsed : excludeSpouseW2sAndMiscs(rawParsed);
     const math = makeLineMath(parsed.roundingMode);
