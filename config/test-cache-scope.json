@@ -9,12 +9,6 @@
     "docs",
     "tests",
     "scripts",
-    "formal",
-    "migrations",
-    "public",
-    "calculators",
-    "privacy",
-    "refunds",
-    "terms"
+    "formal"
   ]
 }
