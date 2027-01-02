@@ -31,7 +31,7 @@ export const HUB_TOOLS: readonly McpToolDefinition[] = [
   },
   {
     name: "taxharness_hub_manage",
-    description: "create_return(householdId|Label,taxYear,label) roll_forward(workspace,label?) create_amendment(workspace)",
+    description: "create_return(householdId|householdLabel,taxYear,label) roll_forward(workspace,label?) create_amendment(workspace)",
     inputSchema: {
       type: "object",
       properties: {

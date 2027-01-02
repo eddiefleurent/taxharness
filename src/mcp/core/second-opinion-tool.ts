@@ -8,17 +8,19 @@ import { isRecord, toolResult } from "./result.js";
 import { type ComplexityLimits, sanitizeIssues } from "./sanitize.js";
 import { COMPACT_TAX_INPUT_PROPERTY, READ_ONLY_ANNOTATIONS } from "./tool-schemas.js";
 
+const taxInput = { ...COMPACT_TAX_INPUT_PROPERTY, required: ["taxYear", "filingStatus", "state", "roundingMode"] };
+
 export const SECOND_OPINION_TOOL: McpToolDefinition = {
   name: "taxharness_second_opinion",
   title: "Audit packet",
-  description: "Audit filed lines",
+  description: "Audit filed lines; replay input+inputsConfirmed",
   annotations: READ_ONLY_ANNOTATIONS,
   inputSchema: {
     type: "object",
     additionalProperties: false,
     required: ["input", "packet"],
     properties: {
-      input: COMPACT_TAX_INPUT_PROPERTY,
+      input: taxInput,
       packet: {
         type: "object",
         required: ["taxYear", "lines"],
@@ -28,7 +30,7 @@ export const SECOND_OPINION_TOOL: McpToolDefinition = {
             enum: ["legacy", "ty2026"],
             description: "Schedule 2 line layout for 2026 packets (use legacy for older extracted JSON with lines 11/12/13)",
           },
-          input: COMPACT_TAX_INPUT_PROPERTY,
+          input: taxInput,
           inputsConfirmed: { type: "boolean" },
           lines: {
             type: "array",

@@ -40,6 +40,7 @@ const DIFF_SIDE_SCHEMA = {
     workspace: WORKSPACE_PROPERTY,
     revision: { type: "integer", minimum: 1 },
   },
+  additionalProperties: false,
 };
 
 const LOCAL_DIFF_TOOL: McpToolDefinition = {

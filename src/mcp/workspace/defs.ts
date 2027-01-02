@@ -33,7 +33,7 @@ const OPERATION_SCHEMA = {
 export const WORKSPACE_TOOLS: readonly McpToolDefinition[] = [
   {
     name: "taxharness_workspace_open",
-    description: "inputPath|filingStatus|state|partYearStates|rollForwardFrom",
+    description: "inputPath|filingStatus|state|partYearStates|rollForwardFrom|rollForwardFromPacket",
     inputSchema: {
       type: "object",
       properties: {
