@@ -16,7 +16,7 @@ import { calculateReturn } from "../../src/tax/engine.js";
 import { parseFiled1040LinesFromText } from "../../src/tax/filed-1040-text.js";
 import { makeRandomReturn, runProperty, SeededRng } from "../helpers/property-harness.js";
 
-const FIELD_FOR_LINE: Record<Filed1040LineKey, string> = {
+const FIELD_FOR_LINE: Partial<Record<Filed1040LineKey, string>> = {
   line1aWagesCents: FORM_1040_FIELDS.line1aWages,
   line13QbiDeductionCents: FORM_1040_FIELDS.line13aQbiDeduction,
   line13ScheduleOneADeductionCents: FORM_1040_FIELDS.line13bScheduleOneADeductions,
@@ -50,6 +50,7 @@ const FIELD_FOR_LINE_2026: Record<Filed1040LineKey, string> = {
   line10AdjustmentsCents: FORM_1040_2026_FIELDS.line10Adjustments,
   line11AgiCents: FORM_1040_2026_FIELDS.line11aAgi,
   line12DeductionCents: FORM_1040_2026_FIELDS.line12eDeduction,
+  line12fNonItemizerCharitableCents: FORM_1040_2026_FIELDS.line12fNonItemizerCharitable,
   line13QbiDeductionCents: FORM_1040_2026_FIELDS.line13bQbiDeduction,
   line13ScheduleOneADeductionCents: FORM_1040_2026_FIELDS.line13aScheduleOneADeductions,
   line15TaxableIncomeCents: FORM_1040_2026_FIELDS.line15TaxableIncome,
@@ -78,6 +79,7 @@ const IRS_WORDING: Record<string, { box: string; text: string }> = {
   "10": { box: "10", text: "10 Adjustments to income from Schedule 1, line 26" },
   "11": { box: "11a", text: "11a Subtract line 10 from line 9. This is your adjusted gross income" },
   "12": { box: "12e", text: "12e Standard deduction or itemized deductions (from Schedule A)" },
+  "12f": { box: "12f", text: "12f Charitable contributions deduction for non-itemizers" },
   "15": { box: "15", text: "15 Subtract line 14 from line 11. If zero or less, enter -0-. This is your taxable income" },
   "16": { box: "16", text: "16 Tax (see instructions). Check if any from Form(s): 1 ☐ 8814 2 ☐ 4972" },
   "24": { box: "24", text: "24 Add lines 22 and 23. This is your total tax" },
@@ -102,6 +104,7 @@ const LABEL_WORDING: Record<string, string> = {
   "10": "Adjustments to income",
   "11": "Adjusted gross income",
   "12": "Standard deduction",
+  "12f": "Charitable contributions deduction for non-itemizers",
   "15": "Taxable income",
   "16": "Tax",
   "24": "Total tax",
@@ -218,7 +221,8 @@ describe("cross-check diff engine", () => {
         const rendered: string[] = [`Form 1040 ${result.federal.taxYear} U.S. Individual Income Tax Return`];
         const expected = new Map<string, number>();
         for (const spec of form1040CrossCheckLineSpecs(result.federal.taxYear)) {
-          const raw = mapped[fieldFor[spec.key]];
+          const field = fieldFor[spec.key];
+          const raw = field === undefined ? undefined : mapped[field];
           if (raw === undefined) continue;
           const cents = Math.round(Number(raw.replace(/,/g, "")) * 100);
           expected.set(spec.line, cents);

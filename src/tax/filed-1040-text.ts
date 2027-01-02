@@ -42,6 +42,11 @@ const LINE_PATTERNS: readonly LinePattern[] = [
   { key: "line10AdjustmentsCents", id: "10", label: /\badjustments to income\b/i },
   { key: "line11AgiCents", id: "11[ab]?", label: /\badjusted gross income\b/i },
   { key: "line12DeductionCents", id: "12[a-e]?", label: /\bstandard (?:deduction|or itemized)\b/i },
+  {
+    key: "line12fNonItemizerCharitableCents",
+    id: "12f",
+    label: /\bcharitable contributions?(?:\s+deduction)?(?:\s+for\s+non-?itemizers?)?\b|\bnon-?itemizer charitable\b/i,
+  },
   { key: "line13QbiDeductionCents", id: "13[ab]?", label: QBI_LABEL, requiresLabel: true, stopAt: WRAPPED_SCHEDULE_ONE_A },
   { key: "line13ScheduleOneADeductionCents", id: "13[ab]", label: SCHEDULE_ONE_A_LABEL, requiresLabel: true, stopAt: WRAPPED_QBI },
   { key: "line15TaxableIncomeCents", id: "15", label: /\btaxable income\b/i },
