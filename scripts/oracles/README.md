@@ -81,11 +81,17 @@ bun scripts/oracles/oracle-multi-state.ts --external reports/oracle-multi-state/
 chooses the interpreter. Without `--live` or `--external` it only writes the
 PolicyEngine input.
 
-Profiles, for tax year 2025, single and joint: a commuter living in a state with
+Baseline profiles, for tax year 2025, single and joint: a commuter living in a state with
 no income tax, a high-earning commuter, a mid-year mover, a high-earning mover,
 a resident who works in two other states, and commuters covered by Kentucky and
 Wisconsin wage reciprocity. Income shares are whole percentages, so ratio
-rounding rules do not add noise.
+rounding rules do not add noise. Paired profiles additionally compare both
+filings for Single, MFJ and HOH households across 17 state pairs: PA/NJ,
+VA/MD, VA/DC, MD/DC, every pair drawn from IL/WI/MI/KY, and NJ/NY, CT/NY,
+CA/OR, CA/WA, MA/NH, GA/NC and CO/UT. Commuters earn 40% of their wages in
+the work state; movers earn the same wages after changing residence on July
+1, with no overlap. Reciprocal agreements are exercised in both directions;
+the DC wage exemption is exercised in the DC work-state direction.
 
 `multi-state-methods.ts` holds the method and citation for every state that does
 not simply multiply resident tax by the income ratio. The methods are read from
@@ -101,7 +107,8 @@ state forms, instructions and statutes, never from `src/tax`. Each result is one
 
 The sweep also exits nonzero if adding state residency changes federal tax.
 Income is wages and interest only, so capital gains, retirement income, itemized
-deductions, dependents and local taxes are not covered.
+deductions and local taxes are not covered. Paired HOH returns include one
+qualifying child.
 
 The mappers describe scope gaps for unsupported inputs such as itemization,
 ordinary Form 4797 losses, and business and passive-loss details. They use the

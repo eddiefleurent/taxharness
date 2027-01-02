@@ -19,6 +19,7 @@ import {
 import { maSeniorCircuitBreakerWarnings } from "../credit-advisory-warnings.js";
 import { daysInTaxYear, resolvePartYearResidentDays } from "../move-dates.js";
 import { stateMuniInterestSummary } from "../muni-interest.js";
+import { isWageOnlyIncome } from "../ostc-eligibility.js";
 import { everyStateRefundSubtraction } from "../own-state-refund.js";
 import { ptetAddbackForStateCents } from "../ptet-settlement.js";
 import type { StateModule } from "../types.js";
@@ -262,16 +263,20 @@ export const MA_STATE_MODULE: StateModule<"MA"> = {
               ? Math.min(maAgiCents, Math.max(0, math.line(entry.stateSourceIncomeCents)))
               : prorate(maAgiCents);
           const proratedExemptionCents = math.applyRationalRate(exemptionCents, exemptionRatio.num, exemptionRatio.den);
-          const proratedFicaCents = prorate(ficaDeductionCents);
+          const sourcedW2s = input.w2s.filter((w2) => w2.state.trim().toUpperCase() === "MA");
+          const sourcedFicaCents =
+            isWageOnlyIncome(input, federal) && sumSafeCents(sourcedW2s.map((w2) => w2.box1WagesCents)) === sourcedMaAgiCents
+              ? maFicaDeductionCents({ ...input, w2s: sourcedW2s }, {}, math)
+              : prorate(ficaDeductionCents);
           const proratedShortTermCents = prorate(shortTermGainCents);
           const nrpyRentalDeductionCents = entry.residency === "nonresident" ? 0 : rentalDeductionCents;
           const appliedNrpyRentalDeductionCents = Math.min(
             nrpyRentalDeductionCents,
-            taxableAfter(sourcedMaAgiCents, sumSafeCents([proratedShortTermCents, proratedFicaCents, proratedExemptionCents])),
+            taxableAfter(sourcedMaAgiCents, sumSafeCents([proratedShortTermCents, sourcedFicaCents, proratedExemptionCents])),
           );
           const sourcedTaxableCents = taxableAfter(
             sourcedMaAgiCents,
-            sumSafeCents([proratedExemptionCents, proratedFicaCents, appliedNrpyRentalDeductionCents]),
+            sumSafeCents([proratedExemptionCents, sourcedFicaCents, appliedNrpyRentalDeductionCents]),
           );
           const cftcScale = entry.residency === "nonresident" ? ZERO : exemptionRatio;
           const eitcScale = entry.residency === "nonresident" ? ZERO : exemptionRatio;

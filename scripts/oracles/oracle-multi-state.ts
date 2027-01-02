@@ -62,7 +62,7 @@ function main(): number {
   if (values.live && values.external !== undefined) throw new Error("Use --live or --external, not both");
   if (!/^[1-9]\d*$/.test(values.jobs)) throw new Error("--jobs expects a positive integer");
 
-  const vectors = generateMultiStateVectors(parseStateFilter(values.states));
+  const vectors = generateMultiStateVectors(values.states === undefined ? undefined : parseStateFilter(values.states));
   const inputs = vectors.flatMap(oracleCasesFor).map(bridgeInput);
   mkdirSync(values.out, { recursive: true });
   const inputPath = join(values.out, "policyengine-input.json");
