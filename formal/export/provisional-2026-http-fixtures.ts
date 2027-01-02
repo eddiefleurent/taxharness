@@ -52,6 +52,7 @@ export const PROVISIONAL_2026_HTTP_FIXTURES: Record<Provisional2026WarningCode, 
     dependentCareExpensesCents: 300_000,
   }),
   MI_SENIOR_INVESTMENT_CAP_2026_ESTIMATE: make2026Body("MI", 5_000_000, {
+    w2s: [{ id: "w1", owner: "primary", employer: "Example Co", state: "MI", box1WagesCents: 5_000_000, box2FedWithheldCents: 1_200_000 }],
     primaryAge: 83,
     form1099Ints: [{ id: "i1", payer: "Example Bank", box1InterestCents: 1_000_000 }],
   }),
