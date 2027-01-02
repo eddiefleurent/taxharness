@@ -11,6 +11,7 @@ from wash_sale_budget import wash_sale_budget_cases
 from form_2555 import form_2555_cases
 from foreign_assets import foreign_assets_cases
 from passthrough_cases import form_6198_cases, form_7203_cases, form_8801_cases
+from pipeline_dedupe_cases import pipeline_dedupe_cases
 
 
 def form8949_basis_reduction_cases() -> list[dict]:
@@ -303,47 +304,5 @@ def reconciler_extra_cases() -> dict[str, list[dict]]:
                 ],
             },
         ],
-        "pipelineDedupe": [
-            {
-                "kind": "1099r_pair",
-                "fedBaseEq": True,
-                "excEq": False,
-                "disasterEq": True,
-                "disabilityEq": True,
-                "stateAPresent": False,
-                "stateBPresent": False,
-                "stateEq": True,
-                "sameDoc": True,
-            },
-            {
-                "kind": "1099r_pair",
-                "fedBaseEq": True,
-                "excEq": True,
-                "disasterEq": False,
-                "disabilityEq": True,
-                "stateAPresent": False,
-                "stateBPresent": False,
-                "stateEq": True,
-                "sameDoc": True,
-            },
-            {
-                "kind": "1099r_pair",
-                "fedBaseEq": True,
-                "excEq": True,
-                "disasterEq": True,
-                "disabilityEq": True,
-                "stateAPresent": False,
-                "stateBPresent": True,
-                "stateEq": False,
-                "sameDoc": True,
-            },
-            {
-                "kind": "info_dedupe_by",
-                "rows": [
-                    {"key": 1, "identity": 1},
-                    {"key": 1, "identity": 1},
-                    {"key": 1, "identity": 2},
-                ],
-            },
-        ],
+        "pipelineDedupe": pipeline_dedupe_cases(),
     }
