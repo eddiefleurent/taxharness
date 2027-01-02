@@ -2,7 +2,7 @@ import { parseNativeTranscription, promoteRecordPageKind, RECORDLESS_PAGE_KINDS 
 import { DocumentImportError } from "../parsers/index.js";
 import type { TaxYear } from "../tax/core/schemas.js";
 import type { PriorYearReturnSummary } from "../tax/index.js";
-import type { PageWorkItem } from "./native-pdf/native-pdf-pages.js";
+import type { NativePdfDocument, PageWorkItem } from "./native-pdf/native-pdf-pages.js";
 import { isNativePriorYear1040Candidate, reconcileNativePdfDocuments } from "./native-pdf/native-pdf-records.js";
 import { stageDocuments } from "./prepare.js";
 import { mergePriorReturnSummaries, priorReturnConflictWarnings } from "./prior-return.js";
@@ -24,6 +24,14 @@ function priorReturnAuditRecord(doc: IngestDocument): PageAuditRecord {
     recordsExtracted: 0,
     totalCostUsd: 0,
   };
+}
+
+async function resolveFailedPageIdentity(nativePdf: NativePdfDocument, pageIndex: number, fallback: string): Promise<string> {
+  try {
+    return (await nativePdf.page?.(pageIndex))?.pageIdentity ?? fallback;
+  } catch {
+    return fallback;
+  }
 }
 
 export async function prepareAndRunPages({
@@ -91,7 +99,7 @@ export async function prepareAndRunPages({
             unsupportedForms: [],
             records: null,
             nativePage: undefined,
-            pageIdentity: (await nativePdf.page?.(pageIndex))?.pageIdentity ?? `${filename}#${pageIndex + 1}`,
+            pageIdentity: await resolveFailedPageIdentity(nativePdf, pageIndex, `${filename}#${pageIndex + 1}`),
             pagesNeedingReview: 1,
             extractionFailure: "schema_validation",
           });
