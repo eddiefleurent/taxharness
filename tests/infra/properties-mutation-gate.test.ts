@@ -6,6 +6,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { MUTATION_TARGETS, type MutationTarget } from "../../formal/mutation/mutants.ts";
 import { buildReverseTaxImportGraph, selectTargetsForChangedFiles } from "../../formal/mutation/target-selection.ts";
 import type { Z3TargetManifestEntry } from "../../formal/mutation/z3-target-manifest.ts";
+import { seedRepoSelectingSources } from "../../scripts/verify/pr-check-mutation-plan.js";
 import { type PrCheckPlan, type PrCheckStepPlan, planPrCheck } from "../../scripts/verify/pr-check-plan.js";
 import { planPrLanes } from "../../scripts/verify/pr-plan.js";
 import { runProperty, type SeededRng } from "../helpers/property-harness.js";
@@ -476,18 +477,23 @@ describe("fail-closed mutation gate planning properties", () => {
     expect(step(unreferencedPlan, "formal-conservation").skipped).toBe(true);
     expect(step(unreferencedPlan, "formal-z3").skipped).toBe(true);
 
-    const transitiveLanes = planPrLanes({ base: "origin/main", changed: ["src/pipeline/dedupe-w2.ts"], affected: null, root: repoRoot });
-    expect(transitiveLanes.run_mutation).toBe(true);
-    const nativePdfLanes = planPrLanes({
-      base: "origin/main",
-      changed: ["src/ai/native-pdf/native-pdf-summary-evidence.ts"],
-      affected: null,
-      root: repoRoot,
-    });
-    expect(nativePdfLanes.run_mutation).toBe(true);
-    const unreferencedLanes = planPrLanes({ base: "origin/main", changed: [unreferenced], affected: null, root: repoRoot });
-    expect(unreferencedLanes.run_mutation).toBe(false);
-  });
+    seedRepoSelectingSources(new Set(selecting));
+    try {
+      const transitiveLanes = planPrLanes({ base: "origin/main", changed: ["src/pipeline/dedupe-w2.ts"], affected: null, root: repoRoot });
+      expect(transitiveLanes.run_mutation).toBe(true);
+      const nativePdfLanes = planPrLanes({
+        base: "origin/main",
+        changed: ["src/ai/native-pdf/native-pdf-summary-evidence.ts"],
+        affected: null,
+        root: repoRoot,
+      });
+      expect(nativePdfLanes.run_mutation).toBe(true);
+      const unreferencedLanes = planPrLanes({ base: "origin/main", changed: [unreferenced], affected: null, root: repoRoot });
+      expect(unreferencedLanes.run_mutation).toBe(false);
+    } finally {
+      seedRepoSelectingSources(null);
+    }
+  }, 60_000);
 
   it("reports needed=true/false from the target-selection CLI for transitive helpers, shard-spec, unreferenced files, and bad refs", () => {
     const dir = workspace();
