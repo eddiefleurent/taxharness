@@ -400,7 +400,7 @@ describe("Minnesota Form M1 <$100,000 Tax Table integration", () => {
     expect(runSingle(2025, 10_000_000, "wholeDollar").state.totalTaxCents).toBe(632_800);
   });
 
-  it("enforces $100-band constancy below $100k, monotonicity across the ceiling, and continuous schedule at $100k+", () => {
+  it("enforces $100-band constancy below the year's table ceiling, monotonicity across the ceiling, and continuous schedule at ceiling+", () => {
     runProperty({
       name: "MN printed-tariff integration across all years, statuses, and rounding modes",
       runs: 200,
@@ -409,14 +409,16 @@ describe("Minnesota Form M1 <$100,000 Tax Table integration", () => {
         taxYear: rng.pick(TAX_YEARS),
         filingStatus: rng.pick(FILING_STATUSES),
         roundingMode: rng.pick(ROUNDING_MODES),
-        bandIndex: rng.int(1, 997),
+        bandIndex: rng.int(1, 897),
         off1: rng.int(0, 9_999),
         off2: rng.int(0, 9_999),
         aboveExcessCents: rng.int(0, 15_000_000),
       }),
       check: ({ taxYear, filingStatus, roundingMode, bandIndex, off1, off2, aboveExcessCents }) => {
         const stdDed = MN_STANDARD_DEDUCTION_CENTS[taxYear][filingStatus];
-        const safeBandIndex = filingStatus === "mfs" && taxYear <= 2023 ? Math.min(bandIndex, 850) : bandIndex;
+        const ceilingCents = taxYear === 2025 ? 8_680_000 : 9_000_000;
+        const maxBandIndex = Math.min(ceilingCents / 10_000 - 3, filingStatus === "mfs" && taxYear <= 2023 ? 850 : 897);
+        const safeBandIndex = Math.min(bandIndex, maxBandIndex);
         const bandStart = safeBandIndex * 10_000;
         const o1 = roundingMode === "wholeDollar" ? Math.floor(off1 / 100) * 100 : off1;
         const o2 = roundingMode === "wholeDollar" ? Math.floor(off2 / 100) * 100 : off2;
@@ -451,9 +453,9 @@ describe("Minnesota Form M1 <$100,000 Tax Table integration", () => {
         expect(line10(r1)).toBeLessThanOrEqual(Math.ceil((bandStart + 10_000) * 0.0985) + 100);
 
         const aboveOffset = roundingMode === "wholeDollar" ? Math.floor(aboveExcessCents / 100) * 100 : aboveExcessCents;
-        const rAtCeil = runAtWages(stdDed + 10_000_000);
-        const rAbove = runAtWages(stdDed + 10_000_000 + aboveOffset);
-        const rAbovePlus1k = runAtWages(stdDed + 10_000_000 + aboveOffset + 100_000);
+        const rAtCeil = runAtWages(stdDed + ceilingCents);
+        const rAbove = runAtWages(stdDed + ceilingCents + aboveOffset);
+        const rAbovePlus1k = runAtWages(stdDed + ceilingCents + aboveOffset + 100_000);
         expect(line10(rAtCeil)).toBeGreaterThanOrEqual(line10(r1));
         expect(line10(rAbove)).toBeGreaterThanOrEqual(line10(rAtCeil));
         const tiDelta = rAbovePlus1k.state.taxableIncomeCents - rAbove.state.taxableIncomeCents;

@@ -165,6 +165,64 @@ describe("Minnesota TY2025-TY2026 tax-table ceiling and opening-row boundaries",
       expect(lineCents(atCeilingCents.lines, "10")).toBeGreaterThanOrEqual(lineCents(below.lines, "10"));
     }
   });
+
+  it("switches TY2022-TY2024 MN Form M1 from $100-band tax table to Tax Rate Schedules at $90,000", () => {
+    const priorEdges: Record<2022 | 2023 | 2024, Record<FilingStatus, readonly number[]>> = {
+      2022: {
+        single: [28_080, 92_230, 171_220],
+        mfj: [41_050, 163_060, 284_810],
+        hoh: [34_570, 138_890, 227_600],
+        mfs: [20_525, 81_530, 142_405],
+      },
+      2023: {
+        single: [30_070, 98_760, 183_340],
+        mfj: [43_950, 174_610, 304_970],
+        hoh: [37_010, 148_730, 243_720],
+        mfs: [21_975, 87_305, 152_485],
+      },
+      2024: {
+        single: [31_690, 104_090, 193_240],
+        mfj: [46_330, 184_040, 321_450],
+        hoh: [39_010, 156_760, 256_880],
+        mfs: [23_165, 92_020, 160_725],
+      },
+    };
+    for (const year of [2022, 2023, 2024] as const) {
+      for (const status of ["single", "mfj", "mfs", "hoh"] as const) {
+        const below = solveWagesForTaxableCents("MN", year, status, d(89_999), "wholeDollar").result.state;
+        const atCeiling = solveWagesForTaxableCents("MN", year, status, d(90_000), "wholeDollar").result.state;
+        const atCeilingCents = solveWagesForTaxableCents("MN", year, status, d(90_000), "cents").result.state;
+        const expectedTopTable = independentProgressiveTaxCents(d(89_950), priorEdges[year][status], MN_RATES, "wholeDollar");
+        const expectedScheduleWhole = independentProgressiveTaxCents(d(90_000), priorEdges[year][status], MN_RATES, "wholeDollar");
+        const expectedScheduleCents = independentProgressiveTaxCents(d(90_000), priorEdges[year][status], MN_RATES, "perBracket");
+        expect(lineCents(below.lines, "10")).toBe(expectedTopTable);
+        expect(lineCents(atCeiling.lines, "10")).toBe(expectedScheduleWhole);
+        expect(lineCents(atCeilingCents.lines, "10")).toBe(expectedScheduleCents);
+        expect(lineCents(atCeiling.lines, "10")).toBeGreaterThanOrEqual(lineCents(below.lines, "10"));
+        expect(lineCents(atCeilingCents.lines, "10")).toBeGreaterThanOrEqual(lineCents(below.lines, "10"));
+      }
+    }
+  });
+
+  it("uses published TY2025-TY2026 MN Tax Rate Schedule base amounts at whole-dollar rounding boundaries", () => {
+    const mfs2025Whole = solveWagesForTaxableCents("MN", 2025, "mfs", d(96_547), "wholeDollar").result.state;
+    const mfs2025Cents = solveWagesForTaxableCents("MN", 2025, "mfs", d(96_547), "cents").result.state;
+    expect(mfs2025Whole.taxableIncomeCents).toBe(d(96_547));
+    expect(lineCents(mfs2025Whole.lines, "10")).toBe(d(6_241));
+    expect(lineCents(mfs2025Cents.lines, "10")).toBe(624_050);
+
+    const single2026Cases = [
+      { taxableDollars: 90_066, wholeDollarCents: d(5_641), centsModeCents: 564_150 },
+      { taxableDollars: 90_169, wholeDollarCents: d(5_649), centsModeCents: 564_850 },
+    ];
+    for (const { taxableDollars, wholeDollarCents, centsModeCents } of single2026Cases) {
+      const wd = solveWagesForTaxableCents("MN", 2026, "single", d(taxableDollars), "wholeDollar").result.state;
+      const cents = solveWagesForTaxableCents("MN", 2026, "single", d(taxableDollars), "cents").result.state;
+      expect(wd.taxableIncomeCents).toBe(d(taxableDollars));
+      expect(lineCents(wd.lines, "10")).toBe(wholeDollarCents);
+      expect(lineCents(cents.lines, "10")).toBe(centsModeCents);
+    }
+  });
 });
 
 describe("State $50/$100 tax-table band midpoint monotonicity and ceiling switchovers", () => {

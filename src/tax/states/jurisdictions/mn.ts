@@ -1,7 +1,7 @@
 import type { EngineWarning } from "../../core/engine-warning.js";
 import { computePrintedTariffTaxCents, d, includedSsa1099s, taxParamsFor } from "../../core/index.js";
-import { mulRateHalfUp, sumSafeCents } from "../../core/money.js";
-import type { TaxReturnInput, TaxYear } from "../../core/schemas.js";
+import { mulRateHalfUp, roundRationalHalfUpToCents, roundRationalToWholeDollarsCents, sumSafeCents } from "../../core/money.js";
+import type { FilingStatus, TaxReturnInput, TaxYear } from "../../core/schemas.js";
 import {
   bracketTable,
   buildCalculatedStateResult,
@@ -13,7 +13,9 @@ import {
   resolveStateDeduction,
   seniorCount,
   stateLines,
+  type TaxScheduleBand,
   taxableAfter,
+  taxSchedule,
 } from "../brackets.js";
 import {
   isMnDependentFiler,
@@ -27,6 +29,7 @@ import {
   MN_SS_ALT_CAP_CENTS,
   MN_SS_ALT_PROVISIONAL_THRESHOLD_CENTS,
   MN_SS_SIMPLIFIED_THRESHOLD_CENTS,
+  MN_TAX_TABLE_CEILING_CENTS,
   minnesotaStandardDeductionReductionCents,
   mnBaseStandardDeductionCents,
   mnM1maLine5Cents,
@@ -49,13 +52,39 @@ const FORM_NAME = "Minnesota Form M1";
 
 const NET_INVESTMENT_INCOME_RATE_MILLIONTHS = 10_000;
 const NET_INVESTMENT_INCOME_THRESHOLD_CENTS = d(1_000_000);
-const MN_TAX_TABLE_CEILING_CENTS: Record<TaxYear, number> = {
-  2022: d(100_000),
-  2023: d(100_000),
-  2024: d(100_000),
-  2025: d(86_800),
-  2026: d(90_000),
+const RATE_DENOMINATOR = BigInt(MILLIONTHS);
+
+const MN_SCHEDULE_BASES_CENTS: Partial<Record<TaxYear, Record<FilingStatus, readonly number[]>>> = {
+  2025: {
+    single: [0, 174_250, 680_306, 1_399_680],
+    mfj: [0, 254_767, 1_217_375, 2_326_031],
+    mfs: [0, 127_384, 608_688, 1_163_016],
+    hoh: [0, 214_535, 1_037_539, 1_845_461],
+  },
+  2026: {
+    single: [0, 178_209, 695_825, 1_431_527],
+    mfj: [0, 260_545, 1_245_049, 2_378_982],
+    mfs: [0, 130_273, 622_525, 1_189_491],
+    hoh: [0, 219_404, 1_061_176, 1_887_467],
+  },
 };
+
+function computeMnScheduleTaxCents(taxableIncomeCents: number, bands: readonly TaxScheduleBand[], wholeDollar: boolean): number {
+  const incomeCents = Math.max(0, sumSafeCents([taxableIncomeCents]));
+  if (incomeCents === 0) return 0;
+  let lowerCents = 0;
+  for (const band of bands) {
+    if (incomeCents <= band.upToCents) {
+      const exactTaxMillionths =
+        BigInt(band.baseTaxCents) * RATE_DENOMINATOR + BigInt(incomeCents - lowerCents) * BigInt(band.rateMillionths);
+      return wholeDollar
+        ? roundRationalToWholeDollarsCents(exactTaxMillionths, RATE_DENOMINATOR)
+        : roundRationalHalfUpToCents(exactTaxMillionths, RATE_DENOMINATOR);
+    }
+    lowerCents = band.upToCents;
+  }
+  throw new RangeError("Missing top tax band");
+}
 
 function mnDependentExemptionCents(
   input: TaxReturnInput,
@@ -172,16 +201,24 @@ export const MN_STATE_MODULE: StateModule<"MN"> = {
     const depExemptionCents = mnDependentExemptionCents(input, federal.agiCents, math.applyRationalRate);
     const taxableIncomeCents = taxableAfter(fedModifiedAgiCents, sumSafeCents([standardDeductionCents, depExemptionCents]));
     const brackets = bracketTable(MN_BRACKET_EDGES[input.taxYear][input.filingStatus], MN_RATES);
+    const tableCeilingCents = MN_TAX_TABLE_CEILING_CENTS[input.taxYear];
+    const publishedScheduleBases = MN_SCHEDULE_BASES_CENTS[input.taxYear]?.[input.filingStatus];
     const incomeTaxCents = math.line(
-      computePrintedTariffTaxCents({
-        taxableIncomeCents,
-        brackets,
-        bandWidthCents: d(100),
-        tableCeilingCents: MN_TAX_TABLE_CEILING_CENTS[input.taxYear],
-        zeroBelowCents: d(20),
-        aboveCeilingRounding: math.wholeDollar ? "wholeDollar" : "perBracket",
-        evaluateBracketTax: computeBracketTaxCents,
-      }),
+      publishedScheduleBases !== undefined && taxableIncomeCents >= tableCeilingCents
+        ? computeMnScheduleTaxCents(
+            taxableIncomeCents,
+            taxSchedule(MN_BRACKET_EDGES[input.taxYear][input.filingStatus], MN_RATES, publishedScheduleBases),
+            math.wholeDollar,
+          )
+        : computePrintedTariffTaxCents({
+            taxableIncomeCents,
+            brackets,
+            bandWidthCents: d(100),
+            tableCeilingCents,
+            zeroBelowCents: d(20),
+            aboveCeilingRounding: math.wholeDollar ? "wholeDollar" : "perBracket",
+            evaluateBracketTax: computeBracketTaxCents,
+          }),
     );
     const { totalNiiCents, excessNiiCents } = netInvestmentIncomeSummary(input.taxYear, federal, treasuryCents);
     const surtaxCents = math.line(mulRateHalfUp(excessNiiCents, NET_INVESTMENT_INCOME_RATE_MILLIONTHS, MILLIONTHS));
