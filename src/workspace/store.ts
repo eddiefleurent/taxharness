@@ -15,9 +15,10 @@ import {
 } from "./fs-safe.js";
 import { type TryLockResult, tryWithFileLock, WorkspaceConflictError, withFileLock } from "./lock.js";
 import { detachRetainedRoots, type RevisionWriter, unlinkPrunedRevisions } from "./prune-detach.js";
+import { withSnapshotRecovery } from "./read-snapshot.js";
 import { DEFAULT_MAX_REVISIONS, planRevisionPrune } from "./retention.js";
 import { saveRunnerDeltaUnlocked } from "./runner-checkoffs.js";
-import { deferPruneIfActive, reconcileWorkspaceSidecarForPrune, type SidecarWriter } from "./sidecar-io.js";
+import { deferPruneIfActive, reconcileWorkspaceSidecarForPrune, SIDECAR_FILE, type SidecarWriter } from "./sidecar-io.js";
 import type { WorkspaceRef } from "./store-paths.js";
 
 export { CHECKOFF_FILE, RUNNER_PROVIDER_IDS, RunnerDeltaSchema, readRunnerCheckoffs } from "./runner-checkoffs.js";
@@ -267,7 +268,8 @@ export function withWorkspaceLock<T>(ref: WorkspaceRef, fn: () => T, options: { 
 }
 
 export function withWorkspaceReadRecovery<T>(ref: WorkspaceRef, fn: () => T): T {
-  return hasPendingWorkspaceRecovery(ref.dir) ? withWorkspaceLock(ref, fn) : fn();
+  const pending = () => hasPendingWorkspaceRecovery(ref.dir);
+  return withSnapshotRecovery(ref.dir, LOCK_FILE, [HEAD_FILE, SIDECAR_FILE], pending, recoverThen(ref, fn), fn);
 }
 
 export function tryWithWorkspaceReadRecovery<T>(ref: WorkspaceRef, fn: () => T): TryLockResult<T> {
