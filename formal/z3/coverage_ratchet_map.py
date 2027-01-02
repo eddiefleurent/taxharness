@@ -3,7 +3,7 @@ from __future__ import annotations
 
 ANCHORED_FILE_VERIFICATION: dict[str, tuple[str, str]] = {
     "src/ai/native-pdf/native-pdf-crossfoot.ts": ("minimal_drop_and_bun_check", "bun_sync_runner_reconcilers.js"),
-    "src/ai/native-pdf/native-pdf-statement.ts": ("minimal_drop_and_bun_check", "bun_sync_runner_reconcilers.js"),
+    "src/ai/native-pdf/native-pdf-statement.ts": ("minimal_drop_and_bun_check", "broker_statement_sync.js"),
     "src/pipeline/crossfoot.ts": ("minimal_drop_and_bun_check", "bun_sync_runner_reconcilers.js"),
     "src/pipeline/dedupe-info-returns.ts": ("minimal_drop_and_bun_check", "bun_sync_runner_reconcilers.js"),
     "src/pipeline/dedupe-lots.ts": ("minimal_drop_and_bun_check", "bun_sync_runner_reconcilers.js"),
@@ -67,7 +67,7 @@ ANCHORED_FILE_VERIFICATION: dict[str, tuple[str, str]] = {
     "src/tax/form-1116-extended.ts": ("minimal_drop_and_bun_check", "bun_sync_runner_form_1116.js"),
     "src/tax/form-1116-interest.ts": ("minimal_drop_and_bun_check", "bun_sync_runner_form_1116.js"),
     "src/tax/form-1116-warnings.ts": ("minimal_drop_and_bun_check", "bun_sync_runner_form_1116.js"),
-    "src/tax/form-1116-vintages.ts": ("federal_worksheet_gaps", "bun_sync_federal_worksheet_gaps.js"),
+    "src/tax/form-1116-vintages.ts": ("minimal_drop_and_bun_check", "foreign_tax_vintages_sync.js"),
     "src/tax/form-2210.ts": ("minimal_drop_and_bun_check", "bun_sync_runner_individual_return.js"),
     "src/tax/form-2210-schedule-ai.ts": ("minimal_drop_and_bun_check", "bun_sync_runner_individual_return.js"),
     "src/tax/form-4137-8919.ts": ("supplemental_income_worksheets", "bun_sync_worksheets.js"),
