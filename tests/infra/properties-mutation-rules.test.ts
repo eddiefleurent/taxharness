@@ -217,6 +217,7 @@ describe("mutation rule comparison", () => {
         fc.array(fc.constantFrom("NOTICE", "src/ui/App.tsx", "src/server/local-server.ts", "tests/unit/foo.test.ts", "docs/guide.md")),
         (unrelated) => {
           expect(canUseFastPath(unrelated, targets, "/repo", "/repo")).toBe(true);
+          expect(canUseFastPath(null, targets, "/repo", "/repo")).toBe(false);
           expect(canUseFastPath(unrelated, targets, "/pr", "/repo")).toBe(false);
           expect(canUseFastPath([...unrelated, "formal/mutation/mutation-limits.ts"], targets, "/repo", "/repo")).toBe(false);
           expect(canUseFastPath([...unrelated, "src/tax/a.ts"], targets, "/repo", "/repo")).toBe(false);

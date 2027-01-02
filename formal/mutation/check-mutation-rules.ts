@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-import { execFileSync, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -33,13 +33,15 @@ interface ParsedTarget {
   readonly sf: ReturnType<typeof parseSourceFile>;
 }
 
-function changedFiles(root: string, base: string): string[] {
-  const out = execFileSync("git", ["-c", "core.quotepath=false", "diff", "--no-renames", "--name-only", base, "HEAD"], {
+function changedFiles(root: string, base: string): string[] | null {
+  const run = spawnSync("git", ["-c", "core.quotepath=false", "diff", "--no-renames", "--name-only", base, "HEAD"], {
     cwd: root,
     encoding: "utf8",
     stdio: ["ignore", "pipe", "pipe"],
     maxBuffer: 64 * 1024 * 1024,
-  }).trim();
+  });
+  if (run.error !== undefined || run.status !== 0 || typeof run.stdout !== "string") return null;
+  const out = run.stdout.trim();
   return out.length === 0 ? [] : out.split("\n").filter((line) => line.length > 0);
 }
 
@@ -271,7 +273,7 @@ async function main(): Promise<number> {
   const finds = readClaimFinds(findsDir === undefined ? undefined : path.resolve(own, findsDir));
   const changed = changedFiles(ROOT, base);
   const headTargets = pick<readonly MutationTarget[]>(await load(ROOT, "mutation-targets.ts"), "mutation-targets.ts", "MUTATION_TARGETS");
-  if (canUseFastPath(changed, headTargets, own, ROOT)) {
+  if (changed !== null && canUseFastPath(changed, headTargets, own, ROOT)) {
     const claims =
       finds.length > 0
         ? new Set(Object.keys(pick<Record<string, string>>(await load(ROOT, "equivalent-mutants.ts"), "equivalent-mutants.ts", "EQUIVALENT_MUTANTS")))

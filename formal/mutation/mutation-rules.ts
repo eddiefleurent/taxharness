@@ -131,12 +131,12 @@ export function disprovedClaimErrors(finds: readonly { key: string; input: strin
 }
 
 export function canUseFastPath(
-  changed: readonly string[],
+  changed: readonly string[] | null,
   targets: readonly Pick<MutationTarget, "rel">[],
   ownRoot: string,
   currentRoot: string,
 ): boolean {
-  if (ownRoot !== currentRoot) return false;
+  if (changed === null || ownRoot !== currentRoot) return false;
   const targetRels = new Set(targets.map((target) => target.rel));
   return !changed.some((file) => file.startsWith("formal/mutation/") || targetRels.has(file));
 }
