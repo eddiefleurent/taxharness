@@ -128,6 +128,13 @@ export async function loadWorkingEquivalenceSignatures(root: string): Promise<Re
   return entrySignatures(module.EQUIVALENT_MUTANT_ENTRIES);
 }
 
+async function loadWorkingEquivalences(root: string): Promise<Readonly<Record<string, string>>> {
+  const module: { readonly EQUIVALENT_MUTANTS: Readonly<Record<string, string>> } = await import(
+    path.join(root, "formal/mutation/equivalent-mutants.ts")
+  );
+  return module.EQUIVALENT_MUTANTS;
+}
+
 export async function claimsAddedSince(
   root: string,
   baseRef: string | undefined,
@@ -137,10 +144,7 @@ export async function claimsAddedSince(
   const base = mergeBase(root, baseRef);
   if (!hasEquivalenceDiff(root, base)) return new Set();
   const main = await loadEquivalences(root, base);
-  const working =
-    current ??
-    ((await import(path.join(root, "formal/mutation/equivalent-mutants.ts"))) as { EQUIVALENT_MUTANTS: Readonly<Record<string, string>> })
-      .EQUIVALENT_MUTANTS;
+  const working = current ?? (await loadWorkingEquivalences(root));
   return new Set(Object.keys(working).filter((key) => !Object.hasOwn(main, key)));
 }
 
