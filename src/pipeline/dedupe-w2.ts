@@ -39,6 +39,10 @@ const w2FederalKey = (w: W2): string =>
     normalizedBox13(w.box13),
     w.box14NyPretaxCents ?? null,
     sortedBox14(w.box14Items),
+    w.qualifiedOvertimeCents ?? 0,
+    w.rrtaCompensationCents ?? 0,
+    w.rrtaTier1TaxCents ?? 0,
+    w.dependentCareBenefitsIncludedInBox1Cents ?? 0,
   ]);
 
 const w2StateLocal = (w: W2) => ({
