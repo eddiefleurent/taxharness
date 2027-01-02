@@ -1,6 +1,6 @@
 import type { EngineWarning } from "./core/engine-warning.js";
 import type { LineMath } from "./core/line-math.js";
-import { allocateProportionallyExact, formatUsd, sumSafeCents } from "./core/money.js";
+import { allocateProportionallyExact, expectDefined, formatUsd, sumSafeCents } from "./core/money.js";
 import type { ReturnTaxParams } from "./core/params.js";
 import type { TaxReturnInput } from "./core/schemas.js";
 import {
@@ -21,9 +21,125 @@ import {
 } from "./foreign-tax-credit.js";
 import { resolveExtendedForm1116Baskets } from "./form-1116-extended.js";
 import { buildBasketInterestInputs } from "./form-1116-interest.js";
-import { basketVintages } from "./form-1116-vintages.js";
+import {
+  basketVintages,
+  type Form1116BasketKey,
+  type Form1116Line16BasketAdjustment,
+  type Form1116Line16LossAccounts,
+  type Form1116Line16Result,
+} from "./form-1116-vintages.js";
 import { buildForm1116BasketResolution, passiveBasketWarnings } from "./form-1116-warnings.js";
 import { section904jDirectWarnings, section904jForm1116Warnings } from "./section-904j.js";
+
+export type { Form1116BasketKey };
+
+const BASKET_KEYS: readonly Form1116BasketKey[] = ["passive", "general", "foreignBranch", "section951a"];
+const pos = (v: number | undefined) => Math.max(0, v ?? 0);
+const clampPct = (v: number | undefined) => (v === undefined ? 50 : Math.min(100, Math.max(50, v)));
+
+function recomputeBasketAfterLine16(b: Form1116PassiveResult, postNet: number, allowCarryover: boolean, math: LineMath) {
+  const netForeignPassiveIncomeCents = Math.max(0, postNet);
+  const wti = b.adjustedWorldwideTaxableIncomeCents;
+  const reg = b.regularTaxCents;
+  const capped = Math.min(netForeignPassiveIncomeCents, wti);
+  const limitationCents = wti > 0 ? Math.min(reg, math.roundRational(BigInt(reg) * BigInt(capped), BigInt(wti))) : 0;
+  const available = sumSafeCents([b.foreignTaxPaidCents, b.priorCarryforwardCents]);
+  const allowedCreditCents = Math.min(available, limitationCents);
+  const carryforwardOutCents = allowCarryover ? sumSafeCents([available, -allowedCreditCents]) : 0;
+  return { ...b, netForeignPassiveIncomeCents, limitationCents, allowedCreditCents, carryforwardOutCents };
+}
+
+export function applyForm1116Line16LossAdjustments(
+  baskets: Partial<Record<Form1116BasketKey, Form1116PassiveResult>>,
+  math: LineMath,
+  accounts?: Form1116Line16LossAccounts,
+): Form1116Line16Result {
+  const preNets = BASKET_KEYS.map((key) => {
+    const b = baskets[key];
+    return b
+      ? sumSafeCents([
+          b.adjustedForeignPassiveIncomeCents,
+          -b.relatedExpensesCents,
+          -b.allocatedDeductionCents,
+          -b.line4aInterestCents,
+          -b.line4bInterestCents,
+        ])
+      : 0;
+  });
+  const sllPool = sumSafeCents(preNets.map((v) => Math.max(0, -v)));
+  const posWeights = preNets.map((v) => Math.max(0, v));
+  const sllCreatedCents = Math.min(sllPool, sumSafeCents(posWeights));
+  const sllAlloc = allocateProportionallyExact(sllCreatedCents, posWeights, math.roundRational);
+  const afterSll = posWeights.map((w, i) => sumSafeCents([w, -expectDefined(sllAlloc[i])]));
+  const sllRecapOut = [0, 0, 0, 0];
+  const sllRecapIn = [0, 0, 0, 0];
+  for (let from = 0; from < BASKET_KEYS.length; from += 1) {
+    const row = accounts?.priorSllMatrix?.[expectDefined(BASKET_KEYS[from])];
+    if (!row) continue;
+    const owed = BASKET_KEYS.map((toKey, to) => (to === from ? 0 : pos(row[toKey])));
+    const out = Math.min(expectDefined(afterSll[from]), sumSafeCents(owed));
+    const shares = allocateProportionallyExact(out, owed, math.roundRational);
+    sllRecapOut[from] = out;
+    for (let to = 0; to < BASKET_KEYS.length; to += 1)
+      sllRecapIn[to] = sumSafeCents([expectDefined(sllRecapIn[to]), expectDefined(shares[to])]);
+  }
+  const afterSllRecap = afterSll.map((v, i) => sumSafeCents([v, -expectDefined(sllRecapOut[i]), expectDefined(sllRecapIn[i])]));
+  const oflPct = BigInt(clampPct(accounts?.oflRecapturePercent));
+  const priorOfl = BASKET_KEYS.map((k) => pos(accounts?.priorOflByBasket?.[k]));
+  const oflRecap = afterSllRecap.map((v, i) => Math.min(expectDefined(priorOfl[i]), math.applyRationalRate(v, oflPct, 100n)));
+  const afterOfl = afterSllRecap.map((v, i) => sumSafeCents([v, -expectDefined(oflRecap[i])]));
+  const usSource = accounts?.usSourceTaxableIncomeCents ?? 0;
+  const oflCreatedCents = Math.min(sumSafeCents([sllPool, -sllCreatedCents]), Math.max(0, usSource));
+  const odlPct = BigInt(clampPct(accounts?.odlRecapturePercent));
+  const priorOdl = BASKET_KEYS.map((k) => pos(accounts?.priorOdlByBasket?.[k]));
+  const odlCap = math.applyRationalRate(Math.max(0, usSource), odlPct, 100n);
+  const odlRecap = allocateProportionallyExact(Math.min(sumSafeCents(priorOdl), odlCap), priorOdl, math.roundRational);
+  const postNets = afterOfl.map((v, i) => sumSafeCents([v, expectDefined(odlRecap[i])]));
+  const odlCreatedCents = Math.min(Math.max(0, -usSource), sumSafeCents(afterOfl));
+  const adjustments: Partial<Record<Form1116BasketKey, Form1116Line16BasketAdjustment>> = {};
+  const updated: Partial<Record<Form1116BasketKey, Form1116PassiveResult>> = {};
+  const remByBasket = (prior: readonly number[], recap: readonly number[]): Record<Form1116BasketKey, number> => {
+    const [p0, p1, p2, p3] = prior;
+    const [r0, r1, r2, r3] = recap;
+    return {
+      passive: sumSafeCents([expectDefined(p0), -expectDefined(r0)]),
+      general: sumSafeCents([expectDefined(p1), -expectDefined(r1)]),
+      foreignBranch: sumSafeCents([expectDefined(p2), -expectDefined(r2)]),
+      section951a: sumSafeCents([expectDefined(p3), -expectDefined(r3)]),
+    };
+  };
+  const remainingOflByBasket = remByBasket(priorOfl, oflRecap);
+  const remainingOdlByBasket = remByBasket(priorOdl, odlRecap);
+  for (let i = 0; i < BASKET_KEYS.length; i += 1) {
+    const key = expectDefined(BASKET_KEYS[i]);
+    const b = baskets[key];
+    if (!b) continue;
+    const sllAllocatedInCents = expectDefined(sllAlloc[i]);
+    const sllRecapturedOutCents = expectDefined(sllRecapOut[i]);
+    const sllRecapturedInCents = expectDefined(sllRecapIn[i]);
+    const oflRecapturedCents = expectDefined(oflRecap[i]);
+    const odlRecapturedCents = expectDefined(odlRecap[i]);
+    const postLine16NetCents = expectDefined(postNets[i]);
+    adjustments[key] = {
+      preLine16NetCents: expectDefined(preNets[i]),
+      sllAllocatedInCents,
+      sllRecapturedOutCents,
+      sllRecapturedInCents,
+      oflRecapturedCents,
+      odlRecapturedCents,
+      line16AdjustmentCents: sumSafeCents([
+        -sllAllocatedInCents,
+        -sllRecapturedOutCents,
+        sllRecapturedInCents,
+        -oflRecapturedCents,
+        odlRecapturedCents,
+      ]),
+      postLine16NetCents,
+    };
+    updated[key] = recomputeBasketAfterLine16(b, postLine16NetCents, key !== "section951a", math);
+  }
+  return { ...updated, adjustments, sllCreatedCents, oflCreatedCents, odlCreatedCents, remainingOflByBasket, remainingOdlByBasket };
+}
 
 interface CombinedBaskets {
   passive?: Form1116PassiveResult;
@@ -89,7 +205,13 @@ function allocateGeneralCarryback(input: TaxReturnInput, general: Form1116Passiv
   };
 }
 
-export function resolveForeignTaxCredit(input: TaxReturnInput, ctx: ForeignTaxCreditContext, math: LineMath, params?: ReturnTaxParams) {
+export function resolveForeignTaxCredit(
+  input: TaxReturnInput,
+  ctx: ForeignTaxCreditContext,
+  math: LineMath,
+  params?: ReturnTaxParams,
+  line16Accounts?: Form1116Line16LossAccounts,
+) {
   const rawForeignPassive = totalForeignPassiveIncomeCents(input);
   const generalIncomeCents = input.foreignGeneralIncomeCents;
   const generalTaxPaidCents = math.line(input.foreignGeneralTaxPaidCents);
@@ -115,6 +237,7 @@ export function resolveForeignTaxCredit(input: TaxReturnInput, ctx: ForeignTaxCr
       generalLedger,
       branchLedger,
       allocateGeneralCarryback,
+      line16Accounts ? (baskets) => applyForm1116Line16LossAdjustments(baskets, math, line16Accounts) : undefined,
     );
   }
   const generalPriorCents = generalLedger?.priorCents ?? math.line(input.priorForeignGeneralTaxCreditCarryforwardCents);
@@ -239,7 +362,8 @@ export function resolveForeignTaxCredit(input: TaxReturnInput, ctx: ForeignTaxCr
     },
     math,
   );
-  const combined = combineBaskets(passive, general, ctx.incomeTaxCents, math);
+  const adjusted = line16Accounts ? applyForm1116Line16LossAdjustments({ passive, general }, math, line16Accounts) : { passive, general };
+  const combined = combineBaskets(adjusted.passive, expectDefined(adjusted.general), ctx.incomeTaxCents, math);
   if (combined.general && combined.baskets.regularTaxCapAppliedCents === 0) {
     combined.general = allocateGeneralCarryback(input, combined.general, math);
   }

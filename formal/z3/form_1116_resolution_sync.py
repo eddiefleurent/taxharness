@@ -4,12 +4,14 @@ from __future__ import annotations
 
 from z3 import And, BoolVal, IntVal, Not, Or, Sum
 
-from common import _line_nonneg, _max0, _min2, concrete_values
+from common import _alloc_prop_exact_z3, _line_nonneg, _max0, _min2, concrete_values
+from foreign_tax_vintages_sync import amt_carryover_expected
 from form_1116 import FORM_1116_OUTPUT_KEYS, form_1116_model
 from form_1116_resolution_cases import BRACKET_24_TOP, DIRECT_CAP, LTCG_TOPS, form_1116_resolution_sync_cases  # noqa: F401
 from form_1116_resolution_model import (
     CARRYOVER_CATEGORIES, CATEGORIES, adjustment_review_model, category_review_model, combined_cap_model, election_model,
-    general_carryback_model, vintage_ledger_model,
+    general_carryback_model, line16_expected, line16_loss_model, section911_branch_expected, section_911_branch_model,
+    vintage_ledger_model,
 )
 
 INPUT_PREFIX = {"passive": "foreignPassive", "general": "foreignGeneral", "foreignBranch": "foreignBranch", "section951a": "foreignSection951a"}
@@ -40,6 +42,42 @@ class Resolution:
         self.prior = {name: self._prior(name) for name in CARRYOVER_CATEGORIES}
         self.incomes = {name: self.input.get(f"{INPUT_PREFIX[name]}IncomeCents") for name in CATEGORIES}
         self.paid = {name: self._line(self.input.get(f"{INPUT_PREFIX[name]}TaxPaidCents", 0)) for name in CATEGORIES[1:]}
+        self.s911_split = self._section911_split()
+        if self.s911_split is not None and self.s911_split["branchTaxPaidCents"] is not None:
+            self.paid["foreignBranch"] = IntVal(self.s911_split["branchTaxPaidCents"])
+
+    def _section911_split(self) -> dict | None:
+        f2555, people = self.input.get("form2555"), self.input.get("foreignEarnedIncome")
+        branch_raw = self.incomes["foreignBranch"]
+        if not f2555 or not people or not branch_raw:
+            return None
+        inc_spouse = self.case.get("withoutParams", False) or self.case["status"] == "mfj"
+        included = [p for p in people if inc_spouse or p.get("owner", "primary") == "primary"]
+        wages = Sum([IntVal(0), *(self._line(p.get("foreignEarnedWagesCents", 0)) for p in included)])
+        se = Sum([IntVal(0), *(self._line(p.get("foreignSelfEmploymentIncomeCents", 0)) for p in included)])
+        tax_earned = Sum([IntVal(0), *(self._line(p.get("foreignTaxOnEarnedIncomeCents", 0)) for p in included)])
+        b_gross = self._line(branch_raw)
+        g_gross = self._line(self.incomes["general"]) if self.incomes["general"] is not None else IntVal(0)
+        g_room = _max0(g_gross - wages)
+        (g_se, b_se), _ = _alloc_prop_exact_z3(_min2(se, g_room + b_gross), [g_room, b_gross], self.mode)
+        if not self._holds(b_se > 0):
+            return None
+        alloc = section_911_branch_model({
+            "genGross": g_gross, "genExp": IntVal(self.input.get("foreignGeneralExpensesCents", 0)),
+            "genTax": IntVal(self.input.get("foreignGeneralTaxPaidCents", 0)),
+            "branchGross": b_gross, "branchExp": IntVal(self.input.get("foreignBranchExpensesCents", 0)),
+            "branchTax": self.paid["foreignBranch"], "feie": IntVal(f2555.get("foreignEarnedIncomeExclusionCents", 0)),
+            "housingExcl": IntVal(f2555.get("foreignHousingExclusionCents", 0)),
+            "housingDed": IntVal(f2555.get("foreignHousingDeductionCents", 0)),
+            "disallowedDed": IntVal(f2555.get("disallowedDeductionsCents", 0)),
+            "genEarned": wages + g_se, "branchEarned": b_se, "genSe": g_se, "branchSe": b_se, "taxOnEarned": tax_earned,
+        }, self.mode)
+        branch_only = self.incomes["general"] is None and self.input.get("foreignGeneralTaxPaidCents", 0) == 0
+        return {
+            "generalIncome": concrete_values(alloc["generalIncome"]) if self.incomes["general"] is not None else None,
+            "branchIncome": concrete_values(alloc["branchIncome"]),
+            "branchTaxPaidCents": concrete_values({"t": alloc["branchCreditableTaxCents"]})["t"] if branch_only else None,
+        }
 
     def _line(self, cents: int):
         return _line_nonneg(IntVal(cents), self.mode)
@@ -79,6 +117,10 @@ class Resolution:
 
     def basket(self, name: str) -> dict:
         supplied = self.ctx.get("generalIncome") if name == "general" else None
+        if self.s911_split is not None and name == "general" and self.s911_split["generalIncome"] is not None:
+            supplied = self.s911_split["generalIncome"]
+        elif self.s911_split is not None and name == "foreignBranch":
+            supplied = self.s911_split["branchIncome"]
         income = supplied["foreignIncomeCents"] if supplied else self.incomes[name] or 0
         expenses = 0 if name == "section951a" else self.input.get(f"{INPUT_PREFIX[name]}ExpensesCents", 0)
         gross_foreign = None
@@ -189,6 +231,25 @@ class Resolution:
 
     def combined(self, present: dict) -> dict:
         baskets = {name: self.basket(name) for name in CATEGORIES if present[name]}
+        if self.case.get("line16Accounts") is not None:
+            l16_in = [
+                {
+                    "adjusted": IntVal(baskets[n]["adjustedForeignPassiveIncomeCents"]),
+                    "expenses": IntVal(baskets[n]["relatedExpensesCents"]),
+                    "deduction": IntVal(baskets[n]["allocatedDeductionCents"]),
+                    "line4a": IntVal(baskets[n]["line4aInterestCents"]),
+                    "line4b": IntVal(baskets[n]["line4bInterestCents"]),
+                    "wti": IntVal(baskets[n]["adjustedWorldwideTaxableIncomeCents"]),
+                    "regTax": IntVal(baskets[n]["regularTaxCents"]),
+                    "paid": IntVal(baskets[n]["foreignTaxPaidCents"]),
+                    "prior": IntVal(baskets[n]["priorCarryforwardCents"]),
+                } if n in baskets else None
+                for n in CATEGORIES
+            ]
+            l16 = line16_loss_model(l16_in, self.mode, self.case["line16Accounts"])
+            for idx, name in enumerate(CATEGORIES):
+                if name in baskets:
+                    baskets[name] |= concrete_values(l16["updated"][idx])
         amounts = {key: [IntVal(baskets[name][key] if name in baskets else 0) for name in CATEGORIES] for key in ("allowedCreditCents", "carryforwardOutCents")}
         capped = combined_cap_model(amounts["allowedCreditCents"], amounts["carryforwardOutCents"], self.tax, self.mode)
         cap = concrete_values({"regularTaxCapCents": capped["cap"], "regularTaxCapAppliedCents": capped["applied"]})
@@ -212,8 +273,14 @@ class Resolution:
         credit = {name: baskets[name]["allowedCreditCents"] if name in baskets else None for name in CATEGORIES}
         summary = cap | {"credits": [credit["passive"] or 0, credit["general"] or 0, credit["foreignBranch"], credit["section951a"]]}
         gross = {name: max(0, income or 0) for name, income in self.incomes.items()}
-        if supplied := self.ctx.get("generalIncome"):
+        if self.s911_split is not None and self.s911_split["generalIncome"] is not None:
+            g_in = self.s911_split["generalIncome"]
+            gross["general"] = max(0, g_in["foreignIncomeCents"], g_in.get("grossForeignIncomeCents", 0))
+        elif supplied := self.ctx.get("generalIncome"):
             gross["general"] = max(0, supplied["foreignIncomeCents"], supplied.get("grossForeignIncomeCents", 0))
+        if self.s911_split is not None:
+            b_in = self.s911_split["branchIncome"]
+            gross["foreignBranch"] = max(0, b_in["foreignIncomeCents"], b_in.get("grossForeignIncomeCents", 0))
         total_gross = concrete_values({"total": self._line(sum(gross.values()))})["total"]
         return self.result(baskets, totals, summary, {name: self.amt_row(name, basket, total_gross) for name, basket in baskets.items()})
 
@@ -255,7 +322,7 @@ class Resolution:
         })
         if route["combined"]:
             result = self.combined(route)
-            if self._holds(rarer) and not self.input.get("foreignGeneralCarryback"):
+            if self._holds(rarer) and not self.input.get("foreignGeneralCarryback") and self.case.get("line16Accounts") is None:
                 return {**result, "directExtended": result}
             return result
         return self.passive_only() if route["form"] else self.direct()
@@ -303,10 +370,23 @@ def _untaxed(case: dict) -> dict:
         }
         for name, income in zip(CATEGORIES[1:], case["incomes"], strict=True)
     }
-    return {"allowedCents": 0, "carryforwardOutCents": 0, "amt": amt}
+    extra = {}
+    if "amtCarryover" in case:
+        settled = amt_carryover_expected({"year": case["year"], "mode": case["mode"], "inputs": case["amtCarryover"]})
+        extra = {"amtCarryforwardOutCents": settled["amtCarryforwardOutCents"], "amtWarnings": settled["warnings"]}
+    return {"allowedCents": 0, "carryforwardOutCents": 0, "amt": amt, **extra}
 
 
 def form_1116_resolution_sync_expected(case: dict) -> dict:
-    if case["kind"] == "untaxed":
+    kind = case["kind"]
+    if kind == "untaxed":
         return _untaxed(case)
-    return _part_one(case) if case["kind"] == "partOne" else Resolution(case).resolve()
+    if kind == "partOne":
+        return _part_one(case)
+    if kind == "line16":
+        return line16_expected(case)
+    if kind == "section911Branch":
+        return section911_branch_expected(case)
+    if kind == "amtCarryover":
+        return amt_carryover_expected(case)
+    return Resolution(case).resolve()

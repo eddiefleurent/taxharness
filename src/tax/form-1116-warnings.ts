@@ -1,4 +1,5 @@
 import type { EngineWarning } from "./core/engine-warning.js";
+import { makeLineMath } from "./core/line-math.js";
 import { formatUsd, sumSafeCents } from "./core/money.js";
 import type { ReturnTaxParams } from "./core/params.js";
 import type { TaxReturnInput } from "./core/schemas.js";
@@ -21,6 +22,7 @@ import {
   type Form1116ItemizedInterestContext,
   hasIncompleteLine4bAssetInputs,
 } from "./form-1116-interest.js";
+import { type AmtBasketCarryoverResult, amtBasketVintages, type ForeignTaxVintage } from "./form-1116-vintages.js";
 
 export function passiveBasketWarnings(
   input: TaxReturnInput,
@@ -160,6 +162,87 @@ export function form1116PartOneWarnings(
   return warnings;
 }
 
+interface AmtForm1116BasketCarryoverInput {
+  foreignTaxPaidCents: number;
+  amtAllowedCreditCents: number;
+  priorAmtCarryforwardCents?: number;
+}
+
+interface AmtForm1116CarryoverInputs {
+  passive?: AmtForm1116BasketCarryoverInput;
+  general?: AmtForm1116BasketCarryoverInput;
+  foreignBranch?: AmtForm1116BasketCarryoverInput;
+  section951a?: Pick<AmtForm1116BasketCarryoverInput, "foreignTaxPaidCents" | "amtAllowedCreditCents">;
+  amtVintages?: readonly ForeignTaxVintage[];
+}
+
+interface AmtForm1116CarryoverSummary {
+  passive?: AmtBasketCarryoverResult;
+  general?: AmtBasketCarryoverResult;
+  foreignBranch?: AmtBasketCarryoverResult;
+  section951aUnusedTaxCents: number;
+  amtCarryforwardOutCents: number;
+  remainingAmtVintages: ForeignTaxVintage[];
+  warnings: EngineWarning[];
+}
+
+export function settleAmtForm1116Carryovers(
+  taxYear: number,
+  roundingMode: TaxReturnInput["roundingMode"],
+  inputs: AmtForm1116CarryoverInputs,
+): AmtForm1116CarryoverSummary {
+  const warnings: EngineWarning[] = [];
+  const target = { section: "review-section-advanced-forms-form1116" } as const;
+  const settleOne = (
+    basket: ForeignTaxVintage["basket"],
+    entry: AmtForm1116BasketCarryoverInput | undefined,
+    code: "FTC_FORM_1116_CARRYFORWARD" | "FTC_FORM_1116_GENERAL_CARRYFORWARD" | "FTC_FORM_1116_BRANCH_CARRYFORWARD",
+  ) => {
+    if (!entry) return undefined;
+    const ledger = amtBasketVintages(taxYear, roundingMode, basket, inputs.amtVintages, entry.priorAmtCarryforwardCents);
+    const settled = ledger.settleAmt(entry.foreignTaxPaidCents, entry.amtAllowedCreditCents, warnings);
+    if (settled.amtCarryforwardOutCents > 0)
+      warnings.push({
+        code,
+        message: `Unused AMT Form 1116 ${basket} credit of ${formatUsd(settled.amtCarryforwardOutCents)} carries forward separately for AMT under IRC sections 59(a) and 904(c).`,
+        target,
+      });
+    return settled;
+  };
+  const passive = settleOne("passive", inputs.passive, "FTC_FORM_1116_CARRYFORWARD");
+  const general = settleOne("general", inputs.general, "FTC_FORM_1116_GENERAL_CARRYFORWARD");
+  const foreignBranch = settleOne("foreign_branch", inputs.foreignBranch, "FTC_FORM_1116_BRANCH_CARRYFORWARD");
+  const math = makeLineMath(roundingMode);
+  const s951aPaid = inputs.section951a ? math.line(Math.max(0, inputs.section951a.foreignTaxPaidCents)) : 0;
+  const s951aAllowed = inputs.section951a ? Math.min(s951aPaid, math.line(Math.max(0, inputs.section951a.amtAllowedCreditCents))) : 0;
+  const section951aUnusedTaxCents = sumSafeCents([s951aPaid, -s951aAllowed]);
+  if (section951aUnusedTaxCents > 0)
+    warnings.push({
+      code: "FTC_FORM_1116_SECTION_951A_NO_CARRYOVER",
+      message: `Unused AMT section 951A (GILTI) Form 1116 foreign tax of ${formatUsd(section951aUnusedTaxCents)} cannot be carried back or carried forward under IRC section 904(c).`,
+      target,
+    });
+  const amtCarryforwardOutCents = sumSafeCents([
+    passive?.amtCarryforwardOutCents ?? 0,
+    general?.amtCarryforwardOutCents ?? 0,
+    foreignBranch?.amtCarryforwardOutCents ?? 0,
+  ]);
+  const remainingAmtVintages = [
+    ...(passive?.vintages.remainingVintages ?? []),
+    ...(general?.vintages.remainingVintages ?? []),
+    ...(foreignBranch?.vintages.remainingVintages ?? []),
+  ];
+  return {
+    ...(passive && { passive }),
+    ...(general && { general }),
+    ...(foreignBranch && { foreignBranch }),
+    section951aUnusedTaxCents,
+    amtCarryforwardOutCents,
+    remainingAmtVintages,
+    warnings,
+  };
+}
+
 interface Form1116BasketResolutionArgs {
   totalGrossForeignIncomeCents: number;
   input: TaxReturnInput;
@@ -177,6 +260,7 @@ interface Form1116BasketResolutionArgs {
   section951aQdcg?: Form1116QdcgInputs;
   baskets: Form1116BasketSummary;
   warnings: EngineWarning[];
+  amtCarryover?: AmtForm1116CarryoverInputs;
 }
 
 function amtBasketEntry(
@@ -223,12 +307,15 @@ export function buildForm1116BasketResolution(args: Form1116BasketResolutionArgs
     foreignBranch?.carryforwardOutCents ?? 0,
   ]);
   const { totalGrossForeignIncomeCents } = args;
+  const amtCarryover = args.amtCarryover ? settleAmtForm1116Carryovers(input.taxYear, input.roundingMode, args.amtCarryover) : undefined;
+  if (amtCarryover) warnings.push(...amtCarryover.warnings);
   const passiveQdcg = buildBasketQdcgInputs("passive", input, ctx, params);
   return {
     totalGrossForeignIncomeCents,
     allowedCents: totalAllowedCents,
     regularCreditCents: totalAllowedCents,
     amtDirectCreditCents: 0,
+    ...(amtCarryover && { amtCarryforwardOutCents: amtCarryover.amtCarryforwardOutCents, amtCarryover }),
     amtForm1116Baskets: {
       ...(passive && {
         passive: amtBasketEntry(
