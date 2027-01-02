@@ -63,6 +63,37 @@ function reviewedWarningsBasis(input: Record<string, unknown>): Record<string, u
   return ledgerData ? { ...fields, carryoverLedger: ledgerData } : fields;
 }
 
+const FORM_2210_BOX_E_WARNING = "FORM_2210_BOX_E_ALLOCATION_ESTIMATE";
+
+function form2210BoxEBasis(input: Record<string, unknown>): Record<string, unknown> | undefined {
+  if (!isRecord(input.form2210)) return undefined;
+  const { priorYearTaxCents, priorYearAgiCents, priorYearFilingStatus, priorYearJointTaxAllocationRatio } = input.form2210;
+  if (
+    priorYearTaxCents === undefined &&
+    priorYearAgiCents === undefined &&
+    priorYearFilingStatus === undefined &&
+    priorYearJointTaxAllocationRatio === undefined
+  ) {
+    return undefined;
+  }
+  return { priorYearTaxCents, priorYearAgiCents, priorYearFilingStatus, priorYearJointTaxAllocationRatio };
+}
+
+export function staleReviewedWarningCodes(previous: Record<string, unknown> | null, next: Record<string, unknown>): ReadonlySet<string> {
+  if (previous === null) return new Set();
+  if (!structuralEqual(form2210BoxEBasis(previous), form2210BoxEBasis(next))) {
+    return new Set([FORM_2210_BOX_E_WARNING]);
+  }
+  return new Set();
+}
+
+function filterStaleReviewedWarnings(reviewed: unknown, stale: ReadonlySet<string>): unknown[] | null | undefined {
+  if (stale.size === 0 || !Array.isArray(reviewed)) return undefined;
+  const remaining = reviewed.filter((code) => typeof code !== "string" || !stale.has(code));
+  if (remaining.length === reviewed.length) return undefined;
+  return remaining.length > 0 ? remaining : null;
+}
+
 export function sameReviewedWarningsBasis(previous: Record<string, unknown> | null, next: Record<string, unknown>): boolean {
   if (previous === null) return false;
   return structuralEqual(reviewedWarningsBasis(previous), reviewedWarningsBasis(next));
@@ -128,6 +159,9 @@ export function isScheduleAPopulated(input: Record<string, unknown>): boolean {
 
 export function inputAfterEdit<T extends Record<string, unknown>>(previous: Record<string, unknown> | null, next: T): T {
   const dropReviewedWarnings = next.reviewedWarnings !== undefined && !sameReviewedWarningsBasis(previous, next);
+  const prunedReviewed = dropReviewedWarnings
+    ? undefined
+    : filterStaleReviewedWarnings(next.reviewedWarnings, staleReviewedWarningCodes(previous, next));
   const dropPabConfirmed =
     previous !== null &&
     next.privateActivityBondAmtConfirmed !== undefined &&
@@ -143,9 +177,12 @@ export function inputAfterEdit<T extends Record<string, unknown>>(previous: Reco
     isScheduleAPopulated(previous) &&
     !isScheduleAPopulated(next) &&
     structuralEqual(previous.form1098s, next.form1098s);
-  if (!dropReviewedWarnings && !dropPabConfirmed && !resetCarryoverReviewed && !dropStaleForm1098s) return next;
+  if (!dropReviewedWarnings && prunedReviewed === undefined && !dropPabConfirmed && !resetCarryoverReviewed && !dropStaleForm1098s) {
+    return next;
+  }
   const result: T = { ...next };
-  if (dropReviewedWarnings) delete result.reviewedWarnings;
+  if (dropReviewedWarnings || prunedReviewed === null) delete result.reviewedWarnings;
+  else if (prunedReviewed !== undefined) Object.assign(result, { reviewedWarnings: prunedReviewed });
   if (dropPabConfirmed) delete result.privateActivityBondAmtConfirmed;
   if (resetCarryoverReviewed && isRecord(result.carryoverLedger)) {
     Object.assign(result, { carryoverLedger: { ...result.carryoverLedger, reviewed: false } });

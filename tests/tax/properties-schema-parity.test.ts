@@ -485,7 +485,12 @@ describe("schema, export, and Social Security parity properties", () => {
       };
       const nonPositiveRes = calculateReturn(mfsNonPositive);
       const nonPositiveReadiness = filingReadiness(mfsNonPositive, nonPositiveRes);
-      expect(nonPositiveReadiness.status).toBe("ready");
+      if (nonPositiveGrossCents < 0) {
+        expect(nonPositiveReadiness.status).toBe("draft");
+        expect(nonPositiveReadiness.reasons.map((r) => r.code)).toEqual(["SSA_1099_NEGATIVE_NET_BENEFITS_REVIEW"]);
+      } else {
+        expect(nonPositiveReadiness.status).toBe("ready");
+      }
       expect(nonPositiveReadiness.reasons.some((r) => r.code === "MFS_SOCIAL_SECURITY_LIVED_APART_CHECK")).toBe(false);
     }
   });
