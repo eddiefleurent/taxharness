@@ -6,6 +6,7 @@ import { buildCalculationReceipts, form1040BalanceLines, scheduleTwoPartTwoTaxCe
 import type { ApportionedStateReturn, StateReturnResult } from "../../tax/states/client.js";
 import { compactReceiptBundle, compactReceiptFields } from "./compact-receipts.js";
 import { CROSS_CHECK_TOOL, dispatchCrossCheck } from "./cross-check-tool.js";
+import { buildSummaryUsd } from "./display-usd.js";
 import { dispatchExportToolCall, EXPORT_TOOLS, type ExportToolDispatchOptions } from "./export-tools.js";
 import {
   findUnknownKeys,
@@ -257,6 +258,7 @@ function calculateInput(name: string, rawArgs: unknown, limits?: ComplexityLimit
     taxYear: f.taxYear,
     filingStatus: result.filingStatus,
     roundingMode: f.roundingMode,
+    summaryUsd: buildSummaryUsd(result),
     federal: {
       form2210: penaltyDetails(f),
       wagesCents: f.wagesCents,
