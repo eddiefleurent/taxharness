@@ -225,6 +225,48 @@ describe("Maryland child and dependent care credit limits (Form 502CR Part B)", 
     return (lineAmount(lines, "21") - lineAmount(lines, "27")) / 100;
   };
 
+  it("does not apply the 2026 care credit against county tax when the senior credit clears state tax", () => {
+    const result = calculateReturn(
+      single(2026, 62_900, {
+        ...withChildren(child(5)),
+        primaryAge: 70,
+        mdCounty: "Montgomery",
+        electItemized: true,
+        scheduleA: { mortgageInterestCents: usd(32_000) },
+        dependentCareExpensesCents: usd(3_000),
+        dependentCareQualifyingPersons: 1,
+      }),
+    );
+    expect(result.federal.childAndDependentCareCreditCents).toBeGreaterThan(0);
+    expect(lineAmount(result.state.lines, "21")).toBeGreaterThan(usd(500));
+    expect(lineAmount(result.state.lines, "27")).toBe(0);
+    expect(result.state.totalTaxCents).toBe(lineAmount(result.state.lines, "28"));
+  });
+
+  it.each([
+    ["single", 62_900],
+    ["mfj", 94_350],
+  ] as const)("refunds the 2026 Worksheet 21B excess for %s through $%i", (filingStatus, cap) => {
+    const atAgi = (agi: number) => {
+      const wages = single(2026, 6_000).w2s![0]!;
+      const joint = filingStatus === "mfj";
+      return stateOf(
+        single(2026, 6_000, {
+          ...withChildren(child(5)),
+          filingStatus,
+          w2s: joint ? [wages, { ...wages, id: "sp", owner: "spouse" }] : [wages],
+          ...interest(0, agi - (joint ? 12_000 : 6_000)),
+          dependentCareExpensesCents: usd(3_000),
+          dependentCareQualifyingPersons: 1,
+        }),
+      );
+    };
+    const eligible = atAgi(cap);
+    expect(lineAmount(eligible.lines, "21")).toBe(0);
+    expect(eligible.refundableCreditsCents).toBeGreaterThan(0);
+    expect(atAgi(cap + 1).refundableCreditsCents ?? 0).toBe(0);
+  });
+
   it.each([
     [2023, 103_650, 121],
     [2023, 103_651, 0],

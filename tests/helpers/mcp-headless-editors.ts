@@ -3,7 +3,7 @@ import { z } from "zod";
 import { buildFilingPlan } from "../../src/export/filing-plan/filing-plan.js";
 import { TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../src/tax/engine.js";
-import { interviewChecklist, planInterview } from "../../src/tax/index.js";
+import { interviewChecklist, planInterview, scheduleTwoPartTwoTaxCents } from "../../src/tax/index.js";
 import type { HeadlessClient } from "./mcp-headless-client.js";
 
 const record = z.record(z.string(), z.unknown());
@@ -72,7 +72,7 @@ async function assertEditorResult(
     childTaxCreditAndOdcCents: f.childTaxCreditAndOdcCents,
     additionalChildTaxCreditCents: f.additionalChildTaxCreditCents,
     scheduleRCreditCents: f.scheduleRCreditCents ?? 0,
-    otherTaxesCents: f.otherTaxesCents,
+    otherTaxesCents: scheduleTwoPartTwoTaxCents(f),
     totalTaxCents: f.totalTaxCents,
     totalWithheldCents: f.totalWithheldCents,
     estimatedPaymentsCents: f.estimatedPaymentsCents,

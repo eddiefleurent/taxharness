@@ -120,7 +120,7 @@ describe("Western and Midwestern statutory adjustments", () => {
     });
   });
 
-  it("uses the 2026 Wisconsin dependent care rate on expanded expenses", () => {
+  it("uses the pre-OBBBA Wisconsin dependent care rate on expanded expenses in 2026", () => {
     runProperty({
       name: "Wisconsin 2026 care credit",
       runs: 20,
@@ -130,7 +130,7 @@ describe("Western and Midwestern statutory adjustments", () => {
         const base = wages("WI", 2026, 6_000_000);
         const without = calculateReturn(base);
         const withCare = calculateReturn({ ...base, dependentCareExpensesCents: expenses, dependentCareQualifyingPersons: 1 });
-        expect(without.state.totalTaxCents - withCare.state.totalTaxCents).toBe(Math.round(expenses * 0.35));
+        expect(without.state.totalTaxCents - withCare.state.totalTaxCents).toBe(Math.round(expenses * 0.2));
       },
     });
   });

@@ -247,7 +247,7 @@ describe("Delaware PIT-NON separate tax election for joint federal filers (30 De
     expect(fields.text[DE_200_02_FIELDS.totalNonrefCredits47]).toBe("110");
   });
 
-  it("includes the part-year child and dependent care credit on lines 46 and 47 so line 43 - line 47 equals line 48", () => {
+  it("excludes part-year child and dependent care credit on Form 200-02 so line 46 is 0 and line 43 - line 47 equals line 48", () => {
     const input = draft(2025, "mfj", 60_000, 60_000, {
       dependentCareExpensesCents: usd(5_000),
       dependentCareQualifyingPersons: 2,
@@ -256,6 +256,7 @@ describe("Delaware PIT-NON separate tax election for joint federal filers (30 De
     const { row, result } = deRow(input);
     expect(result.federal.childAndDependentCareCreditCents).toBe(usd(1_000));
     expect(row.warnings.some((warning) => warning.code === SEPARATE_CODE)).toBe(true);
+    expect(row.warnings.some((warning) => warning.code === "DE_PART_YEAR_CREDITS_RESIDENT_ONLY")).toBe(true);
     const fields = mapDe20002Fields(input, row, result, input.partYearStates?.[0]);
     const line43 = Number(fields.text[DE_200_02_FIELDS.taxLiability43]);
     const line44a = Number(fields.text[DE_200_02_FIELDS.personalCredits44a]);
@@ -265,8 +266,8 @@ describe("Delaware PIT-NON separate tax election for joint federal filers (30 De
     const line48 = Number(fields.text[DE_200_02_FIELDS.balance48]);
     expect(line44a).toBe(110);
     expect(line44b).toBe(0);
-    expect(line46).toBe(250);
-    expect(line47).toBe(360);
+    expect(line46).toBe(0);
+    expect(line47).toBe(110);
     expect(line43 - line47).toBe(line48);
   });
 });

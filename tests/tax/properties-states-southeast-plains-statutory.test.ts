@@ -558,7 +558,7 @@ describe("Southeast & Plains statutory fixes (GA, KS, KY, NC, OK, VA)", () => {
     expect(result.state.lines.find((l) => l.line === "16")?.amountCents).toBe(6_080_000);
   });
 
-  it("MD: CDCC 2025 MFJ boundary at $174,300 and AGI caps never decrease 2022-2026", () => {
+  it("MD: Form 502CR eligibility boundaries for 2022-2026", () => {
     const mdCdcc = (taxYear: TaxYear, status: "single" | "mfj", agiCents: number, withCare: boolean) => {
       const draft = baseReturn("MD", taxYear, status, agiCents, {
         federalDependentCredits: { dependents: [{ age: 10, qualifyingChildUnder17: true }] },
@@ -583,8 +583,8 @@ describe("Southeast & Plains statutory fixes (GA, KS, KY, NC, OK, VA)", () => {
     expect(cdccCredit(2025, "mfj", d(174_300))).toBeGreaterThan(0);
     expect(cdccCredit(2025, "mfj", d(174_300) + 1)).toBe(0);
     const caps = {
-      single: [d(92_000), d(103_650), d(109_300), d(112_100), d(112_100)],
-      mfj: [d(143_000), d(161_100), d(169_900), d(174_300), d(174_300)],
+      single: [d(92_000), d(103_650), d(109_300), d(112_100), d(115_700)],
+      mfj: [d(143_000), d(161_100), d(169_900), d(174_300), d(179_850)],
     } as const;
     for (const status of ["single", "mfj"] as const) {
       caps[status].forEach((cap, idx) => {

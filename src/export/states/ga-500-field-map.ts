@@ -65,6 +65,12 @@ export const GA_500_FIELDS = {
   sch1NetAdjustments: "S1L14",
 } as const;
 
+const GA_500_2026_FIELDS = { ...GA_500_FIELDS, sch1Path2College529: "S1L10" } as const;
+
+export function ga500FieldsForYear(taxYear: number | undefined) {
+  return taxYear === 2026 ? GA_500_2026_FIELDS : GA_500_FIELDS;
+}
+
 const GA_DEP_FIELD_SLOTS = [
   [GA_500_FIELDS.dep1NameInit, GA_500_FIELDS.dep1LastName, GA_500_FIELDS.dep1Ssn, GA_500_FIELDS.dep1Rel],
   [GA_500_FIELDS.dep2NameInit, GA_500_FIELDS.dep2LastName, GA_500_FIELDS.dep2Ssn, GA_500_FIELDS.dep2Rel],
@@ -102,11 +108,12 @@ function gaDependentEntries(input: TaxReturnInputDraft): Array<readonly [string,
 }
 
 export function mapGa500Fields(input: TaxReturnInputDraft, s: StateReturnResult, r: TaxCalculationResult): FormFieldValues {
-  const F = GA_500_FIELDS;
+  const is2026 = input.taxYear === 2026;
+  const F = ga500FieldsForYear(input.taxYear);
   const agiCents = r.federal.agiCents;
   const dependents = input.federalDependentCredits?.dependents ?? [];
   const deps = dependents.length;
-  const exemptionCents = stateLineCents(s, "14") ?? deps * 400_000;
+  const exemptionCents = stateLineCents(s, "14") ?? deps * (is2026 ? 500_000 : 400_000);
   const filingLetter =
     input.filingStatus === "mfj" && input.qualifyingSurvivingSpouse !== true
       ? "B"
@@ -121,7 +128,8 @@ export function mapGa500Fields(input: TaxReturnInputDraft, s: StateReturnResult,
   const otherSubtractionsCents = sumSafeCents([treasuryObligationCentsOf(input), line(s, "REFUND-SUB")]);
   const ssCents = r.federal.socialSecurityTaxableCents ?? 0;
   const ptetExclCents = ptetExclusionCentsOf(s);
-  const standardCents = stateLineCents(s, "11") ?? (filingLetter === "B" ? 2_400_000 : 1_200_000);
+  const standardFallback = is2026 ? (filingLetter === "B" ? 3_000_000 : 1_500_000) : filingLetter === "B" ? 2_400_000 : 1_200_000;
+  const standardCents = stateLineCents(s, "11") ?? standardFallback;
   const line9Cents = stateLineCents(s, "9");
   const adjustmentsCents =
     line9Cents ??
@@ -134,7 +142,8 @@ export function mapGa500Fields(input: TaxReturnInputDraft, s: StateReturnResult,
   const itemizedAdjCents = stateLineCents(s, "12b") ?? Math.max(0, sumSafeCents([fedItemizedCents, -gaItemizedCents]));
   const deductionCents = itemized ? gaItemizedCents : standardCents;
   const incomeAfterDeductionCents = stateLineCents(s, "13") ?? Math.max(0, sumSafeCents([gaAgiCents, -deductionCents]));
-  const grossTaxCents = stateLineCents(s, "16") ?? computeFlatTaxCents(s.taxableIncomeCents, 51_900, r.federal.roundingMode);
+  const grossTaxCents =
+    stateLineCents(s, "16") ?? computeFlatTaxCents(s.taxableIncomeCents, is2026 ? 49_900 : 51_900, r.federal.roundingMode);
   const lowIncomeCreditCents = line(s, "17");
   const otherStateCreditCents = otherStateCreditCentsOf(s);
   const itemizerCreditCents = line(s, "19");

@@ -15,13 +15,14 @@ import { MD_502_2026_FIELD_OVERRIDES, MD_502_FIELDS } from "./md-502-field-map.j
 import { mtForm2FieldsForYear } from "./mt-form2-field-map.js";
 import { mtPyNrLines } from "./pynr-mountain-east-lines.js";
 import { MT_FORM2_2026_STATUS_RADIOS, MT_FORM2_SCH2_FIELDS } from "./pynr-mt-ne-field-maps.js";
+import { ga500Sch3FieldsForYear } from "./pynr-oh-ga-mi-dc-field-maps.js";
 import {
   MD_505_2026_ITEMIZED_CHECKBOX,
   MD_505_2026_STANDARD_CHECKBOX,
   MD_505_ITEMIZED_CHECKBOX,
   MD_505_STANDARD_CHECKBOX,
 } from "./state-checkbox-maps.js";
-import { muniAddbackCentsOf } from "./state-field-map-kit.js";
+import { muniAddbackCentsOf, stateLineCents } from "./state-field-map-kit.js";
 import type { StateAmountRounding, StateFieldRef, StateReconciliationDescriptor, StateTemplateSpec } from "./state-pdf-plan.js";
 import { prePtetTaxCents } from "./state-ptet-export.js";
 
@@ -176,6 +177,19 @@ function resolveStateReconcileDescriptor(spec: StateTemplateSpec, taxYear?: numb
             ? { ...check, field: MD_505_2026_ITEMIZED_CHECKBOX }
             : check,
       ),
+    };
+  }
+  if (spec.key === "ga_500") {
+    const sch3Fields = ga500Sch3FieldsForYear(is2026OrLater ? 2026 : 2025);
+    return {
+      ...spec.reconcile,
+      fields: [
+        ...(spec.reconcile.fields ?? []),
+        {
+          field: sch3Fields.incomeBeforeNol,
+          expectedCents: (_i, s, _r, res) => (isPyOrNrResidency(res) ? (stateLineCents(s, "Sch 3 13") ?? s.taxableIncomeCents) : undefined),
+        },
+      ],
     };
   }
   return spec.reconcile;

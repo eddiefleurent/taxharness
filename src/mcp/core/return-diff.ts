@@ -1,5 +1,5 @@
 import { sumSafeCents } from "../../tax/core/money.js";
-import { form1040BalanceLines } from "../../tax/index.js";
+import { form1040BalanceLines, scheduleTwoPartTwoTaxCents } from "../../tax/index.js";
 import type { TaxCalculationResult } from "../../tax/results.js";
 
 const FEDERAL_DIFF_FIELDS = [
@@ -86,7 +86,7 @@ export function snapshotReturn(result: TaxCalculationResult): ReturnSnapshot {
     seTaxCents: f.seTaxCents,
     niitCents: f.niitCents,
     additionalMedicareTaxCents: f.additionalMedicareTaxCents,
-    otherTaxesCents: f.otherTaxesCents,
+    otherTaxesCents: scheduleTwoPartTwoTaxCents(f),
     totalTaxCents: f.totalTaxCents,
     totalWithheldCents: f.totalWithheldCents,
     estimatedPaymentsCents: f.estimatedPaymentsCents,

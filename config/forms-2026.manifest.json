@@ -10,7 +10,8 @@
     "IN": { "fullYear": "IT-40", "partYear": "IT-40PNR", "nonresident": "IT-40PNR" },
     "MD": { "fullYear": "Form 502", "partYear": "Form 502", "nonresident": "Form 505" },
     "MT": { "fullYear": "Form 2", "partYear": "Form 2 (Schedule II)", "nonresident": "Form 2 (Schedule II)" },
-    "AR": { "fullYear": "AR1000F", "partYear": "AR1000NR", "nonresident": "AR1000NR" }
+    "AR": { "fullYear": "AR1000F", "partYear": "AR1000NR", "nonresident": "AR1000NR" },
+    "GA": { "fullYear": "Form 500", "partYear": "Form 500 (Schedule 3)", "nonresident": "Form 500 (Schedule 3)" }
   },
   "federal": {
     "core": {
@@ -98,12 +99,14 @@
       "md_505": "MD",
       "mt_form2": "MT",
       "ar_ar1000f": "AR",
-      "ar_ar1000nr": "AR"
+      "ar_ar1000nr": "AR",
+      "ga_500": "GA"
     },
     "creditSchedules": {},
     "amendment": {
       "az_140x": "AZ",
-      "wi_schedule_ar": "WI"
+      "wi_schedule_ar": "WI",
+      "ga_500x": "GA"
     },
     "packetSources": {
       "fullYear": [
@@ -115,7 +118,8 @@
         "in_it40",
         "md_502",
         "mt_form2",
-        "ar_ar1000f"
+        "ar_ar1000f",
+        "ga_500"
       ],
       "residency": [
         "nj_1040",
@@ -131,7 +135,8 @@
         "ks_s_partb",
         "md_505",
         "mt_form2",
-        "ar_ar1000nr"
+        "ar_ar1000nr",
+        "ga_500"
       ]
     }
   },
@@ -674,6 +679,20 @@
       "category": "state_official",
       "url": "https://www.dfa.arkansas.gov/wp-content/uploads/2026_AR1000NR_PartYear_or_Non-ResidentIndividualIncomeTaxReturn.pdf",
       "sha256": "d147b902053948c9f1fd42e6eba6cde9f85b388749e92edd96872b972c458d26"
+    },
+    "ga_500": {
+      "file": "states/ga_500.pdf",
+      "jurisdiction": "GA",
+      "category": "state_official",
+      "url": "https://portal.dor.ga.gov/FillableFormsV2/webpdf/examples/2026GA500.pdf",
+      "sha256": "51c12bb34f175dd9c5b254ccfc1a91b4123ebbb8d4cb6b779915161867e4f57d"
+    },
+    "ga_500x": {
+      "file": "states/ga_500x.pdf",
+      "jurisdiction": "GA",
+      "category": "state_amendment",
+      "url": "https://portal.dor.ga.gov/FillableFormsV2/webpdf/examples/2026GA500X.pdf",
+      "sha256": "cd49bef86c557adcd1e6fb0893009f911e48d597156f0767af4f918dc2c92f9b"
     }
   }
 }

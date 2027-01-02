@@ -46,6 +46,7 @@ export const SHARED_UI = new Set(
     src/pipeline/import-warnings.ts
     src/pipeline/iso-merge.ts
     src/pipeline/line-provenance-graph.ts
+    src/pipeline/lot-election-merge.ts
     src/pipeline/lot-withholding-merge.ts
     src/pipeline/multi-account-summary-state.ts
     src/pipeline/multi-account-summary.ts

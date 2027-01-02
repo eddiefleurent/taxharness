@@ -73,7 +73,7 @@ export const PROVISIONAL_2026_GOV_SOURCES: Record<Provisional2026WarningCode, Pr
   MD_CDCC_AGI_CAP_2026_ESTIMATE: {
     formName: "Form 502CR (2026) Child and Dependent Care Credit",
     agency: "Comptroller of Maryland",
-    url: "https://www.marylandcomptroller.gov/individuals/tax-services.html",
+    url: "https://www.marylandcomptroller.gov/content/dam/mdcomp/tax/forms/2026/502cr.pdf",
   },
   MI_SENIOR_INVESTMENT_CAP_2026_ESTIMATE: {
     formName: "Form MI-1040 Schedule 1 (2026) Senior Interest, Dividend, and Capital Gain Subtraction",

@@ -4,9 +4,9 @@ import type { StateCode, TaxReturnInputDraft } from "../../src/tax/core/schemas.
 import { calculateReturn } from "../../src/tax/engine.js";
 import { runProperty, type SeededRng } from "../helpers/property-harness.js";
 
-function baseReturn(state: StateCode, wagesCents: number): TaxReturnInputDraft {
+function baseReturn(state: StateCode, wagesCents: number, taxYear: 2025 | 2026 = 2025): TaxReturnInputDraft {
   return {
-    taxYear: 2025,
+    taxYear,
     state,
     filingStatus: "single",
     roundingMode: "cents",
@@ -379,7 +379,7 @@ describe("State mutual fund bond conformity and threshold rules", () => {
   });
 
   it("allows sub-50% Treasury dividends in non-threshold states and sub-50% home-state muni dividends in CT and NY", () => {
-    for (const state of ["IL", "MA", "MN", "NJ"] as const) {
+    for (const state of ["IL", "MA", "MN"] as const) {
       const noTreasury = calculateReturn({
         ...baseReturn(state, d(100_000)),
         form1099Divs: [{ id: "div-1", payer: "Balanced", box1aOrdinaryDividendsCents: d(4_000), usTreasuryDividendCents: 0 }],
@@ -504,5 +504,91 @@ describe("State mutual fund bond conformity and threshold rules", () => {
       ],
     });
     expect(combinedExceeds.invariants.map((v) => v.code)).toContain("DIV_EXEMPT_BREAKDOWN_EXCEEDS_EXEMPT");
+  });
+
+  it("property: NJ enforces 80% QIF threshold for Treasury and municipal bond funds across TY2025 and TY2026 while keeping direct 1099-INT exempt", () => {
+    const njSingleAbove100kTaxCents = (taxableCents: number) =>
+      265_125 + Number((BigInt(taxableCents - d(75_000)) * 637n + 5_000n) / 10_000n);
+    for (const taxYear of [2025, 2026] as const) {
+      const mk = (pct: number) =>
+        calculateReturn({
+          ...baseReturn("NJ", d(100_000), taxYear),
+          form1099Divs: [
+            {
+              id: "d1",
+              payer: "Fund",
+              box1aOrdinaryDividendsCents: d(20_000),
+              usTreasuryDividendCents: d(20_000),
+              usTreasuryFundAssetPercent: pct,
+            },
+          ],
+        });
+      const below60 = mk(60);
+      const at80 = mk(80);
+      expect(below60.invariants).toStrictEqual([]);
+      expect(at80.invariants).toStrictEqual([]);
+      expect(at80.state.totalTaxCents).toBe(418_200);
+      expect(below60.state.totalTaxCents).toBe(545_405);
+      expect(below60.state.totalTaxCents - at80.state.totalTaxCents).toBe(127_205);
+      expect(warningCodes(below60)).toContain("STATE_TREASURY_FUND_THRESHOLD_NOT_MET");
+      expect(warningCodes(at80)).not.toContain("STATE_TREASURY_FUND_THRESHOLD_NOT_MET");
+    }
+    runProperty({
+      name: "NJ_QIF_80_PERCENT_FUND_THRESHOLD",
+      runs: 24,
+      baseSeed: 0x0e08_0080,
+      generate: (rng: SeededRng) => ({
+        taxYear: rng.pick([2025, 2026] as const),
+        ustLow: rng.int(1_000, 6_000),
+        ustHigh: rng.int(1_000, 5_000),
+        muniNj: rng.int(1_000, 4_000),
+        muniTerr: rng.int(500, 2_000),
+        muniOther: rng.int(500, 2_000),
+        directUst: rng.int(500, 3_000),
+        directMuni: rng.int(500, 3_000),
+        lowPct: rng.pick([0, 60, 79, 79.99]),
+        highPct: rng.pick([80, 80.01, 95, 100]),
+      }),
+      check: ({ taxYear, ustLow, ustHigh, muniNj, muniTerr, muniOther, directUst, directMuni, lowPct, highPct }) => {
+        const muniTotal = muniNj + muniTerr + muniOther;
+        const directInts = [
+          { id: "i-ust", payer: "TreasuryDirect", box1InterestCents: 0, box3UsTreasuryInterestCents: d(directUst) },
+          { id: "i-nj", payer: "NJ Bond", box1InterestCents: 0, box8TaxExemptInterestCents: d(directMuni), state: "NJ" },
+          { id: "i-pr", payer: "PR Bond", box1InterestCents: 0, box8TaxExemptInterestCents: d(directMuni), state: "PR" },
+        ];
+        const qifDiv = (id: string, ust: number, pct?: number) => ({
+          id,
+          payer: id,
+          box1aOrdinaryDividendsCents: d(ust),
+          usTreasuryDividendCents: d(ust),
+          ...(pct !== undefined ? { usTreasuryFundAssetPercent: pct, inStateMuniAssetPercent: pct } : {}),
+          exemptInterestDividendsCents: d(muniTotal),
+          inStateExemptInterestDividendsCents: d(muniNj),
+          usTerritoryExemptInterestDividendsCents: d(muniTerr),
+        });
+        const run = (form1099Divs: NonNullable<TaxReturnInputDraft["form1099Divs"]>) =>
+          calculateReturn({ ...baseReturn("NJ", d(120_000), taxYear), form1099Ints: directInts, form1099Divs });
+        const base = calculateReturn(baseReturn("NJ", d(120_000), taxYear));
+        const directOnly = run([]);
+        const below = run([qifDiv("low", ustLow, lowPct)]);
+        const atOrAbove = run([qifDiv("high", ustLow, highPct)]);
+        const omitted = run([qifDiv("omitted", ustLow)]);
+        const mixed = run([qifDiv("low", ustLow, lowPct), qifDiv("high", ustHigh, highPct)]);
+        for (const res of [below, atOrAbove, omitted, mixed]) expect(res.invariants).toStrictEqual([]);
+        expect(directOnly.state.taxableIncomeCents).toBe(base.state.taxableIncomeCents);
+        expect(below.state.taxableIncomeCents - base.state.taxableIncomeCents).toBe(d(ustLow + muniTotal));
+        expect(atOrAbove.state.taxableIncomeCents - base.state.taxableIncomeCents).toBe(d(muniOther));
+        expect(below.state.totalTaxCents).toBe(njSingleAbove100kTaxCents(below.state.taxableIncomeCents));
+        expect(atOrAbove.state.totalTaxCents).toBe(njSingleAbove100kTaxCents(atOrAbove.state.taxableIncomeCents));
+        expect(omitted.state.taxableIncomeCents).toBe(atOrAbove.state.taxableIncomeCents);
+        expect(mixed.state.taxableIncomeCents - base.state.taxableIncomeCents).toBe(d(ustLow + muniTotal + muniOther));
+        const notMet = ["STATE_TREASURY_FUND_THRESHOLD_NOT_MET", "STATE_MUNI_FUND_THRESHOLD_NOT_MET"];
+        const unverified = ["STATE_TREASURY_FUND_THRESHOLD_UNVERIFIED", "STATE_MUNI_FUND_THRESHOLD_UNVERIFIED"];
+        expect(warningCodes(below)).toEqual(expect.arrayContaining(notMet));
+        expect(warningCodes(mixed)).toEqual(expect.arrayContaining(notMet));
+        expect(warningCodes(omitted)).toEqual(expect.arrayContaining(unverified));
+        for (const code of [...notMet, ...unverified]) expect(warningCodes(atOrAbove)).not.toContain(code);
+      },
+    });
   });
 });

@@ -424,7 +424,7 @@ export function stateScenarios(row: StateCase, centers: readonly number[] = [], 
       2023: { single: d(103_650), mfj: d(161_100) },
       2024: { single: d(109_300), mfj: d(169_900) },
       2025: { single: d(112_100), mfj: d(174_300) },
-      2026: { single: d(112_100), mfj: d(174_300) },
+      2026: { single: d(115_700), mfj: d(179_850) },
     }[taxYear][joint ? "mfj" : "single"];
     const mdCdccLaw = "Md. Code, Tax–General § 10-716 (https://mgaleg.maryland.gov/mgawebsite/Laws/StatuteText?article=gtg&section=10-716)";
     const mdCdccMin = d(25_000);

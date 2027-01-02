@@ -64,15 +64,18 @@ function warningCodes(warnings: readonly { code: string }[]): string[] {
 }
 
 describe("ratio-of-tax state residency credit gating", () => {
-  it("DE: blocks CDCC and EITC for nonresidents while keeping prorated personal credit and warning", () => {
+  it("DE: blocks CDCC and EITC for both part-year and nonresident filers while keeping prorated personal credit and warnings", () => {
     const base = eitcReturn("DE", 2025, d(28_000), { dependentCareExpensesCents: d(3_000), dependentCareQualifyingPersons: 1 });
     const partYear = rowOf({ ...base, partYearStates: [{ state: "DE", residency: "part_year", apportionmentRatio: 0.5 }] }, "DE");
     const nonresident = rowOf({ ...base, partYearStates: [{ state: "DE", residency: "nonresident", apportionmentRatio: 0.5 }] }, "DE");
 
+    expect(partYear.refundableCreditsCents ?? 0).toBe(0);
     expect(nonresident.refundableCreditsCents ?? 0).toBe(0);
-    expect(nonresident.totalTaxCents).toBeGreaterThan(partYear.totalTaxCents);
+    expect(nonresident.totalTaxCents).toBe(partYear.totalTaxCents);
     expect(warningCodes(partYear.warnings)).toContain("STATE_PART_YEAR_CREDIT_PRORATION");
+    expect(warningCodes(partYear.warnings)).toContain("DE_PART_YEAR_CREDITS_RESIDENT_ONLY");
     expect(warningCodes(nonresident.warnings)).toContain("STATE_PART_YEAR_CREDIT_PRORATION");
+    expect(warningCodes(nonresident.warnings)).not.toContain("DE_PART_YEAR_CREDITS_RESIDENT_ONLY");
   });
 
   it("KS: blocks EITC for nonresidents and part-year residents", () => {
