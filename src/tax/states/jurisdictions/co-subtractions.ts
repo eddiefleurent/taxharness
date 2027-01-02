@@ -111,12 +111,5 @@ export function coCharitableSubtractionCents(input: TaxReturnInput, federal: Sta
     math,
     Math.max(0, sumSafeCents([nonItemizerCashCents, -scheduleCashCents])),
   );
-  return Math.max(
-    0,
-    sumSafeCents([
-      math.line(charitableDeductibleCents),
-      -CO_CHARITABLE_THRESHOLD_CENTS,
-      -(federal.nonItemizerCharitableDeductionCents ?? 0),
-    ]),
-  );
+  return Math.max(0, sumSafeCents([math.line(charitableDeductibleCents), -CO_CHARITABLE_THRESHOLD_CENTS]));
 }

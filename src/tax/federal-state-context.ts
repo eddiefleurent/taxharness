@@ -306,7 +306,6 @@ export function assembleFederalStateContext(values: {
       overtimeDeductionCents: obbbDeductions.overtimeDeductionCents,
       seniorDeductionCents: obbbDeductions.seniorDeductionCents,
       autoLoanInterestDeductionCents: obbbDeductions.autoLoanInterestDeductionCents,
-      nonItemizerCharitableDeductionCents: obbbDeductions.nonItemizerCharitableDeductionCents,
       obbbTotalDeductionCents: sumSafeCents([
         obbbDeductions.tipsDeductionCents,
         obbbDeductions.overtimeDeductionCents,
