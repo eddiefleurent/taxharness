@@ -8,26 +8,11 @@ from pathlib import Path
 from coverage_ratchet_map import ANCHORED_FILE_VERIFICATION, ENGINE_FACADE_FILES
 from coverage_ratchet_tasks import merge_shared
 
-# Frozen, shrink-only allowlist of pre-existing anchored modules currently reached only
+# Frozen, shrink-only allowlist of pre-existing anchored modules reached only
 # through non-facade src/-to-src/ helper imports rather than a direct formal/z3/*.js import.
-# Never add new entries here; remove entries and lower the ceiling as modules gain direct imports.
-TRANSITIVE_IMPORT_ALLOWLIST: frozenset[str] = frozenset({
-    "src/ai/native-pdf/native-pdf-statement.ts",
-    "src/tax/carryover-credits.ts",
-    "src/tax/core/eic-params.ts",
-    "src/tax/core/form-2441.ts",
-    "src/tax/core/individual-breaks-params.ts",
-    "src/tax/core/salt-limit.ts",
-    "src/tax/core/schedule-h-form-2210-params.ts",
-    "src/tax/core/schemas-info-returns.ts",
-    "src/tax/core/social-security.ts",
-    "src/tax/filed-values.ts",
-    "src/tax/form-1116-vintages.ts",
-    "src/tax/form-5329-part9.ts",
-    "src/tax/schedule-k1.ts",
-    "src/tax/se-benefits.ts",
-})
-MAX_TRANSITIVE_IMPORT_ALLOWLIST = 14
+# Drained to zero and locked; every anchored module must be directly imported by its Bun sync runner.
+TRANSITIVE_IMPORT_ALLOWLIST: frozenset[str] = frozenset()
+MAX_TRANSITIVE_IMPORT_ALLOWLIST = 0
 MAX_ENGINE_FACADE_INDIRECT_ALLOWLIST = 0
 
 
@@ -148,11 +133,15 @@ def self_test_direct_runner_imports(
     shared: dict[str, object],
     error_cls: type[Exception],
 ) -> None:
-    ptet_oos = "src/tax/states/ptet-out-of-state.ts"
-    if ptet_oos in TRANSITIVE_IMPORT_ALLOWLIST:
-        raise error_cls(f"self-test ptet-oos-allowlist: {ptet_oos} must not be in TRANSITIVE_IMPORT_ALLOWLIST")
-    if ptet_oos not in discover_imports("bun_sync_state_ptet.js", direct_only=True):
-        raise error_cls(f"self-test ptet-oos-direct: {ptet_oos} is not directly imported by bun_sync_state_ptet.js")
+    for label, mod, runner in (
+        ("ptet-oos", "src/tax/states/ptet-out-of-state.ts", "bun_sync_state_ptet.js"),
+        ("native-pdf-statement", "src/ai/native-pdf/native-pdf-statement.ts", "broker_statement_sync.js"),
+        ("form-1116-vintages", "src/tax/form-1116-vintages.ts", "foreign_tax_vintages_sync.js"),
+    ):
+        if mod in TRANSITIVE_IMPORT_ALLOWLIST:
+            raise error_cls(f"self-test {label}-allowlist: {mod} must not be in TRANSITIVE_IMPORT_ALLOWLIST")
+        if mod not in discover_imports(runner, direct_only=True):
+            raise error_cls(f"self-test {label}-direct: {mod} is not directly imported by {runner}")
 
     synthetic_trans = "src/tax/dummy-transitive-bypass.ts"
     expect_failure(
@@ -167,12 +156,14 @@ def self_test_direct_runner_imports(
         ),
     )
 
-    real_trans = "src/tax/schedule-k1.ts"
+    real_trans = "src/tax/form-1116-vintages.ts"
+    real_trans_runner = "bun_sync_federal_worksheet_gaps.js"
+    real_trans_vmap = {**ANCHORED_FILE_VERIFICATION, real_trans: ("federal_worksheet_gaps", real_trans_runner)}
     expect_failure(
         "transitive-bypass-real",
-        "only reachable via transitive src/ import",
+        f"only reachable via transitive src/ import (add a direct Bun sync runner import): {real_trans} -> {real_trans_runner}",
         ordered,
-        transitive_allowlist=TRANSITIVE_IMPORT_ALLOWLIST - {real_trans},
+        verification_map=real_trans_vmap,
         **shared,
     )
 
@@ -193,29 +184,38 @@ def self_test_direct_runner_imports(
         transitive_baseline=grown_trans,
         **shared,
     )
+    synthetic_trans_entry = frozenset({real_trans})
     expect_failure(
         "transitive-allowlist-stale",
-        real_trans,
+        f"stale transitive-import allowlist entry(ies): {real_trans}",
         {k: v for k, v in ordered.items() if k != real_trans},
         **merge_shared(
             shared,
             files=[f for f in files if f != real_trans],
             verification_map={k: v for k, v in ANCHORED_FILE_VERIFICATION.items() if k != real_trans},
+            transitive_allowlist=synthetic_trans_entry,
+            transitive_baseline=synthetic_trans_entry,
         ),
     )
     expect_failure(
         "transitive-allowlist-direct",
         "now directly imported (remove from TRANSITIVE_IMPORT_ALLOWLIST)",
         ordered,
-        transitive_allowlist=(TRANSITIVE_IMPORT_ALLOWLIST - {real_trans}) | {sample_direct},
-        transitive_baseline=TRANSITIVE_IMPORT_ALLOWLIST | {sample_direct},
+        transitive_allowlist=frozenset({sample_direct}),
+        transitive_baseline=frozenset({sample_direct}),
         **shared,
     )
     expect_failure(
         "transitive-allowlist-unreached",
-        real_trans,
+        f"not transitively imported by Bun sync runner(s): {real_trans} -> {real_trans_runner}",
         ordered,
-        **merge_shared(shared, non_facade_runner_imports={"bun_sync_runner_k1.js": frozenset()}),
+        **merge_shared(
+            shared,
+            verification_map=real_trans_vmap,
+            transitive_allowlist=synthetic_trans_entry,
+            transitive_baseline=synthetic_trans_entry,
+            non_facade_runner_imports={real_trans_runner: frozenset()},
+        ),
     )
     expect_failure(
         "allowlist-overlap",
@@ -223,7 +223,7 @@ def self_test_direct_runner_imports(
         ordered,
         facade_indirect_allowlist=frozenset({"src/tax/core-engine.ts"}),
         facade_indirect_baseline=frozenset({"src/tax/core-engine.ts"}),
-        transitive_allowlist=(TRANSITIVE_IMPORT_ALLOWLIST - {real_trans}) | {"src/tax/core-engine.ts"},
-        transitive_baseline=TRANSITIVE_IMPORT_ALLOWLIST | {"src/tax/core-engine.ts"},
+        transitive_allowlist=frozenset({"src/tax/core-engine.ts"}),
+        transitive_baseline=frozenset({"src/tax/core-engine.ts"}),
         **shared,
     )

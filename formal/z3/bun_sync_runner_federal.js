@@ -18,6 +18,7 @@ import { Form8962InputSchema } from "../../src/tax/core/form-8962.ts";
 import { makeLineMath } from "../../src/tax/core/line-math.ts";
 import { excludeSpouseW2sAndMiscs, taxParamsFor } from "../../src/tax/core/params.ts";
 import { TaxReturnInputSchema } from "../../src/tax/core/schemas.ts";
+import { W2Schema } from "../../src/tax/core/schemas-info-returns.ts";
 import { calculateReturnWithState } from "../../src/tax/core-engine.ts";
 import { calculateFederalHouseholdCredits } from "../../src/tax/federal-household-credits.ts";
 import { calculateFederalIncomeSources } from "../../src/tax/federal-income-sources.ts";
@@ -25,7 +26,7 @@ import { calculateAdoptionCredit, calculateSaversCredit } from "../../src/tax/in
 
 export function runFederalGroup(extraForms) {
   const form8959 = extraForms.form8959.map((c) => {
-    const w2s = c.w2s.map((w, idx) => ({
+    const w2s = c.w2s.map((w, idx) => W2Schema.parse({
       id: `w2-${idx}`, employer: "Synthetic", owner: "primary",
       box1WagesCents: w.box1WagesCents, box2FedWithheldCents: 0,
       ...(w.box5MedicareWagesCents !== undefined ? { box5MedicareWagesCents: w.box5MedicareWagesCents } : {}),
@@ -33,7 +34,7 @@ export function runFederalGroup(extraForms) {
       ...(w.rrtaAdditionalMedicareWithheldCents !== undefined
         ? { rrtaAdditionalMedicareWithheldCents: w.rrtaAdditionalMedicareWithheldCents }
         : {}),
-      box6MedicareWithheldCents: w.box6MedicareWithheldCents ?? 0,
+      box6MedicareWithheldCents: w.box6MedicareWithheldCents,
     }));
     return calculateAdditionalMedicare(w2s, c.seNetEarnings, taxParamsFor(c.year, c.status), makeLineMath(c.mode));
   });
