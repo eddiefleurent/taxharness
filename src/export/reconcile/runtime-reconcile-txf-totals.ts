@@ -3,6 +3,7 @@ import { makeLineMath } from "../../tax/core/line-math.js";
 import { sumSafeCents } from "../../tax/core/money.js";
 import type { TaxReturnInput } from "../../tax/core/schemas.js";
 import type { TaxCalculationResult } from "../../tax/engine.js";
+import { scheduleOneADeductionsCents } from "../../tax/index.js";
 import { classifyTxfScheduleACoverage } from "../federal/txf-schedule-a.js";
 import { buildTxfUnexportedManifest } from "../federal/txf-unexported.js";
 import { checkEqual, type ExportReconciliationIssue, roundCents } from "./runtime-reconcile-shared.js";
@@ -111,6 +112,114 @@ export function reconcileTxfManifestTotals(
     BigInt(manifest.form1099K.businessGrossCents),
     engine1099KBusinessGross,
     "form_1099k_business",
+  );
+
+  checkEqual(
+    issues,
+    "txf",
+    "unexported_schedule_f_gross_mismatch",
+    BigInt(manifest.scheduleF.grossIncomeCents),
+    BigInt(f.scheduleF?.line9GrossIncomeCents ?? 0),
+    "schedule_f_gross",
+  );
+  checkEqual(
+    issues,
+    "txf",
+    "unexported_schedule_f_expenses_mismatch",
+    BigInt(manifest.scheduleF.totalExpensesCents),
+    BigInt(f.scheduleF?.line33TotalExpensesCents ?? 0),
+    "schedule_f_expenses",
+  );
+  checkEqual(
+    issues,
+    "txf",
+    "unexported_schedule_f_net_mismatch",
+    BigInt(manifest.scheduleF.netFarmProfitCents),
+    BigInt(f.scheduleF?.line34NetFarmProfitCents ?? 0),
+    "schedule_f_net",
+  );
+  if (f.scheduleF && !manifest.items.some((item) => item.key === "schedule-f")) {
+    issues.push({ scope: "txf", code: "unexported_schedule_f_missing_descriptor", field: "schedule_f" });
+  }
+
+  checkEqual(
+    issues,
+    "txf",
+    "unexported_trader_mtm_proceeds_mismatch",
+    BigInt(manifest.traderMtm.totalProceedsCents),
+    BigInt(f.traderMtm?.totalProceedsCents ?? 0),
+    "trader_mtm_proceeds",
+  );
+  checkEqual(
+    issues,
+    "txf",
+    "unexported_trader_mtm_basis_mismatch",
+    BigInt(manifest.traderMtm.totalCostBasisCents),
+    BigInt(f.traderMtm?.totalCostBasisCents ?? 0),
+    "trader_mtm_basis",
+  );
+  checkEqual(
+    issues,
+    "txf",
+    "unexported_trader_mtm_net_mismatch",
+    BigInt(manifest.traderMtm.netOrdinaryGainLossCents),
+    BigInt(f.traderMtm?.netOrdinaryGainLossCents ?? 0),
+    "trader_mtm_net",
+  );
+  const engineMtmActive =
+    f.traderMtm !== undefined &&
+    (f.traderMtm.entries.length > 0 ||
+      f.traderMtm.totalProceedsCents !== 0 ||
+      f.traderMtm.totalCostBasisCents !== 0 ||
+      f.traderMtm.netOrdinaryGainLossCents !== 0);
+  if (engineMtmActive && !manifest.items.some((item) => item.key === "form-4797-trader-mtm")) {
+    issues.push({ scope: "txf", code: "unexported_trader_mtm_missing_descriptor", field: "trader_mtm" });
+  }
+
+  const engineS1aCents = scheduleOneADeductionsCents(f);
+  const engineCharityCents = f.obbbDeductions?.nonItemizerCharitableDeductionCents ?? 0;
+  const manifestS1aItemCents = manifest.items.find((item) => item.key === "schedule-1-a")?.amountCents ?? 0;
+  const manifestCharityItemCents = manifest.items.find((item) => item.key === "non-itemizer-charitable")?.amountCents ?? 0;
+  checkEqual(
+    issues,
+    "txf",
+    "unexported_obbb_s1a_mismatch",
+    BigInt(manifest.obbbDeductions.scheduleOneATotalCents),
+    BigInt(engineS1aCents),
+    "obbb_schedule_1a",
+  );
+  checkEqual(issues, "txf", "unexported_obbb_s1a_mismatch", BigInt(manifestS1aItemCents), BigInt(engineS1aCents), "obbb_schedule_1a_item");
+  checkEqual(
+    issues,
+    "txf",
+    "unexported_obbb_charity_mismatch",
+    BigInt(manifest.obbbDeductions.nonItemizerCharitableDeductionCents),
+    BigInt(engineCharityCents),
+    "obbb_line_12f",
+  );
+  checkEqual(
+    issues,
+    "txf",
+    "unexported_obbb_charity_mismatch",
+    BigInt(manifestCharityItemCents),
+    BigInt(engineCharityCents),
+    "obbb_line_12f_item",
+  );
+  checkEqual(
+    issues,
+    "txf",
+    "unexported_obbb_total_mismatch",
+    BigInt(manifest.obbbDeductions.totalDeductionCents),
+    BigInt(f.obbbDeductionsCents),
+    "obbb_total",
+  );
+  checkEqual(
+    issues,
+    "txf",
+    "unexported_obbb_total_mismatch",
+    BigInt(f.obbbDeductions?.totalDeductionCents ?? 0),
+    BigInt(f.obbbDeductionsCents),
+    "obbb_result_total",
   );
 }
 

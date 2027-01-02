@@ -120,6 +120,9 @@ const TXF_FALLBACK_KEYS: readonly (keyof TaxReturnInputDraft)[] = [
   "iraDeduction",
   "educatorExpenses",
   "studentLoanInterest",
+  "scheduleF",
+  "traderMtm",
+  "obbbDeductions",
 ];
 
 function safePositiveCents(value: unknown): number {

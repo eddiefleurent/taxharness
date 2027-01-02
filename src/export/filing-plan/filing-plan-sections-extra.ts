@@ -307,5 +307,59 @@ export function buildExtraFilingPlanSections(
     items: otherCreditItems,
   });
 
+  const mtm = f.traderMtm;
+  const mtmItems: FilingPlanField[] = [];
+  if (
+    mtm &&
+    (mtm.entries.length > 0 || mtm.totalProceedsCents !== 0 || mtm.totalCostBasisCents !== 0 || mtm.netOrdinaryGainLossCents !== 0)
+  ) {
+    mtmItems.push(moneyField("Form 4797 Part II MTM proceeds", mtm.totalProceedsCents));
+    mtmItems.push(moneyField("Form 4797 Part II MTM cost basis", mtm.totalCostBasisCents));
+    mtmItems.push(moneyField("Form 4797 Part II Line 10 net ordinary gain/(loss)", mtm.netOrdinaryGainLossCents));
+  }
+  sections.push({
+    id: "form_4797_trader_mtm",
+    title: "Trader Mark-to-Market (Form 4797 Part II)",
+    wizardOrder: 5.5,
+    present: mtmItems.length > 0,
+    notes:
+      mtmItems.length > 0
+        ? [
+            "Section 475(f) mark-to-market trades are reported as ordinary gain/(loss) on Form 4797 Part II Line 10 and Schedule 1 Line 4, not Form 8949.",
+          ]
+        : [],
+    items: mtmItems,
+  });
+
+  const sf = f.scheduleF;
+  const scheduleFItems: FilingPlanField[] = [];
+  const scheduleFNotes: string[] = [];
+  if (sf) {
+    pushPositive(scheduleFItems, "Schedule F livestock/items bought for resale sales (Line 1a)", sf.line1aResaleSalesCents);
+    pushPositive(scheduleFItems, "Schedule F cost of livestock/items bought for resale (Line 1b)", sf.line1bResaleCostCents);
+    pushPositive(scheduleFItems, "Schedule F sales of raised livestock/produce (Line 2)", sf.line2RaisedSalesCents);
+    pushPositive(scheduleFItems, "Schedule F taxable cooperative distributions (Line 3b)", sf.line3bCooperativeCents);
+    pushPositive(scheduleFItems, "Schedule F taxable agricultural program payments (Line 4b)", sf.line4bAgProgramsCents);
+    pushPositive(scheduleFItems, "Schedule F other farm income (Line 8)", sf.line8OtherIncomeCents);
+    scheduleFItems.push(moneyField("Schedule F gross farm income (Line 9)", sf.line9GrossIncomeCents));
+    pushPositive(scheduleFItems, "Schedule F conservation expenses deduction (Line 12)", sf.line12ConservationDeductionCents);
+    scheduleFItems.push(moneyField("Schedule F total farm expenses (Line 33)", sf.line33TotalExpensesCents));
+    scheduleFItems.push(moneyField("Schedule F net farm profit/(loss) (Line 34)", sf.line34NetFarmProfitCents));
+    if (sf.accountingMethod === "accrual") {
+      scheduleFNotes.push("Accrual-method farm income uses Schedule F Part III (Line 50 gross income flows to Line 9).");
+    }
+    if (sf.conservationCarryforwardOutCents > 0) {
+      scheduleFNotes.push("IRC Section 175 conservation expenses exceeded the 25% gross farm income cap; carry forward the excess.");
+    }
+  }
+  sections.push({
+    id: "schedule_f",
+    title: "Farm Income & Expenses (Schedule F)",
+    wizardOrder: 6.2,
+    present: scheduleFItems.length > 0,
+    notes: scheduleFNotes,
+    items: scheduleFItems,
+  });
+
   return sections;
 }
