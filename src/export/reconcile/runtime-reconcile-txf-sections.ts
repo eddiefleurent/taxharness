@@ -96,23 +96,16 @@ function reconcile1099RSection(
 
   const f = result.federal;
   const wholeDollar = f.roundingMode === "wholeDollar";
-  const hasTaxableModifier =
-    Boolean(f.form8606) ||
-    Boolean(f.spouseForm8606) ||
-    (f.individualBreaks?.qcd?.excludedQcdCents ?? 0) > 0 ||
-    (f.publicSafety402l?.totalExcludedCents ?? 0) > 0 ||
-    (f.form5329?.totalDisasterDeferredIncomeCents ?? 0) > 0;
-  if (!hasTaxableModifier) {
+  const hasForm8606 = Boolean(f.form8606) || Boolean(f.spouseForm8606);
+  if (!hasForm8606) {
     const iraTaxable = (codeTotals.get(624) ?? 0n) + (codeTotals.get(478) ?? 0n);
     const pensionTaxable = codeTotals.get(476) ?? 0n;
-    checkEqual(
-      issues,
-      "txf",
-      "f1099r_taxable_total_mismatch",
-      roundCents(iraTaxable, wholeDollar) + roundCents(pensionTaxable, wholeDollar),
-      BigInt(f.taxableIraAndPensionCents),
-      "N476+N478+N624",
-    );
+    const qcdExcluded = BigInt(f.individualBreaks?.qcd?.excludedQcdCents ?? 0);
+    const publicSafetyExcluded = BigInt(f.publicSafety402l?.totalExcludedCents ?? 0);
+    const disasterDeferred = BigInt(f.form5329?.totalDisasterDeferredIncomeCents ?? 0);
+    const preDisaster = roundCents(iraTaxable, wholeDollar) + roundCents(pensionTaxable, wholeDollar) - qcdExcluded - publicSafetyExcluded;
+    const adjustedTaxable = (preDisaster > 0n ? preDisaster : 0n) - disasterDeferred;
+    checkEqual(issues, "txf", "f1099r_taxable_total_mismatch", adjustedTaxable, BigInt(f.taxableIraAndPensionCents), "N476+N478+N624");
   }
 }
 

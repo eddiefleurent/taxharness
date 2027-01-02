@@ -22,6 +22,7 @@ import { Form1099QSchema } from "../tax/core/schemas-forms.js";
 import { ScheduleK1DetailSchema } from "../tax/core/schemas-k1.js";
 import { demotePriorCorrectedLifecycles, draftRecordParty } from "./corrected-supersession.js";
 import { isTokenizedAccountId } from "./dedupe-lots.js";
+import type { CompatibleIdentity } from "./dedupe-record-merge.js";
 import { pairSameAmountCorrections } from "./draft-same-amount-match.js";
 import type { FlowWork } from "./same-amount-flow-match.js";
 import { type RecordLifecycleMeta, type RecordLifecycles, reconcileKind } from "./statement-lifecycle.js";
@@ -61,6 +62,7 @@ interface CrossBatchReconcileResult<T> {
 const DEDUP_IGNORED_FIELDS = new Set(["id", "accountId", "accountLast4", "recipientName", "ownerHint", "corrected"]);
 
 const MASKED_TOKEN_PREFIX = /^\*+(?=[<[])/;
+const PLACEHOLDER_ACCOUNT_LABELS = new Set(["unknown", "n/a", "na", "none", "redacted", "missing", "unassigned", "-"]);
 
 function dedupSignature(record: object): string {
   return JSON.stringify(
@@ -78,10 +80,13 @@ function strProp(record: object, key: string): string | undefined {
 
 export function normalizePersistedAccountLast4(raw: string | null | undefined): string | undefined {
   const trimmed = raw?.trim().replace(MASKED_TOKEN_PREFIX, "");
-  if (!trimmed || /^\[PII:/i.test(trimmed) || isTokenizedAccountId(trimmed)) return undefined;
+  if (!trimmed || PLACEHOLDER_ACCOUNT_LABELS.has(trimmed.toLowerCase()) || /^\[PII:/i.test(trimmed) || isTokenizedAccountId(trimmed))
+    return undefined;
   const digits = trimmed.replace(/\D/g, "");
   if (digits.length >= 4) return digits.slice(-4);
-  return trimmed.length <= 4 ? trimmed : trimmed.slice(-4);
+  const unmasked = trimmed.replace(/[*•\s\p{P}]+/gu, "").replace(/^[xX]+/, "");
+  if (!unmasked) return undefined;
+  return unmasked.length <= 4 ? unmasked : unmasked.slice(-4);
 }
 
 export function attachPersistedLifecycleMeta<T extends object>(
@@ -115,6 +120,20 @@ export function isCorrectedDraftRecord(record: unknown): boolean {
 
 export function withCorrectedDedupKey<T>(keyOf: (record: T) => string): (record: T) => string {
   return (record) => (isCorrectedDraftRecord(record) ? JSON.stringify([keyOf(record), "corrected"]) : keyOf(record));
+}
+
+function normalizedAccountIdentity(record: unknown): string | undefined {
+  if (!isRecord(record)) return undefined;
+  return normalizePersistedAccountLast4(strProp(record, "accountLast4"))?.toLowerCase();
+}
+
+function normalizedRecipientIdentity(record: unknown): string | undefined {
+  if (!isRecord(record)) return undefined;
+  return strProp(record, "recipientName")?.replace(/\s+/g, " ").toLowerCase();
+}
+
+export function extractRecordIdentity(record: unknown): CompatibleIdentity {
+  return { accountLast4: normalizedAccountIdentity(record), recipientName: normalizedRecipientIdentity(record) };
 }
 
 function accountOfDraftRecord(record: object, kind: LifecycleDraftKind): string | null {
