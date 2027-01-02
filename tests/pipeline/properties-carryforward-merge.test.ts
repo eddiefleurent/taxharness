@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { mergeStructuredIngest } from "../../src/mcp/ingest/merge.js";
 import { extractCarryforwardDraft, mergeCarryforwardFields, mergeDraftBatch } from "../../src/pipeline/return-merge.js";
 import { createStructuredIngestSink } from "../../src/pipeline/structured-intake.js";
-import { type FilingStatus, type TaxReturnInputDraft, TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
+import { type FilingStatus, Form8606InputSchema, type TaxReturnInputDraft, TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../src/tax/engine.js";
 import { applyPriorReturnSummaryToInput, type PriorYearReturnSummary } from "../../src/tax/prior-return-summary.js";
 import { mergeIngestBatch } from "../../src/ui/draft/return-merge.js";
@@ -266,5 +266,268 @@ describe("mergeCarryforwardFields form2210 subfield merge parity", () => {
     const evaluated = calculateReturn(parsedMcp);
     expect(evaluated.invariants).toEqual([]);
     expect(evaluated.federal.estimatedPaymentsCents).toBe(140_000);
+  });
+});
+
+type Form8606Partial = Partial<NonNullable<TaxReturnInputDraft["form8606"]>>;
+
+const FORM_8606_TEST_FIELDS = [
+  "nondeductibleBasisCents",
+  "priorBasisCents",
+  "yearEndTraditionalIraValueCents",
+  "traditionalIraDistributionsCents",
+  "rothConversionCents",
+] as const;
+
+function generateForm8606Candidate(rng: SeededRng): Form8606Partial | undefined {
+  const mode = rng.int(0, 9);
+  if (mode === 0) return undefined;
+  const out: Form8606Partial = {};
+  for (const field of FORM_8606_TEST_FIELDS) {
+    if (rng.bool(0.6)) out[field] = rng.bool(0.35) ? 0 : rng.int(1, 2_000_000);
+  }
+  return mode >= 7 ? Form8606InputSchema.parse(out) : out;
+}
+
+function expectedForm8606Merge(existing: Form8606Partial | undefined, incoming: Form8606Partial | undefined): Form8606Partial | undefined {
+  if (!incoming) return existing;
+  const next: Form8606Partial = existing ? { ...existing } : {};
+  let changed = false;
+  for (const field of FORM_8606_TEST_FIELDS) {
+    const incomingVal = incoming[field] ?? 0;
+    const existingVal = existing?.[field] ?? 0;
+    if (existingVal === 0 && incomingVal > 0) {
+      next[field] = incomingVal;
+      changed = true;
+    }
+  }
+  return changed ? next : existing;
+}
+
+describe("mergeCarryforwardFields form8606 five-field exhaustive merge", () => {
+  it("merges all five Form8606Input fields for primary and spouse without clobbering, mutating, aliasing, or breaking idempotency", () => {
+    runProperty({
+      name: "mergeCarryforwardFields five-field form8606 and spouseForm8606 oracle",
+      runs: 300,
+      baseSeed: 0x8606_f11d,
+      generate: (rng) => ({
+        key: rng.bool(0.5) ? ("form8606" as const) : ("spouseForm8606" as const),
+        existingForm: generateForm8606Candidate(rng),
+        incomingForm: generateForm8606Candidate(rng),
+      }),
+      check: ({ key, existingForm, incomingForm }) => {
+        const existingSnap = JSON.stringify(existingForm);
+        const incomingSnap = JSON.stringify(incomingForm);
+        const existing = existingForm !== undefined ? { [key]: existingForm } : {};
+        const incoming = incomingForm !== undefined ? { [key]: incomingForm } : {};
+
+        const update = mergeCarryforwardFields(existing, incoming);
+        const merged = { ...existing, ...update };
+        const expected = expectedForm8606Merge(existingForm, incomingForm);
+
+        expect(merged[key]).toEqual(expected);
+        expect(JSON.stringify(existingForm)).toBe(existingSnap);
+        expect(JSON.stringify(incomingForm)).toBe(incomingSnap);
+        expect(mergeCarryforwardFields(merged, incoming)).toEqual({});
+
+        if (update[key] !== undefined) {
+          expect(update[key]).not.toBe(existingForm);
+          expect(update[key]).not.toBe(incomingForm);
+        }
+      },
+    });
+  });
+
+  it("extractCarryforwardDraft preserves valid Form 8606 fields on partial and partially malformed inputs", () => {
+    for (const key of ["form8606", "spouseForm8606"] as const) {
+      const partial = extractCarryforwardDraft({ [key]: { nondeductibleBasisCents: 700_000, rothConversionCents: 900_000 } });
+      expect(partial[key]).toEqual({ nondeductibleBasisCents: 700_000, rothConversionCents: 900_000 });
+      expect(partial[key]?.priorBasisCents).toBeUndefined();
+
+      const explicitZero = extractCarryforwardDraft({ [key]: { priorBasisCents: 0, yearEndTraditionalIraValueCents: 0 } });
+      expect(explicitZero[key]).toEqual({ priorBasisCents: 0, yearEndTraditionalIraValueCents: 0 });
+
+      const allFive = extractCarryforwardDraft({
+        [key]: {
+          nondeductibleBasisCents: 700_000,
+          priorBasisCents: 200_000,
+          yearEndTraditionalIraValueCents: 100_000,
+          traditionalIraDistributionsCents: 50_000,
+          rothConversionCents: 900_000,
+        },
+      });
+      expect(allFive[key]).toEqual({
+        nondeductibleBasisCents: 700_000,
+        priorBasisCents: 200_000,
+        yearEndTraditionalIraValueCents: 100_000,
+        traditionalIraDistributionsCents: 50_000,
+        rothConversionCents: 900_000,
+      });
+
+      const malformed = extractCarryforwardDraft({
+        [key]: {
+          nondeductibleBasisCents: 700_000,
+          priorBasisCents: -100,
+          yearEndTraditionalIraValueCents: 12.5,
+          traditionalIraDistributionsCents: "bad",
+          rothConversionCents: 900_000,
+        },
+      });
+      expect(malformed[key]).toEqual({ nondeductibleBasisCents: 700_000, rothConversionCents: 900_000 });
+
+      expect(extractCarryforwardDraft({ [key]: {} })[key]).toBeUndefined();
+      expect(extractCarryforwardDraft({ [key]: null })[key]).toBeUndefined();
+      expect(extractCarryforwardDraft({ [key]: [] })[key]).toBeUndefined();
+    }
+  });
+
+  it("preserves TY2025 Backdoor Roth primary and spouse Form 8606 fields across forward and reverse merges into calculateReturn", () => {
+    const baseWages = [
+      {
+        id: "w2-primary",
+        employer: "Acme Corp",
+        owner: "primary" as const,
+        box1WagesCents: 20_000_000,
+        box2FedWithheldCents: 3_000_000,
+        box3SsWagesCents: 17_610_000,
+        box4SsTaxWithheldCents: 1_091_820,
+        box5MedicareWagesCents: 20_000_000,
+        box6MedicareTaxWithheldCents: 290_000,
+      },
+    ];
+    const carryforwardBatch: TaxReturnInputDraft = {
+      taxYear: 2025,
+      filingStatus: "mfj",
+      roundingMode: "cents",
+      state: "TX",
+      w2s: baseWages,
+      form8606: Form8606InputSchema.parse({ priorBasisCents: 200_000 }),
+      spouseForm8606: Form8606InputSchema.parse({ priorBasisCents: 100_000 }),
+    };
+    const currentYearBatch: TaxReturnInputDraft = {
+      taxYear: 2025,
+      filingStatus: "mfj",
+      roundingMode: "cents",
+      state: "TX",
+      form8606: { nondeductibleBasisCents: 700_000, rothConversionCents: 900_000 },
+      spouseForm8606: { nondeductibleBasisCents: 700_000, rothConversionCents: 800_000 },
+      form1099Rs: [
+        {
+          id: "1099r-primary",
+          payer: "Vanguard Primary",
+          owner: "primary",
+          box1GrossDistributionCents: 900_000,
+          box2aTaxableAmountCents: 900_000,
+          box7DistributionCode: "2",
+          iraSepSimple: true,
+          isRothConversion: true,
+        },
+        {
+          id: "1099r-spouse",
+          payer: "Vanguard Spouse",
+          owner: "spouse",
+          box1GrossDistributionCents: 800_000,
+          box2aTaxableAmountCents: 800_000,
+          box7DistributionCode: "2",
+          iraSepSimple: true,
+          isRothConversion: true,
+        },
+      ],
+    };
+
+    const directExpected = calculateReturn(
+      TaxReturnInputSchema.parse({
+        taxYear: 2025,
+        filingStatus: "mfj",
+        roundingMode: "cents",
+        state: "TX",
+        w2s: baseWages,
+        form8606: { priorBasisCents: 200_000, nondeductibleBasisCents: 700_000, rothConversionCents: 900_000 },
+        spouseForm8606: { priorBasisCents: 100_000, nondeductibleBasisCents: 700_000, rothConversionCents: 800_000 },
+        form1099Rs: currentYearBatch.form1099Rs,
+      }),
+    );
+
+    const forwardDraft = mergeDraftBatch(
+      { taxInput: carryforwardBatch, audit: [], fileKeys: ["prior.json:1"], importWarnings: [], totalCostUsd: 0 },
+      { taxInput: currentYearBatch, audit: [], fileKeys: ["current.json:2"], importWarnings: [], totalCostUsd: 0 },
+    );
+    const reverseDraft = mergeDraftBatch(
+      { taxInput: currentYearBatch, audit: [], fileKeys: ["current.json:2"], importWarnings: [], totalCostUsd: 0 },
+      { taxInput: carryforwardBatch, audit: [], fileKeys: ["prior.json:1"], importWarnings: [], totalCostUsd: 0 },
+    );
+
+    const forwardCalc = calculateReturn(TaxReturnInputSchema.parse(forwardDraft.taxInput));
+    const reverseCalc = calculateReturn(TaxReturnInputSchema.parse(reverseDraft.taxInput));
+    expect(forwardCalc.invariants).toEqual([]);
+    expect(reverseCalc.invariants).toEqual([]);
+    expect(forwardCalc.federal.totalTaxCents).toBe(directExpected.federal.totalTaxCents);
+    expect(reverseCalc.federal.totalTaxCents).toBe(directExpected.federal.totalTaxCents);
+    expect(forwardCalc.federal.form8606?.taxableConversionCents).toBe(0);
+    expect(forwardCalc.federal.spouseForm8606?.taxableConversionCents).toBe(0);
+    expect(reverseCalc.federal.form8606?.taxableConversionCents).toBe(0);
+    expect(reverseCalc.federal.spouseForm8606?.taxableConversionCents).toBe(0);
+
+    const uiFirst = mergeIngestBatch(
+      {
+        taxInput: { taxYear: 2025, filingStatus: "mfj", roundingMode: "cents", state: "TX" },
+        audit: [],
+        importWarnings: [],
+        totalCostUsd: 0,
+      },
+      { taxInput: carryforwardBatch, files: [new File(["p"], "prior.json", { lastModified: 1 })] },
+    );
+    const uiMerged = mergeIngestBatch(uiFirst, {
+      taxInput: currentYearBatch,
+      files: [new File(["c"], "current.json", { lastModified: 2 })],
+    });
+    const uiRepeated = mergeIngestBatch(uiMerged, {
+      taxInput: currentYearBatch,
+      files: [new File(["c"], "current.json", { lastModified: 2 })],
+    });
+    expect(uiRepeated.stats.changed).toBe(false);
+    expect(calculateReturn(TaxReturnInputSchema.parse(uiMerged.taxInput)).federal.totalTaxCents).toBe(directExpected.federal.totalTaxCents);
+
+    const sink = createStructuredIngestSink({
+      taxYear: 2025,
+      importWarnings: [],
+      sources: new WeakMap(),
+      pdfSources: new WeakMap(),
+      lifecycles: new WeakMap(),
+      accountIds: new WeakMap(),
+    });
+    sink.carryforwardTaxInput.form8606 = { nondeductibleBasisCents: 700_000, rothConversionCents: 900_000 };
+    sink.carryforwardTaxInput.spouseForm8606 = { nondeductibleBasisCents: 700_000, rothConversionCents: 800_000 };
+
+    const mcpMfj = mergeStructuredIngest(carryforwardBatch as Record<string, unknown>, sink, [], {
+      taxYear: 2025,
+      filingStatus: "mfj",
+      state: "TX",
+    });
+    const parsedMcpMfj = TaxReturnInputSchema.parse({ ...mcpMfj.merged, form1099Rs: currentYearBatch.form1099Rs });
+    expect(parsedMcpMfj.form8606).toEqual({
+      priorBasisCents: 200_000,
+      nondeductibleBasisCents: 700_000,
+      yearEndTraditionalIraValueCents: 0,
+      traditionalIraDistributionsCents: 0,
+      rothConversionCents: 900_000,
+    });
+    expect(parsedMcpMfj.spouseForm8606).toEqual({
+      priorBasisCents: 100_000,
+      nondeductibleBasisCents: 700_000,
+      yearEndTraditionalIraValueCents: 0,
+      traditionalIraDistributionsCents: 0,
+      rothConversionCents: 800_000,
+    });
+    expect(calculateReturn(parsedMcpMfj).federal.totalTaxCents).toBe(directExpected.federal.totalTaxCents);
+
+    const mcpSingle = mergeStructuredIngest(
+      { taxYear: 2025, filingStatus: "single", roundingMode: "cents", state: "TX", form8606: { priorBasisCents: 200_000 } },
+      sink,
+      [],
+      { taxYear: 2025, filingStatus: "single", state: "TX" },
+    );
+    expect(mcpSingle.merged.form8606).toEqual({ priorBasisCents: 200_000, nondeductibleBasisCents: 700_000, rothConversionCents: 900_000 });
+    expect(mcpSingle.merged.spouseForm8606).toBeUndefined();
   });
 });
