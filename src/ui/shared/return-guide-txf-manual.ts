@@ -2,15 +2,25 @@ import type { TxfCoverage } from "../../export/filing-plan/filing-plan.js";
 import { formatUsd, sumSafeCents } from "../../tax/core/money.js";
 import type { TaxReturnInputDraft } from "../../tax/core/schemas.js";
 import type { TaxCalculationResult } from "../../tax/results.js";
-import { formSteps, type GuideStep } from "./return-guide.js";
 
-export function txfManualSteps(input: TaxReturnInputDraft, result: TaxCalculationResult, coverage: TxfCoverage): GuideStep[] {
+export interface GuideStep {
+  key: string;
+  title: string;
+  body: string;
+}
+
+export function buildTxfManualSteps(
+  steps: GuideStep[],
+  input: TaxReturnInputDraft,
+  result: TaxCalculationResult,
+  coverage: TxfCoverage,
+): GuideStep[] {
   const covered = new Set(coverage.coveredFormStepKeys);
   const categories = new Set(coverage.categories);
   const f = result.federal;
   const forms8606 = [f.form8606, f.spouseForm8606].filter((item): item is NonNullable<typeof item> => Boolean(item));
   const manual: GuideStep[] = [];
-  for (const step of formSteps(input, result)) {
+  for (const step of steps) {
     if (covered.has(step.key)) continue;
     if (step.key === "form-1099-r" && categories.has("form_1099_r") && forms8606.length > 0) {
       manual.push({

@@ -1,14 +1,12 @@
+import type { TxfCoverage } from "../../export/filing-plan/filing-plan.js";
 import { formatUsd, sumSafeCents } from "../../tax/core/money.js";
 import type { StateCode, TaxReturnInputDraft } from "../../tax/core/schemas.js";
 import { form1040LineLabels } from "../../tax/index.js";
 import type { TaxCalculationResult } from "../../tax/results.js";
 import { type FilingStateCode, stateName } from "../../tax/states/client.js";
+import { buildTxfManualSteps, type GuideStep } from "./return-guide-txf-manual.js";
 
-export interface GuideStep {
-  key: string;
-  title: string;
-  body: string;
-}
+export type { GuideStep };
 
 interface GuideState {
   code: StateCode;
@@ -273,4 +271,6 @@ export function formSteps(input: TaxReturnInputDraft, result: TaxCalculationResu
   return steps;
 }
 
-export { txfManualSteps } from "./return-guide-txf-manual.js";
+export function txfManualSteps(input: TaxReturnInputDraft, result: TaxCalculationResult, coverage: TxfCoverage): GuideStep[] {
+  return buildTxfManualSteps(formSteps(input, result), input, result, coverage);
+}
