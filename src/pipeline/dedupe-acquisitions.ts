@@ -1,4 +1,6 @@
-import type { CapitalAcquisition } from "../tax/core/schemas.js";
+import { canonicalExecutionTimestamp } from "../shared/execution-timestamp.js";
+import { type CapitalAcquisition, CapitalAcquisitionSchema, type TaxReturnInputDraft } from "../tax/core/schemas.js";
+import { assertCapitalLotLimit } from "./capital-lot-limit.js";
 import type { StructuredSource } from "./dedupe.js";
 import { hasVerifiedAccountId, normalizeAccountId } from "./dedupe-lots.js";
 import { mergeRecordsWithUniqueIds } from "./dedupe-record-merge.js";
@@ -15,13 +17,20 @@ export interface AcquisitionImportSink {
 
 const normalizedText = (value: string | undefined): string => value?.trim().replace(/\s+/g, " ").toLowerCase() ?? "";
 
+const CANONICAL_UTC_TIMESTAMP = /^\d{4}-\d{2}-\d{2}t\d{2}:\d{2}:\d{2}(?:\.\d+)?z$/;
+
 function acquisitionKey(record: CapitalAcquisition): string {
+  const acquiredAt = canonicalExecutionTimestamp(record.acquiredAt);
+  const dateKey = CANONICAL_UTC_TIMESTAMP.test(acquiredAt) ? "" : (canonicalIsoDate(record.dateAcquired) ?? "");
   return JSON.stringify([
+    record.source === "crypto" ? "crypto" : "1099-b",
     normalizedText(record.broker),
     normalizedText(record.symbol || record.cusip || record.description),
     normalizeAccountId(record.accountId),
     record.quantity ?? null,
-    canonicalIsoDate(record.dateAcquired) ?? "",
+    dateKey,
+    acquiredAt,
+    normalizedText(record.transactionId),
     record.costBasisCents ?? null,
   ]);
 }
@@ -88,4 +97,31 @@ export function mergeCapitalAcquisitions(
   }
   const warnings = [...unverified].map(([filename, count]) => ({ filename, message: unverifiedPurchaseWarning(count, filename) }));
   return { added: merged.records.slice(existing.length), skipped: merged.skipped, warnings };
+}
+
+function validCapitalAcquisitions(records: readonly unknown[] | undefined): CapitalAcquisition[] {
+  const valid: CapitalAcquisition[] = [];
+  for (const record of records ?? []) {
+    const parsed = CapitalAcquisitionSchema.safeParse(record);
+    if (parsed.success) valid.push(parsed.data);
+  }
+  return valid;
+}
+
+export function mergeDraftCapitalAcquisitions(
+  base: TaxReturnInputDraft["capitalAcquisitions"],
+  incoming: TaxReturnInputDraft["capitalAcquisitions"],
+  taxInput: TaxReturnInputDraft,
+): { added: number; skipped: number; warnings: { filename: string; message: string }[] } {
+  if (!incoming || incoming.length === 0) return { added: 0, skipped: 0, warnings: [] };
+  const existing = validCapitalAcquisitions(base);
+  const next = validCapitalAcquisitions(incoming);
+  if (next.length === 0) return { added: 0, skipped: 0, warnings: [] };
+  const merged = mergeCapitalAcquisitions(existing, next, undefined);
+  if (merged.added.length > 0) {
+    const combined = [...(base ?? []), ...merged.added];
+    assertCapitalLotLimit(combined);
+    taxInput.capitalAcquisitions = combined;
+  }
+  return { added: merged.added.length, skipped: merged.skipped, warnings: merged.warnings };
 }

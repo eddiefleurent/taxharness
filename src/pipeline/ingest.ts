@@ -322,6 +322,7 @@ export async function ingestDocuments(
     form1099SAs: withMeta(reconciled.form1099SAs),
     ssa1099s: withMeta(reconciled.ssa1099s),
     capitalLots: withMeta(allLots),
+    capitalAcquisitions: structured.capitalAcquisitions,
     ...(educationHealth.form8863 ? { form8863: educationHealth.form8863 } : {}),
     ...(educationHealth.form8962 ? { form8962: educationHealth.form8962 } : {}),
     ...specialFields,
@@ -343,6 +344,7 @@ export async function ingestDocuments(
     scheduleK1s: specialFields.scheduleK1s,
   };
   assertCapitalLotLimit(allLots);
+  assertCapitalLotLimit(taxInputWithPrior.capitalAcquisitions ?? []);
   return {
     taxInput: TaxReturnInputSchema.parse(taxInputWithPrior),
     audit,

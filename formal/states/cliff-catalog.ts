@@ -11,7 +11,7 @@ import {
 import { calculateStateReturn, type StateFederalContext } from "../../src/tax/states/index.js";
 import type { FilingStateCode } from "../../src/tax/states/types.js";
 import type { TaxCalculationResult } from "../../src/tax/results.js";
-import { MN_STANDARD_DEDUCTION_CENTS, MN_STANDARD_DEDUCTION_LIMIT } from "../../src/tax/states/mn-tables.js";
+import { MN_STANDARD_DEDUCTION_CENTS, MN_STANDARD_DEDUCTION_LIMIT, MN_TAX_TABLE_CEILING_CENTS } from "../../src/tax/states/mn-tables.js";
 import {
   ar2025PublishedTaxCents, ar2026PublishedTaxCents, caPublishedTaxCents, ctPublishedInitialTaxCents, mdPublishedTaxCents, njPublishedTaxCents, orPublishedTaxCents,
   riPublishedTaxCents, scPublishedTaxCents, statutoryCliffs, vaTaxTableBandTargetsCents,
@@ -832,10 +832,10 @@ function supplementalWageBoundaries(scenario: Scenario): Boundary[] {
 function configureMnTaxTable(scenario: Scenario): void {
   const { taxYear, filingStatus } = scenario;
   const stdDed = MN_STANDARD_DEDUCTION_CENTS[taxYear][filingStatus];
-  const limit = MN_STANDARD_DEDUCTION_LIMIT[taxYear];
-  const phaseStart = filingStatus === "mfs" ? limit.mfsStartCents : limit.startCents;
-  const linearMaxTaxable = Math.min(9_990_000, Math.floor((phaseStart - stdDed) / 10_000) * 10_000);
-  const statute = "Minnesota Form M1 Instructions Tax Table (< $100,000) (https://www.revenue.state.mn.us/minnesota-income-tax-rates-and-brackets)";
+  const phaseStart = MN_STANDARD_DEDUCTION_LIMIT[taxYear][filingStatus === "mfs" ? "mfsStartCents" : "startCents"];
+  const ceiling = MN_TAX_TABLE_CEILING_CENTS[taxYear];
+  const linearMaxTaxable = Math.min(ceiling - 10_000, Math.floor((phaseStart - stdDed) / 10_000) * 10_000);
+  const statute = `Minnesota Form M1 Instructions Tax Table (< $${(ceiling / 100).toLocaleString("en-US")}) (https://www.revenue.state.mn.us/minnesota-income-tax-rates-and-brackets)`;
   const rule = "Minnesota $100-band Tax Table step";
   const workingFamilyTable = taxYear === 2022 && filingStatus !== "mfs";
   const maxTableDrop = workingFamilyTable ? 1_000 : 800;
@@ -858,19 +858,19 @@ function configureMnTaxTable(scenario: Scenario): void {
   }] : [])];
   const at = cachedCalculator(scenario);
   const extra: Boundary[] = [];
-  if (!scenario.boundaries.some((edge) => edge.income === stdDed + 1)) {
-    extra.push(boundary(scenario, rule, statute, stdDed + 1, 300, "state taxable income", 1));
+  if (!scenario.boundaries.some((edge) => edge.income === stdDed + 2_000)) {
+    extra.push(boundary(scenario, rule, statute, stdDed + 2_000, 300, "state taxable income", 2_000));
   }
-  if (linearMaxTaxable < 9_990_000) {
+  if (linearMaxTaxable < ceiling - 10_000) {
     let low = phaseStart;
-    for (let target = linearMaxTaxable + 10_000; target <= 9_990_000; target += 10_000) {
+    for (let target = linearMaxTaxable + 10_000; target <= ceiling - 10_000; target += 10_000) {
       const income = crossing(target, (amount) => at(amount).state.taxableIncomeCents, low);
       extra.push(boundary(scenario, rule, statute, income, 800, "state taxable income", target));
       low = income;
     }
   }
-  const ceilingIncome = crossing(10_000_000, (amount) => at(amount).state.taxableIncomeCents, stdDed + 9_900_000);
-  extra.push(boundary(scenario, "Minnesota $100,000 Tax Table ceiling transition", statute, ceilingIncome, 500, "state taxable income", 10_000_000));
+  const ceilingIncome = crossing(ceiling, (amount) => at(amount).state.taxableIncomeCents, stdDed + ceiling - 100_000);
+  extra.push(boundary(scenario, `Minnesota $${(ceiling / 100).toLocaleString("en-US")} Tax Table ceiling transition`, statute, ceilingIncome, 500, "state taxable income", ceiling));
   scenario.boundaries = [...scenario.boundaries, ...extra];
 }
 

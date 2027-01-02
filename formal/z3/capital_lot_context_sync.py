@@ -88,7 +88,7 @@ def _account_cases() -> list[dict]:
         {"broker": "Fid ", "accountId": None}, {"broker": "", "accountId": " 1"},
         {"source": "crypto", "accountId": "9"}, {"isMarkToMarket": True, "accountId": "9"}, {"isMarkToMarket": False, "accountId": "9"},
     ]
-    buys = [{}, {"accountId": "2"}, {"accountId": None}, {"accountId": " 1"}, {"broker": "Fid "}]
+    buys = [{}, {"accountId": "2"}, {"accountId": None}, {"accountId": " 1"}, {"broker": "Fid "}, {"source": "crypto", "accountId": "9"}]
     return [
         *[{"lots": [_lot("a", **variant)]} for variant in variants], *[{"lots": [_lot("a"), _lot("b", **variant)]} for variant in variants],
         *[{"lots": [_lot("a", **variant), _lot("b"), _lot("c")]} for variant in variants[1:]],
@@ -200,17 +200,19 @@ def capital_lot_context_sync_expected(case: dict) -> dict:
     lots = [_parse(row, is_lot=True) for row in raw_lots]
     buys = [_parse(row, is_lot=False) for row in raw_buys]
     counted = [row for raw, row in zip(raw_lots, lots, strict=True) if raw["source"] != "crypto" and raw.get("isMarkToMarket") is not True]
-    everyone = [*counted, *buys]
+    counted_buys = [row for raw, row in zip(raw_buys, buys, strict=True) if raw.get("source") != "crypto"]
+    everyone = [*counted, *counted_buys]
     groups = {}
     for key in dict.fromkeys(row["securityKey"] for row in everyone):
-        held, bought = ([row for row in rows if row["securityKey"] == key] for rows in (counted, buys))
+        held, bought = ([row for row in rows if row["securityKey"] == key] for rows in (counted, counted_buys))
         groups[key] = {
             "securityKey": key, "lots": [row["id"] for row in held], "acquisitions": [row["id"] for row in bought],
             "singleAccount": _same_account([*held, *bought], "accountKey"), "singleLedgerAccount": _same_account([*held, *bought], "ledgerAccountKey"),
         }
     unsold = _unsold(lots, buys)
     by_id = {row["id"]: row for row in buys}
-    usable = [row["id"] for row in unsold if row["units"] and by_id[row["id"]]["accountKey"] and by_id[row["id"]]["acquiredDay"] is not None and by_id[row["id"]]["identified"]]
+    raw_buy_by_id = {raw["id"]: raw for raw in raw_buys}
+    usable = [row["id"] for row in unsold if raw_buy_by_id[row["id"]].get("source") != "crypto" and row["units"] and by_id[row["id"]]["accountKey"] and by_id[row["id"]]["acquiredDay"] is not None and by_id[row["id"]]["identified"]]
     return {
         "lots": [{**row, "index": index} for index, row in enumerate(lots)], "acquisitions": buys, "lotIndexById": {row["id"]: index for index, row in enumerate(raw_lots)},
         "singleAccount": not everyone or _same_account(everyone, "accountKey"), "singleLedgerAccount": not everyone or _same_account(everyone, "ledgerAccountKey"),

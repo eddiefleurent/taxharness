@@ -87,6 +87,7 @@ export const SHARED_UI = new Set(
     src/security/pdf-preflight.ts
     src/security/pdf-unlock.ts
     src/shared/acroform-years.ts
+    src/shared/execution-timestamp.ts
     src/workspace/carryforward.ts
     src/workspace/filed-archive-schema.ts
     src/workspace/import-sources.ts
@@ -220,7 +221,7 @@ const EXPOSED_ENTRIES: readonly [string, string][] = [
         provenance/home-sale-form-8949.ts
       `,
   ],
-  ["src/shared", "acroform-years.ts"],
+  ["src/shared", "acroform-years.ts execution-timestamp.ts"],
   [
     "src/tax/core",
     `

@@ -241,13 +241,15 @@ export function applyWashSaleChainsWithContext(context: CapitalLotContext, limit
   const lazyEligible = () => computeWashSaleEligibleIds(context);
   if (context.singleAccount) return makeWashSaleChainResult([...context.rawLots], [], [], lazyEligible);
   const activeSecurities = new Set<string>();
+  const activeAcqs: CapitalLotContext["acquisitions"][number][] = [];
   for (const [securityKey, group] of context.securityGroups) {
-    if (!group.singleAccount) activeSecurities.add(securityKey);
+    if (group.singleAccount) continue;
+    activeSecurities.add(securityKey);
+    activeAcqs.push(...group.acquisitions);
   }
   if (activeSecurities.size === 0) return makeWashSaleChainResult([...context.rawLots], [], [], lazyEligible);
 
   const activeLots = context.lots.filter((p) => activeSecurities.has(p.securityKey));
-  const activeAcqs = context.acquisitions.filter((p) => activeSecurities.has(p.securityKey));
   const holdings: Holding[] = [];
   const unknown: Undated[] = [];
   for (const parsed of activeLots) {

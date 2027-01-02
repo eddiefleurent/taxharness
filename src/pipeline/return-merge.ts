@@ -39,9 +39,11 @@ import {
   structuredLotKey,
   w2DedupKey,
 } from "./dedupe.js";
+import { mergeDraftCapitalAcquisitions } from "./dedupe-acquisitions.js";
 import { mergeDraftForm1095AsAndForm8962, reconcilePatchedForm1095As } from "./dedupe-form1095a.js";
 import { type KindMergeResult, mergeRecordsWithUniqueIds, uniqueId } from "./dedupe-record-merge.js";
 import { extractRecordIdentity, reconcileCrossBatchKind, withCorrectedDedupKey } from "./draft-lifecycle-merge.js";
+import { auditKey, dedupeByJson } from "./return-merge-draft-helpers.js";
 import { mergeCarryforwardFields, mergeDraftIso, mergeFileKeys, mergeSpecialFormFields } from "./return-merge-schedule-a.js";
 import { mergeBatchScheduleA } from "./schedule-a-merge.js";
 import { mergeScheduleK1Records } from "./schedule-k1-merge.js";
@@ -181,18 +183,6 @@ export function mergeRecordKind<T>(
   });
 }
 
-function dedupeByJson<T>(items: readonly T[]): T[] {
-  const seen = new Set<string>();
-  return items.filter((item) => {
-    const key = JSON.stringify(item);
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
-}
-function auditKey(record: PageAuditRecord): string {
-  return JSON.stringify([record.source?.uploadIndex ?? null, record.source?.physicalPage ?? null, record.filename, record.pageIndex]);
-}
 export function mergeDraftBatch(base: DraftMergeBase, batch: DraftMergeBatch, options?: DraftMergeOptions): DraftMergeOutcome {
   const existingKeys = base.fileKeys ?? [];
   const { fileKeys, uploadMap, filesAdded } = mergeFileKeys(existingKeys, batch.fileKeys ?? []);
@@ -279,6 +269,10 @@ export function mergeDraftBatch(base: DraftMergeBase, batch: DraftMergeBatch, op
   warnings.push(...lots.warnings, ...(reconciledLots?.warnings ?? []));
   if (reconciledLots?.sources ?? lots.sources) records.capitalLots = reconciledLots?.sources ?? lots.sources;
   if (finalLotRows !== undefined) taxInput.capitalLots = finalLotRows;
+  const acquisitions = mergeDraftCapitalAcquisitions(base.taxInput.capitalAcquisitions, batch.taxInput.capitalAcquisitions, taxInput);
+  recordsAdded += acquisitions.added;
+  duplicatesSkipped += acquisitions.skipped;
+  warnings.push(...acquisitions.warnings);
   skippedSources.form1099Gs = applyKind("form1099Gs", base.taxInput.form1099Gs, batch.taxInput.form1099Gs);
   skippedSources.form1099Ks = applyKind("form1099Ks", base.taxInput.form1099Ks, batch.taxInput.form1099Ks);
   skippedSources.formW2Gs = applyKind("formW2Gs", base.taxInput.formW2Gs, batch.taxInput.formW2Gs);
