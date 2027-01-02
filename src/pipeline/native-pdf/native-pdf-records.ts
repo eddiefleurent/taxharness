@@ -293,9 +293,18 @@ export function reconcileNativePdfDocuments(
       if (needsTerm && !result.importWarnings.some((warning) => warning.message.includes("unknown holding period")))
         warn(pageIndex, "A capital sale has an unknown holding period and was imported as short-term. Verify it before filing.");
     }
+    const hasSummary = entries.some(({ page }) => page.form1099BSummaries?.some((row) => !row.voided));
+    const hasDetails = entries.some(({ page }) => page.capitalLots?.some((row) => !row.voided));
     for (const pageIndex of mismatches) {
-      const fields = [...(reasons.get(pageIndex) ?? [])].join(", ");
-      warn(pageIndex, `The broker summary and overlapping sale details disagree. Verify ${fields || "totals"} before filing.`);
+      const reasonList = [...(reasons.get(pageIndex) ?? [])];
+      const fields = reasonList.join(", ");
+      const message =
+        reasonList.length === 1 && reasonList[0] === "unresolved Form 8949 category"
+          ? "Capital sale has an unresolved Form 8949 category. Specify form8949Box (A-L), covered: true, or covered: false with reportedOn1099B (true for Box B/E, false for Box C/F) and verify this page before filing."
+          : !hasSummary || !hasDetails
+            ? `Capital sale data has an issue${fields ? ` (${fields})` : ""}. Verify before filing.`
+            : `The broker summary and overlapping sale details disagree. Verify ${fields || "totals"} before filing.`;
+      warn(pageIndex, message);
     }
     for (const pageIndex of rounded) {
       const result = byPage.get(pageIndex);

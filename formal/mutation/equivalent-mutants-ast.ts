@@ -19,6 +19,9 @@ const P9 = "src/tax/form-5329-part9.ts";
 const SCHA = "src/tax/schedule-a.ts";
 const K1QBI = "src/tax/k1-qbi.ts";
 const PRE_NOL = "src/tax/pre-nol-deductions.ts|evaluateNolForAdjustedIncome";
+const APPORTIONMENT_GAP = "src/tax/states/apportionment-input-conflict.ts|apportionmentInputConflict|if ((gap.num < 0n ? -gap.num : gap.num) * 200n <= gap.den) return [];";
+const APPORTIONMENT_SUMMARY = "src/tax/states/apportionment-summary.ts";
+const APPORTIONMENT = "src/tax/states/apportionment.ts";
 
 const SAME_LEN_NULLISH =
   "unreachable: parallel array has the same length as the mapped array with defined elements, so removing the ?? fallback for noUncheckedIndexedAccess is identical at runtime";
@@ -30,6 +33,38 @@ const SORT_SIGN = "Array.prototype.sort only reads the comparator sign";
 
 
 export const EQUIVALENT_MUTANTS_AST: Readonly<Record<string, EquivalenceEntry>> = {
+  [`${APPORTIONMENT}|buildStatePresentation|: creditCents > 0 && fmt|>->>=#1`]:
+    mathEntry("Full-year zero credit returns before the formatter; credit is a sum of strictly positive credit items or zero."),
+  [`${APPORTIONMENT}|calculateApportionedStateReturns|if (state.status === "no_income_tax" && state.formName === null && (input.stateEstimatedPaymentsCents?.[entry.state] ?? 0) > 0) {|input.stateEstimatedPaymentsCents?.[entry.state] ?? 0->input.stateEstimatedPaymentsCents?.[entry.state]#1`]:
+    mathEntry("An absent payment and its zero default both fail the strict positive comparison."),
+  [`${APPORTIONMENT}|calculateApportionedStateReturns|if (!existingRow || entryIndex === undefined) return;|||->&&#1`]:
+    mathEntry("Drafts and their original indices are appended together, and the only caller invokes this function for an existing draft at that index."),
+  [`${APPORTIONMENT}|calculateApportionedStateReturns|if (!recip || !mod) return;|||->&&#1`]:
+    mathEntry("An admitted draft has its reciprocity entry. Without a state module the fallback has zero tax and cannot generate a positive PTET credit or enter recalculation."),
+  [`${APPORTIONMENT}|calculateApportionedStateReturns|for (let draftIdx = 0; draftIdx < drafts.length; draftIdx++) {|<-><=#1`]:
+    mathEntry("The extra iteration reads no draft, so optional chaining yields no state and no confirmed sources; no recalculation runs."),
+  [`${APPORTIONMENT}|calculateApportionedStateReturns|for (let draftIdx = 0; draftIdx < drafts.length; draftIdx++) {|<-><=#2`]:
+    mathEntry("The extra iteration reads no draft or index and is skipped by the unchanged guard."),
+  [`${APPORTIONMENT}|calculateApportionedStateReturns|if (!stateCode || entryIndex === undefined || !priorSources) continue;|||->&&#1`]:
+    mathEntry("For every in-range draft both its state code and original index exist, so the two absent-entry checks are both false."),
+  [`${APPORTIONMENT}|calculateApportionedStateReturns|const freedRefundableCents = rawTotalTaxCents < 0 ? -rawTotalTaxCents : 0;|<-><=#1`]:
+    mathEntry("At zero the alternative produces negative zero only; sumSafeCents adds it to a nonnegative-zero accumulator and yields the same cents."),
+  [`${APPORTIONMENT}|calculateApportionedStateReturns|const freedRefundableCents = rawTotalTaxCents < 0 ? -rawTotalTaxCents : 0;|0->1#1`]:
+    mathEntry("The strict comparison against one differs only at integer zero, where negation has no effect on either cents sum."),
+  [`${APPORTIONMENT}|calculateApportionedStateReturns|!reciprocalFullExempt && (postOstc.statutory?.localWithholdingCents ?? 0) > 0 ? postOstc.statutory?.localWithholdingCents : undefined;|postOstc.statutory?.localWithholdingCents ?? 0->postOstc.statutory?.localWithholdingCents#1`]:
+    mathEntry("Absent withholding and its zero default both fail the strict positive comparison."),
+  [`${APPORTIONMENT}|calculateApportionedStateReturns|!reciprocalFullExempt && (postOstc.statutory?.localWithholdingCents ?? 0) > 0 ? postOstc.statutory?.localWithholdingCents : undefined;|0->1#1`]:
+    mathEntry("When localWithholdingCents is absent, the mutated default makes the condition true, but both branches still return undefined; defined withholding is unchanged."),
+  [`${APPORTIONMENT}|calculateApportionedStateReturns|const wiredExclusion = state.ptetExclusionCents ?? state.lines.find((line) => line.line === "PTET-EXCL")?.amountCents ?? 0;|state.ptetExclusionCents ?? state.lines.find((line) => line.line === "PTET-EXCL")?.amountCents ?? 0->state.ptetExclusionCents ?? state.lines.find((line) => line.line === "PTET-EXCL")?.amountCents#1`]:
+    mathEntry("Absent exclusion and its zero default both fail the strict positive comparison."),
+  [`${APPORTIONMENT}|calculateApportionedStateReturns|const adjPayments = statutoryPaymentsAdjustmentCents ?? state.paymentsAdjustmentCents;|statutoryPaymentsAdjustmentCents ?? state.paymentsAdjustmentCents->statutoryPaymentsAdjustmentCents#1`]:
+    mathEntry("Without a statutory adjustment the base state spread already carries the original payments adjustment, so the conditional spread can only repeat it."),
+  [`${APPORTIONMENT_GAP}|<-><=#1`]: mathEntry("the only newly negated bigint is zero, and -0n equals 0n"),
+  [`${APPORTIONMENT_GAP}|0n->1n#1`]: mathEntry("for a bigint, less than one differs from less than zero only at zero, and -0n equals 0n"),
+  [`${APPORTIONMENT_SUMMARY}|collectConfirmedOstcPtetStates|if (item.creditCents > 0 && (item.entityLevelPtetPaidCents ?? 0) > 0) claimedSources.add(item.otherState);|item.entityLevelPtetPaidCents ?? 0->item.entityLevelPtetPaidCents#1`]:
+    mathEntry(UNDEF_GT_ZERO),
+  [`${APPORTIONMENT_SUMMARY}|mergeApportionedStateWarnings|const excludedCodes = new Set(excludeResidentWarningCodes ?? []);|excludeResidentWarningCodes ?? []->excludeResidentWarningCodes#1`]:
+    mathEntry("Set constructs the same empty set for undefined or null as for an empty array"),
   [`${SIR}|medicareWagesForW2|return w.box5MedicareWagesCents ?? ((w.rrtaCompensationCents ?? 0) > 0 ? 0 : w.box1WagesCents);|w.rrtaCompensationCents ?? 0->w.rrtaCompensationCents#1`]:
     mathEntry(UNDEF_GT_ZERO),
   [`${SIR}|isRrtaOnlyW2|return medicareWagesForW2(w) === 0 && (w.rrtaCompensationCents ?? 0) > 0;|w.rrtaCompensationCents ?? 0->w.rrtaCompensationCents#1`]:
