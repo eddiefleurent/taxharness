@@ -44,12 +44,12 @@ function planChecksSetupForBase(base: string, root: string): ChecksSetupPlan {
   try {
     const changed = changedFilesForBase(base, root);
     if (changed === null) {
-      process.stderr.write(`pr-checks-setup-plan: git diff against ${base} failed; enabling Node and Z3 setup\n`);
+      process.stderr.write(`pr-plan-setup: git diff against ${base} failed; enabling Node and Z3 setup\n`);
       return allChecksSetupPlan();
     }
     return planChecksSetup({ base, changed, root });
   } catch (error) {
-    process.stderr.write(`pr-checks-setup-plan: ${error instanceof Error ? error.message : String(error)}; enabling Node and Z3 setup\n`);
+    process.stderr.write(`pr-plan-setup: ${error instanceof Error ? error.message : String(error)}; enabling Node and Z3 setup\n`);
     return allChecksSetupPlan();
   }
 }

@@ -57,7 +57,7 @@ jobs:
         run: |
           set -euo pipefail
           bun scripts/verify/pr-plan.ts --base "origin/${PR_BASE_REF}" | tee -a "${GITHUB_OUTPUT}"
-          bun scripts/verify/pr-checks-setup-plan.ts --base "origin/${PR_BASE_REF}" | tee -a "${GITHUB_OUTPUT}"
+          bun scripts/verify/pr-plan-setup.ts --base "origin/${PR_BASE_REF}" | tee -a "${GITHUB_OUTPUT}"
 
   pr-check:
     name: PR check (${{ matrix.lane }})
