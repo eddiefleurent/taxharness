@@ -1,7 +1,15 @@
 import type { QuickJSContext, QuickJSHandle } from "quickjs-emscripten-core";
+import { isRecord } from "../../tax/core/guards.js";
 import { GUEST_BRIDGE_SOURCE, MAX_ERROR_CHARS, MAX_ERROR_DETAILS_BYTES } from "./guest-bridge-source.js";
+import {
+  isHostStackOverflowError,
+  MEMORY_LIMIT_ERROR,
+  SCRIPT_FAILED_ERROR,
+  ScriptLimitError,
+  STACK_ERROR_PATTERN,
+  STACK_LIMIT_ERROR,
+} from "./sandbox-guards.js";
 
-export { MAX_ERROR_CHARS };
 export const MAX_SERIALIZE_DEPTH = 64;
 
 export interface GuestBridge {
@@ -40,17 +48,27 @@ export function serializeFromGuest(
   handle: QuickJSHandle,
   maxBytes: number,
   maxDepth: number,
+  isDiscarded: () => boolean,
 ): GuestSerializeResult {
+  if (isDiscarded()) throw new ScriptLimitError(STACK_LIMIT_ERROR);
   if (!bridge) return { ok: false, reason: "vm" };
   const maxBytesHandle = ctx.newNumber(maxBytes);
   const maxDepthHandle = ctx.newNumber(maxDepth);
   let callResult: ReturnType<QuickJSContext["callFunction"]>;
+  let hostStackOverflow = false;
   try {
     callResult = ctx.callFunction(bridge.serializeJson, ctx.undefined, handle, maxBytesHandle, maxDepthHandle);
+  } catch (err) {
+    hostStackOverflow = isHostStackOverflowError(err);
+    if (isDiscarded()) throw new ScriptLimitError(STACK_LIMIT_ERROR);
+    throw err;
   } finally {
-    maxBytesHandle.dispose();
-    maxDepthHandle.dispose();
+    if (!hostStackOverflow && !isDiscarded()) {
+      maxBytesHandle.dispose();
+      maxDepthHandle.dispose();
+    }
   }
+  if (isDiscarded()) throw new ScriptLimitError(STACK_LIMIT_ERROR);
   if (callResult.error) {
     callResult.error.dispose();
     return { ok: false, reason: "vm" };
@@ -71,9 +89,10 @@ export function serializeFromGuest(
     if (tag === "5") return { ok: false, reason: "promise" };
     return { ok: false, reason: "invalid" };
   } catch {
+    if (isDiscarded()) throw new ScriptLimitError(STACK_LIMIT_ERROR);
     return { ok: false, reason: "invalid" };
   } finally {
-    outputHandle.dispose();
+    if (!isDiscarded()) outputHandle.dispose();
   }
 }
 
@@ -102,16 +121,19 @@ export function newGuestError(ctx: QuickJSContext, parse: QuickJSHandle, message
   return error;
 }
 
-export function extractGuestErrorParts(
+function extractGuestErrorParts(
   ctx: QuickJSContext,
   bridge: GuestBridge | undefined,
   errorHandle: QuickJSHandle,
+  isDiscarded: () => boolean,
 ): { ok: true; name: string; message: string; details?: unknown } | { ok: false } {
+  if (isDiscarded()) throw new ScriptLimitError(STACK_LIMIT_ERROR);
   if (!bridge) return { ok: false };
   const maxCharsHandle = ctx.newNumber(MAX_ERROR_CHARS);
   const maxDetailsBytesHandle = ctx.newNumber(MAX_ERROR_DETAILS_BYTES);
   const maxDetailsDepthHandle = ctx.newNumber(MAX_SERIALIZE_DEPTH);
   let callResult: ReturnType<QuickJSContext["callFunction"]>;
+  let hostStackOverflow = false;
   try {
     callResult = ctx.callFunction(
       bridge.extractError,
@@ -121,11 +143,18 @@ export function extractGuestErrorParts(
       maxDetailsBytesHandle,
       maxDetailsDepthHandle,
     );
+  } catch (err) {
+    hostStackOverflow = isHostStackOverflowError(err);
+    if (isDiscarded()) throw new ScriptLimitError(STACK_LIMIT_ERROR);
+    throw err;
   } finally {
-    maxCharsHandle.dispose();
-    maxDetailsBytesHandle.dispose();
-    maxDetailsDepthHandle.dispose();
+    if (!hostStackOverflow && !isDiscarded()) {
+      maxCharsHandle.dispose();
+      maxDetailsBytesHandle.dispose();
+      maxDetailsDepthHandle.dispose();
+    }
   }
+  if (isDiscarded()) throw new ScriptLimitError(STACK_LIMIT_ERROR);
   if (callResult.error) {
     callResult.error.dispose();
     return { ok: false };
@@ -143,21 +172,37 @@ export function extractGuestErrorParts(
     }
     return { ok: false };
   } catch {
+    if (isDiscarded()) throw new ScriptLimitError(STACK_LIMIT_ERROR);
     return { ok: false };
   } finally {
-    outputHandle.dispose();
+    if (!isDiscarded()) outputHandle.dispose();
   }
 }
 
-export function formatGuestLog(ctx: QuickJSContext, bridge: GuestBridge | undefined, handles: QuickJSHandle[], maxChars: number): string {
+export function formatGuestLog(
+  ctx: QuickJSContext,
+  bridge: GuestBridge | undefined,
+  handles: QuickJSHandle[],
+  maxChars: number,
+  isDiscarded: () => boolean,
+): string {
+  if (isDiscarded()) throw new ScriptLimitError(STACK_LIMIT_ERROR);
   if (!bridge || maxChars <= 0) return "";
   const maxCharsHandle = ctx.newNumber(maxChars);
   let callResult: ReturnType<QuickJSContext["callFunction"]>;
+  let hostStackOverflow = false;
   try {
     callResult = ctx.callFunction(bridge.formatLog, ctx.undefined, maxCharsHandle, ...handles.slice(0, maxChars));
+  } catch (err) {
+    hostStackOverflow = isHostStackOverflowError(err);
+    if (isDiscarded()) throw new ScriptLimitError(STACK_LIMIT_ERROR);
+    throw err;
   } finally {
-    maxCharsHandle.dispose();
+    if (!hostStackOverflow && !isDiscarded()) {
+      maxCharsHandle.dispose();
+    }
   }
+  if (isDiscarded()) throw new ScriptLimitError(STACK_LIMIT_ERROR);
   if (callResult.error) {
     callResult.error.dispose();
     return "";
@@ -166,6 +211,39 @@ export function formatGuestLog(ctx: QuickJSContext, bridge: GuestBridge | undefi
   try {
     return ctx.typeof(outputHandle) === "string" ? ctx.getString(outputHandle).slice(0, maxChars) : "";
   } finally {
-    outputHandle.dispose();
+    if (!isDiscarded()) outputHandle.dispose();
   }
+}
+
+function guestErrorMessage(value: unknown, isMemoryFull: boolean): string {
+  const raw = isRecord(value) && typeof value.message === "string" ? value.message : typeof value === "string" ? value : "";
+  const name = isRecord(value) && typeof value.name === "string" ? value.name : "Error";
+  if (/interrupted/i.test(raw)) return "Script stopped at the time limit.";
+  if (/out of memory/i.test(raw) || (isMemoryFull && raw === "")) return MEMORY_LIMIT_ERROR;
+  if (raw === "") return SCRIPT_FAILED_ERROR;
+  const isStackOverflowType = name === "RangeError" || name === "InternalError";
+  if (isStackOverflowType && STACK_ERROR_PATTERN.test(raw)) {
+    return STACK_LIMIT_ERROR;
+  }
+  return `${name}: ${raw}`.slice(0, MAX_ERROR_CHARS);
+}
+
+export function readGuestError(
+  ctx: QuickJSContext,
+  bridge: GuestBridge | undefined,
+  errorHandle: QuickJSHandle,
+  deadline: number,
+  isMemoryFull: boolean,
+  isDiscarded: () => boolean,
+): { message: string; details?: unknown } {
+  if (isDiscarded()) throw new ScriptLimitError(STACK_LIMIT_ERROR);
+  const extracted = extractGuestErrorParts(ctx, bridge, errorHandle, isDiscarded);
+  if (isDiscarded()) throw new ScriptLimitError(STACK_LIMIT_ERROR);
+  if (!extracted.ok) {
+    if (Date.now() > deadline) return { message: "Script stopped at the time limit." };
+    if (isMemoryFull) return { message: MEMORY_LIMIT_ERROR };
+    return { message: SCRIPT_FAILED_ERROR };
+  }
+  const message = guestErrorMessage({ name: extracted.name, message: extracted.message }, isMemoryFull);
+  return extracted.details !== undefined ? { message, details: extracted.details } : { message };
 }

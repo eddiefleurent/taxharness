@@ -2,7 +2,7 @@ import { stateRefundableCreditSummary } from "../../export/filing-plan/filing-pl
 import { form1040LineAliasesFor } from "../../tax/core/index.js";
 import { sumSafeCents } from "../../tax/core/money.js";
 import { calculateReturn } from "../../tax/engine.js";
-import { buildCalculationReceipts, form1040BalanceLines } from "../../tax/index.js";
+import { buildCalculationReceipts, form1040BalanceLines, scheduleTwoPartTwoTaxCents } from "../../tax/index.js";
 import type { ApportionedStateReturn, StateReturnResult } from "../../tax/states/client.js";
 import { compactReceiptBundle, compactReceiptFields } from "./compact-receipts.js";
 import { CROSS_CHECK_TOOL, dispatchCrossCheck } from "./cross-check-tool.js";
@@ -286,7 +286,7 @@ function calculateInput(name: string, rawArgs: unknown, limits?: ComplexityLimit
       childTaxCreditAndOdcCents: f.childTaxCreditAndOdcCents,
       additionalChildTaxCreditCents: f.additionalChildTaxCreditCents,
       scheduleRCreditCents: f.scheduleRCreditCents ?? 0,
-      otherTaxesCents: f.otherTaxesCents,
+      otherTaxesCents: scheduleTwoPartTwoTaxCents(f),
       totalTaxCents: f.totalTaxCents,
       totalWithheldCents: f.totalWithheldCents,
       estimatedPaymentsCents: f.estimatedPaymentsCents,
