@@ -1,8 +1,12 @@
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
+import * as fc from "fast-check";
 import { PDFDocument } from "pdf-lib";
 import { describe, expect, it } from "vitest";
+import { acroformToFiledPacket } from "../../src/export/acroform-to-filed-packet.js";
 import { residentAmendment } from "../../src/export/amendments/state-amendment-resident-maps.js";
+import { residencyFormSourcesForYear } from "../../src/export/states/acroform-packet-residency-sources.js";
+import { OH_IT1040_FIELDS } from "../../src/export/states/oh-field-map.js";
 import { fillStatePlanSpecs, planStatePdfExports, reconcileStateReadback } from "../../src/export/states/state-acroform-registry.js";
 import { STATE_IDENTITY_TAGS_OH_WI } from "../../src/mcp/filer/state-tags-oh-wi.js";
 import type { TaxReturnInputDraft } from "../../src/tax/core/schemas.js";
@@ -389,6 +393,85 @@ describe("2026 Ohio IT 1040 and IT NRC", () => {
       );
       expect(entry.values.warnings.some((message) => message.includes(`${taxYear} IT RE`))).toBe(true);
     }
+  });
+
+  it("imports standalone OH IT 1040 PDFs using year-specific schedule signatures", async () => {
+    const renames2026: Readonly<Record<string, string>> = {
+      SchedA_L12: "SchedA_L13",
+      SchedA_L13: "SchedA_L16",
+      SchedA_L15: "SchedA_L18",
+      SchedA_L16: "SchedA_L19",
+      SchedA_L26: "SchedA_L29",
+      SchedA_L44: "SchedA_L47",
+      SchedA_L47: "SchedA_L50",
+      SchedC_L9: "SchedC_L8",
+      SchedC_L10: "SchedC_L9",
+      SchedC_L11: "SchedC_L10",
+      SchedC_L12: "SchedC_L11",
+      SchedC_L13: "SchedC_L12",
+      SchedC_L36: "SchedC_L35",
+      SchedC_L37: "SchedC_L36",
+      SchedC_L38: "SchedC_L37",
+      SchedC_L39: "SchedC_L38",
+      SchedC_L40: "SchedC_L39",
+      SchedC_L47: "SchedC_L46",
+    };
+    const fieldsForYear = (taxYear: 2025 | 2026) =>
+      Object.values(OH_IT1040_FIELDS).map((name) => (taxYear === 2026 ? (renames2026[name] ?? name) : name));
+    const buildStandalone = async (taxYear: 2025 | 2026, fieldNames: readonly string[], values: Readonly<Record<string, string>>) => {
+      const doc = await PDFDocument.create();
+      doc.setTitle(`Ohio IT 1040 ${taxYear}`);
+      const page = doc.addPage();
+      const form = doc.getForm();
+      for (const name of fieldNames) {
+        const field = form.createTextField(name);
+        field.addToPage(page, { x: 10, y: 10, width: 50, height: 12 });
+        if (values[name] !== undefined) field.setText(values[name]);
+      }
+      return doc.save();
+    };
+
+    const res2026Sig = residencyFormSourcesForYear(2026).find((entry) => entry.key === "oh_it1040")?.signature ?? [];
+    const res2025Sig = residencyFormSourcesForYear(2025).find((entry) => entry.key === "oh_it1040")?.signature ?? [];
+    expect(res2026Sig).toContain("SchedC_L46");
+    expect(res2026Sig).toContain("SchedA_L50");
+    expect(res2026Sig).not.toContain("SchedC_L47");
+    expect(res2025Sig).toContain("SchedC_L47");
+    expect(res2025Sig).not.toContain("SchedC_L46");
+
+    await fc.assert(
+      fc.asyncProperty(
+        fc.constantFrom<2025 | 2026>(2025, 2026),
+        fc.integer({ min: 100, max: 4000 }),
+        fc.integer({ min: 1, max: 2000 }),
+        async (taxYear, ptet, muni) => {
+          const { values } = ohio(false, 0, muni, {
+            taxYear,
+            k1s: [
+              {
+                entityName: "Synthetic LLC",
+                entityType: "P",
+                nonpassiveIncomeCents: 2_000_000,
+                ptetElections: [{ state: "OH", entityPtetPaidCents: ptet * 100, ownerCreditCents: ptet * 100 }],
+              },
+            ],
+          });
+          const expectedFields = fieldsForYear(taxYear);
+          const extracted = await acroformToFiledPacket(await buildStandalone(taxYear, expectedFields, values.text), { taxYear });
+          expect(extracted.ok).toBe(true);
+          if (!extracted.ok) return;
+          const lineOf = (line: string) => extracted.packet.lines.find((row) => row.state === "OH" && row.line === line)?.amountCents;
+          expect(lineOf("1")).toBe(Number(values.text.L1) * 100);
+          expect(lineOf("5")).toBe(Number(values.text.L5) * 100);
+          expect(lineOf("8c")).toBe(Number(values.text.L8C) * 100);
+
+          const otherYear: 2025 | 2026 = taxYear === 2026 ? 2025 : 2026;
+          const wrong = await acroformToFiledPacket(await buildStandalone(taxYear, fieldsForYear(otherYear), values.text), { taxYear });
+          expect(wrong).toEqual({ ok: false, error: "no_recognized_fields" });
+        },
+      ),
+      { numRuns: 8 },
+    );
   });
 
   for (const key of ["oh_it1040", "oh_itnrc"] as const) {
