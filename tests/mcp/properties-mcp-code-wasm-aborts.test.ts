@@ -4,6 +4,7 @@ import * as fc from "fast-check";
 import { newQuickJSWASMModuleFromVariant } from "quickjs-emscripten-core";
 import { describe, expect, it } from "vitest";
 import { executeCode } from "../../src/mcp/sandbox/code-execute.js";
+import { sourceExceedsDepth } from "../../src/mcp/sandbox/source-depth-guard.js";
 import { MCP_LOCAL_SERVER } from "../helpers/mcp-server.js";
 
 const STACK_ERROR = "Script exceeded the stack limit.";
@@ -138,6 +139,25 @@ describe("QuickJS native-depth guards through the worker", () => {
         expect(responses.at(-1)?.result).toBe(42);
       }),
       { numRuns: 2 },
+    );
+  }, 60_000);
+
+  it("allows flat semicolon-free statements without resetting multiline expression depth", async () => {
+    await fc.assert(
+      fc.asyncProperty(
+        fc.integer({ min: 101, max: 160 }),
+        fc.constantFrom("\n", "\r\n", "\u2028", "\u2029", " /*\n*/ "),
+        async (count, newline) => {
+          const expected = Array.from({ length: count }, (_, i) => i);
+          const source = ["const rows = []", ...expected.map((i) => `rows.push(${i})`), "return rows"].join(newline);
+          const [direct, constructed] = await runCases([source, `return Function(${JSON.stringify(source)})();`]);
+          expect(direct?.result).toEqual(expected);
+          expect(constructed?.result).toEqual(expected);
+          expect(sourceExceedsDepth(`return f${`${newline}()`.repeat(count)}`, count - 1)).toBe(true);
+          expect(sourceExceedsDepth(`return x${`${newline}instanceof C`.repeat(count)}`, count - 1)).toBe(true);
+        },
+      ),
+      { numRuns: 6 },
     );
   }, 60_000);
 

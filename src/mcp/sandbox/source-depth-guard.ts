@@ -135,7 +135,10 @@ export function sourceExceedsDepth(source: string, maxDepth: number): boolean {
         lineBreak = false;
         continue;
       }
-      if (lineBreak && !expression && (word === "const" || word === "let" || word === "var")) frame.cost = 0;
+      const infixWord = word === "in" || word === "of" || word === "instanceof";
+      if (lineBreak && !expression && !infixWord && word !== "else" && (frame.close === "" || frame.resume === 3)) {
+        frame.cost = 0;
+      }
       control = word === "if" || word === "while" || word === "for" || word === "with" || word === "switch" || word === "catch";
       statement = word === "else" || word === "do" || word === "try" || word === "finally";
       expression =
@@ -150,9 +153,7 @@ export function sourceExceedsDepth(source: string, maxDepth: number): boolean {
         word === "new" ||
         word === "await" ||
         word === "yield" ||
-        word === "in" ||
-        word === "of" ||
-        word === "instanceof";
+        infixWord;
       if ((control || expression) && ++frame.cost + frame.level > maxDepth) return true;
       block = false;
       lineBreak = false;
