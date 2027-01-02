@@ -68,10 +68,21 @@ export const PROVISIONAL_2026_HTTP_FIXTURES: Record<Provisional2026WarningCode, 
       householdMember65OrOlder: false,
     },
   }),
-  OR_KIDS_CREDIT_2026_ESTIMATE: make2026Body("OR", 2_500_000, childCare),
+  OR_KIDS_CREDIT_2026_ESTIMATE: make2026Body("OR", 2_500_000, {
+    ...childCare,
+    w2s: [{ id: "w1", owner: "primary", employer: "Example Co", state: "OR", box1WagesCents: 2_500_000, box2FedWithheldCents: 300_000 }],
+    earnedIncomeCredit: { qualifyingChildrenCount: 1, meetsAgeAndResidencyRules: false },
+  }),
   OR_MULTNOMAH_PFA_2026_RATE_REVIEW: make2026Body("OR", 30_000_000, {
+    w2s: [{ id: "w1", owner: "primary", employer: "Example Co", state: "OR", box1WagesCents: 30_000_000, box2FedWithheldCents: 8_000_000 }],
     orLocalResidency: { metroShsResident: false, multnomahPfaResident: true },
   }),
-  OR_TAX_TABLES_2026_ESTIMATE: make2026Body("OR", 7_000_000),
-  OR_WFHDC_2026_ESTIMATE: make2026Body("OR", 2_500_000, childCare),
+  OR_TAX_TABLES_2026_ESTIMATE: make2026Body("OR", 7_000_000, {
+    w2s: [{ id: "w1", owner: "primary", employer: "Example Co", state: "OR", box1WagesCents: 7_000_000, box2FedWithheldCents: 1_200_000 }],
+  }),
+  OR_WFHDC_2026_ESTIMATE: make2026Body("OR", 2_500_000, {
+    ...childCare,
+    w2s: [{ id: "w1", owner: "primary", employer: "Example Co", state: "OR", box1WagesCents: 2_500_000, box2FedWithheldCents: 300_000 }],
+    earnedIncomeCredit: { qualifyingChildrenCount: 1, meetsAgeAndResidencyRules: false },
+  }),
 };

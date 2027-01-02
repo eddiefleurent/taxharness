@@ -186,7 +186,45 @@ const PYNR_BALANCE_CHECKS: Partial<Record<BaseOfficialStateTemplateKey, readonly
       when: (_i, _s, r) => r.federal.agiCents >= 0,
     },
   ],
-  ms_80205: [pynrBal(MS_80205_FIELDS.totalPayments30, MS_80205_FIELDS.totalTaxDue25, MS_80205_FIELDS.refund35, MS_80205_FIELDS.totalDue38)],
+  ms_80205: [
+    pynrBal(MS_80205_FIELDS.totalPayments30, MS_80205_FIELDS.totalTaxDue25, MS_80205_FIELDS.refund35, MS_80205_FIELDS.totalDue38),
+    {
+      label: "ms_net_tax",
+      add: [MS_80205_FIELDS.incomeTaxDue20],
+      subtract: [MS_80205_FIELDS.otherCredits21],
+      equals: MS_80205_FIELDS.netIncomeTax22,
+      clampMinZero: true,
+      toleranceCents: 100,
+    },
+    {
+      label: "ms_agi_split",
+      add: [MS_80205_FIELDS.msAgiTaxpayer16A, MS_80205_FIELDS.msAgiSpouse16B],
+      equals: MS_80205_FIELDS.msAgi13a,
+      toleranceCents: 100,
+    },
+    {
+      label: "ms_taxable_a",
+      add: [MS_80205_FIELDS.msAgiTaxpayer16A],
+      subtract: [MS_80205_FIELDS.deductionTaxpayer17A, MS_80205_FIELDS.exemptionsTaxpayer18A],
+      equals: MS_80205_FIELDS.taxableTaxpayer19A,
+      clampMinZero: true,
+      toleranceCents: 100,
+    },
+    {
+      label: "ms_taxable_b",
+      add: [MS_80205_FIELDS.msAgiSpouse16B],
+      subtract: [MS_80205_FIELDS.deductionSpouse17B, MS_80205_FIELDS.exemptionsSpouse18B],
+      equals: MS_80205_FIELDS.taxableSpouse19B,
+      clampMinZero: true,
+      toleranceCents: 100,
+    },
+    {
+      label: "ms_taxable_total",
+      add: [MS_80205_FIELDS.taxableTaxpayer19A, MS_80205_FIELDS.taxableSpouse19B],
+      expectedCents: (_i, s) => s.taxableIncomeCents,
+      toleranceCents: 100,
+    },
+  ],
   nj_1040nr: [
     pynrBal(
       pair(NJ_1040NR_FIELDS.totalPaymentsDollars, NJ_1040NR_FIELDS.totalPaymentsCents),

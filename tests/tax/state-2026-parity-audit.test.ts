@@ -68,17 +68,17 @@ describe("provisional 2026 parameter registry", () => {
 });
 
 describe("2026 credit continuity for OR WFHDC, NY IT-214, and NY STAR", () => {
-  it("computes non-zero 2026 Oregon WFHDC matching 2025 tables and emits OR_WFHDC_2026_ESTIMATE", () => {
+  it("computes confirmed 2026 Oregon WFHDC using 2026 HHS FPL units and suppresses OR_WFHDC_2026_ESTIMATE", () => {
     const extra: Partial<TaxReturnInputDraft> = {
       federalDependentCredits: { dependents: [CHILD_AGE_2] },
       dependentCareExpensesCents: d(6_000),
       dependentCareQualifyingPersons: 1,
     };
-    const r2025 = calculateReturn(baseDraft("OR", 2025, "single", d(25_000), extra));
-    const r2026 = calculateReturn(baseDraft("OR", 2026, "single", d(25_000), extra));
-    expect(lineAmount(r2025, "36")).toBeGreaterThan(0);
-    expect(lineAmount(r2026, "36")).toBe(lineAmount(r2025, "36"));
-    expect(warningCodes(r2026)).toContain("OR_WFHDC_2026_ESTIMATE");
+    const r2025 = calculateReturn(baseDraft("OR", 2025, "single", d(23_500), extra));
+    const r2026 = calculateReturn(baseDraft("OR", 2026, "single", d(23_500), extra));
+    expect(lineAmount(r2025, "36")).toBe(d(4_260));
+    expect(lineAmount(r2026, "36")).toBe(d(4_500));
+    expect(warningCodes(r2026)).not.toContain("OR_WFHDC_2026_ESTIMATE");
     expect(warningCodes(r2025)).not.toContain("OR_WFHDC_2026_ESTIMATE");
   });
 
@@ -133,13 +133,14 @@ describe("2026 provisional parameter warnings across ID, OR, AR, MD, and DC", ()
     expect(warningCodes(idResident2025)).not.toContain("ID_ZERO_TAX_THRESHOLD_2026_ESTIMATE");
   });
 
-  it("emits OR_KIDS_CREDIT_2026_ESTIMATE on Form OR-40 and apportioned returns below or near $32,250", () => {
+  it("suppresses confirmed OR_KIDS_CREDIT_2026_ESTIMATE on Form OR-40 and apportioned returns", () => {
     const withChild = { federalDependentCredits: { dependents: [CHILD_AGE_2] } };
     const belowCap = calculateReturn(baseDraft("OR", 2026, "single", d(25_000), withChild));
-    expect(warningCodes(belowCap)).toContain("OR_KIDS_CREDIT_2026_ESTIMATE");
+    expect(lineAmount(belowCap, "35")).toBe(d(1_050));
+    expect(warningCodes(belowCap)).not.toContain("OR_KIDS_CREDIT_2026_ESTIMATE");
 
     const nearCap = calculateReturn(baseDraft("OR", 2026, "single", d(32_500), withChild));
-    expect(warningCodes(nearCap)).toContain("OR_KIDS_CREDIT_2026_ESTIMATE");
+    expect(warningCodes(nearCap)).not.toContain("OR_KIDS_CREDIT_2026_ESTIMATE");
 
     const farAboveCap = calculateReturn(baseDraft("OR", 2026, "single", d(60_000), withChild));
     expect(warningCodes(farAboveCap)).not.toContain("OR_KIDS_CREDIT_2026_ESTIMATE");
@@ -151,7 +152,7 @@ describe("2026 provisional parameter warnings across ID, OR, AR, MD, and DC", ()
       }),
     );
     const orRow = apportioned.stateReturns!.find((r) => r.code === "OR")!;
-    expect(orRow.warnings.map((w) => w.code)).toContain("OR_KIDS_CREDIT_2026_ESTIMATE");
+    expect(orRow.warnings.map((w) => w.code)).not.toContain("OR_KIDS_CREDIT_2026_ESTIMATE");
 
     const or2025 = calculateReturn(baseDraft("OR", 2025, "single", d(25_000), withChild));
     expect(warningCodes(or2025)).not.toContain("OR_KIDS_CREDIT_2026_ESTIMATE");
@@ -356,7 +357,14 @@ describe("2026 provisional parameter warnings across ID, OR, AR, MD, and DC", ()
       "DC_CHILDLESS_EITC_2026_ESTIMATE",
     );
     expectProvisionalBlocked(baseDraft("ID", 2026, "single", d(70_000), readyExtra), "ID_ZERO_TAX_THRESHOLD_2026_ESTIMATE");
-    expectProvisionalBlocked(baseDraft("OR", 2026, "single", d(70_000), readyExtra), "OR_TAX_TABLES_2026_ESTIMATE");
+    const orConfirmedDraft = baseDraft("OR", 2026, "single", d(70_000), {
+      ...readyExtra,
+      w2s: [{ id: "w1", owner: "primary", employer: "Co", state: "OR", box1WagesCents: d(70_000), box2FedWithheldCents: d(12_000) }],
+    });
+    const orConfirmedResult = calculateReturn(orConfirmedDraft);
+    expect(warningCodes(orConfirmedResult)).not.toContain("OR_TAX_TABLES_2026_ESTIMATE");
+    expect(filingReadiness(orConfirmedDraft, orConfirmedResult).status).toBe("ready");
+    expect(evaluateExportGate(orConfirmedDraft, orConfirmedResult).ok).toBe(true);
     const mdDraft = baseDraft("MD", 2026, "single", d(115_000), {
       ...readyExtra,
       mdCounty: "Montgomery",
@@ -379,24 +387,19 @@ describe("2026 provisional parameter warnings across ID, OR, AR, MD, and DC", ()
     expect(lineAmount(miConfirmedResult, "2")).toBe(d(15_070 + 5_900));
     expect(filingReadiness(miConfirmedDraft, miConfirmedResult).status).toBe("ready");
     expect(evaluateExportGate(miConfirmedDraft, miConfirmedResult).ok).toBe(true);
-    expectProvisionalBlocked(
-      baseDraft("OR", 2026, "single", d(25_000), {
-        ...readyExtra,
-        federalDependentCredits: { dependents: [CHILD_AGE_2] },
-        dependentCareExpensesCents: d(6_000),
-        dependentCareQualifyingPersons: 1,
-      }),
-      "OR_KIDS_CREDIT_2026_ESTIMATE",
-    );
-    expectProvisionalBlocked(
-      baseDraft("OR", 2026, "single", d(25_000), {
-        ...readyExtra,
-        federalDependentCredits: { dependents: [CHILD_AGE_2] },
-        dependentCareExpensesCents: d(6_000),
-        dependentCareQualifyingPersons: 1,
-      }),
-      "OR_WFHDC_2026_ESTIMATE",
-    );
+    const orFamilyConfirmedDraft = baseDraft("OR", 2026, "single", d(25_000), {
+      ...readyExtra,
+      w2s: [{ id: "w1", owner: "primary", employer: "Co", state: "OR", box1WagesCents: d(25_000), box2FedWithheldCents: d(3_000) }],
+      earnedIncomeCredit: { qualifyingChildrenCount: 1, meetsAgeAndResidencyRules: false },
+      federalDependentCredits: { primaryTin: "work_ssn", specialSituations: false, dependents: [CHILD_AGE_2] },
+      dependentCareExpensesCents: d(6_000),
+      dependentCareQualifyingPersons: 1,
+    });
+    const orFamilyConfirmedResult = calculateReturn(orFamilyConfirmedDraft);
+    expect(warningCodes(orFamilyConfirmedResult)).not.toContain("OR_KIDS_CREDIT_2026_ESTIMATE");
+    expect(warningCodes(orFamilyConfirmedResult)).not.toContain("OR_WFHDC_2026_ESTIMATE");
+    expect(filingReadiness(orFamilyConfirmedDraft, orFamilyConfirmedResult).status).toBe("ready");
+    expect(evaluateExportGate(orFamilyConfirmedDraft, orFamilyConfirmedResult).ok).toBe(true);
     const expectedUnconfirmed = ALL_PROVISIONAL_2026_CODES.filter((code) => PROVISIONAL_2026_PARAMS[code].status !== "confirmed").sort();
     expect([...checkedUnconfirmed].sort()).toEqual(expectedUnconfirmed);
 

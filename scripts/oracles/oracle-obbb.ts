@@ -5,18 +5,13 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { z } from "zod";
 import { calculateReturn } from "../../src/tax/engine.js";
-import { normalizeTaxHarness, parseExternalOutput } from "./compare.js";
-import { type ObbbField, obbbDivergenceReason } from "./divergences-obbb.js";
+import { obbbDivergenceReason } from "./divergences-obbb.js";
+import { normalizeTaxHarnessObbb, obbbAmounts, obbbFields } from "./obbb-fields.js";
 import { mapToPolicyEngineObbb } from "./obbb-mapper.js";
 import { generateObbbVectors } from "./obbb-profiles.js";
 
-const fields = ["fiitax", "eitc", "additionalMedicareTax"] as const satisfies readonly ObbbField[];
 const tolerance = 1;
-const money = z
-  .number()
-  .finite()
-  .refine((value) => Number.isSafeInteger(Math.round(value * 100)));
-const supplementRow = z.object({ eitc: money, additionalMedicareTax: money });
+const outputRows = z.array(obbbAmounts.extend({ taxsimid: z.int().positive(), year: z.int(), state: z.int(), siitax: z.number() }));
 
 function pythonOutput(interpreter: string, script: string, inputPath: string): string {
   const bridge = fileURLToPath(new URL(script, import.meta.url));
@@ -78,22 +73,12 @@ function main(): number {
     rmSync(join(out, outputFile), { force: true });
     rmSync(join(out, comparisonFile), { force: true });
   }
-  const raw = (() => {
-    if (values.external !== undefined) return readFileSync(values.external, "utf8");
-    const interpreter = values.python ?? process.env.POLICYENGINE_PYTHON ?? "reports/oracle-venv/bin/python";
-    const rows = parseExternalOutput(pythonOutput(interpreter, "./run_policyengine.py", inputPath));
-    const medicare = z
-      .record(z.string(), money)
-      .parse(JSON.parse(pythonOutput(interpreter, "./run_policyengine_obbb_medicare.py", inputPath)));
-    if (Object.keys(medicare).length !== vectors.length) throw new Error("Unexpected number of PolicyEngine Medicare result IDs");
-    return JSON.stringify(rows.map((row) => ({ ...row, additionalMedicareTax: medicare[row.taxsimid] })));
-  })();
-  const supplements = z.array(supplementRow).parse(JSON.parse(raw));
-  const external = parseExternalOutput(raw).map((row, index) => {
-    const supplement = supplements[index];
-    if (!supplement) throw new Error(`Missing supplemental amounts for taxsimid ${row.taxsimid}`);
-    return { ...row, ...supplement };
-  });
+  const interpreter = values.python ?? process.env.POLICYENGINE_PYTHON ?? "reports/oracle-venv/bin/python";
+  const raw =
+    values.external === undefined
+      ? pythonOutput(interpreter, "./run_policyengine_obbb.py", inputPath)
+      : readFileSync(values.external, "utf8");
+  const external = outputRows.parse(JSON.parse(raw));
   const byId = new Map(external.map((row) => [row.taxsimid, row]));
   if (byId.size !== external.length || byId.size !== vectors.length) {
     throw new Error(
@@ -106,24 +91,38 @@ function main(): number {
     if (!row || row.year !== year || row.state !== 0) {
       throw new Error(`Missing or mismatched PolicyEngine result for taxsimid ${taxsimid} (${year}, federal only)`);
     }
-    const result = calculateReturn(draft);
-    const taxharness = { ...normalizeTaxHarness(result), additionalMedicareTax: result.federal.additionalMedicareTaxCents / 100 };
+    const taxharness = normalizeTaxHarnessObbb(calculateReturn(draft));
     return {
       taxsimid,
       profile,
       year,
       filingStatus: draft.filingStatus,
-      checks: fields.map((field) => {
-        const delta = (Math.round(row[field] * 100) - Math.round(taxharness[field] * 100)) / 100;
-        const difference = { profile, year, field, delta };
-        const reason = Math.abs(delta) > tolerance ? obbbDivergenceReason(difference) : undefined;
-        const status = Math.abs(delta) <= tolerance ? "match" : reason ? "policyengine_divergence" : "unexplained";
-        return { ...difference, taxharness: taxharness[field], policyengine: row[field], status, reason };
-      }),
+      mappingLimitations: [
+        ...(draft.isoBargainElementCents ? ["ISO spread is added to PolicyEngine's computed AMTI; it has no dedicated ISO input."] : []),
+        ...((draft.form8962?.annual?.aptcCents ?? 0) > 0
+          ? ["PolicyEngine computes gross PTC but does not reconcile advance payments or model the repayment cap."]
+          : []),
+        ...(draft.passiveActivities?.some(
+          ({ activityKind, currentIncomeOrLossCents }) => activityKind === "rental" && currentIncomeOrLossCents < 0,
+        )
+          ? ["PolicyEngine receives the raw rental loss; it does not model the Form 8582 special allowance or suspension."]
+          : []),
+      ],
+      checks: obbbFields
+        .filter((field) => field !== "amtExemption" || profile.startsWith("amt_"))
+        .map((field) => {
+          const delta = (Math.round(row[field] * 100) - Math.round(taxharness[field] * 100)) / 100;
+          const difference = { profile, year, field, delta };
+          const reason = Math.abs(delta) > tolerance ? obbbDivergenceReason(difference) : undefined;
+          const status = Math.abs(delta) <= tolerance ? "match" : reason ? "policyengine_divergence" : "unexplained";
+          return { ...difference, taxharness: taxharness[field], policyengine: row[field], status, reason };
+        }),
     };
   });
   const checks = comparisons.flatMap((row) => row.checks);
-  const outliers = checks.filter(({ status }) => status === "unexplained");
+  const outliers = checks
+    .filter(({ status }) => status === "unexplained")
+    .map(({ profile, year, field, taxharness, policyengine, delta }) => ({ profile, year, field, taxharness, policyengine, delta }));
   const summary = {
     profiles: comparisons.length,
     exactProfiles: comparisons.filter(({ checks }) => checks.every(({ delta }) => delta === 0)).length,
