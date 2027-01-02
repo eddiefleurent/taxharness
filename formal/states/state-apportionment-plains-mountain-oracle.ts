@@ -161,7 +161,6 @@ const MT_LATE_EDGE: Record<2024 | 2025 | 2026, { edges: Record<FilingStatus, num
   2026: { edges: { single: 4_750_000, mfs: 4_750_000, mfj: 9_500_000, hoh: 7_125_000 }, topRate: 56_500 },
 };
 
-
 const NC_RATES: Record<TaxYear, bigint> = { 2022: 49_900n, 2023: 47_500n, 2024: 45_000n, 2025: 42_500n, 2026: 39_900n };
 const NC_STD: Record<FilingStatus, number> = { single: 1_275_000, mfj: 2_550_000, hoh: 1_912_500, mfs: 1_275_000 };
 
