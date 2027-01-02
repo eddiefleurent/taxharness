@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { copyFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as fc from "fast-check";
@@ -182,30 +182,32 @@ describe("property: scoped form manifest filtering and fetch-forms flags", () =>
       ].join("\n"),
       { mode: 0o755 },
     );
-    writeFileSync(
-      join(stubDir, "sha256sum"),
-      [
-        "#!/usr/bin/env bash",
-        'case " $* " in',
-        '  *" --check "*)',
-        '    input="$(mktemp)"',
-        '    last=""',
-        '    for arg in "$@"; do last="$arg"; done',
-        '    if [ -f "$last" ]; then',
-        '      printf "FILE:%s\\n" "$last" >> "$SHA_LOG"',
-        '      "$REAL_SHA256SUM" "$@"',
-        "    else",
-        '      cat > "$input"',
-        '      printf "STDIN:%s\\n" "$(tr "\\n" "|" < "$input")" >> "$SHA_LOG"',
-        '      "$REAL_SHA256SUM" "$@" < "$input"',
-        "    fi",
-        '    rc=$?; rm -f "$input"; exit "$rc" ;;',
-        '  *) exec "$REAL_SHA256SUM" "$@" ;;',
-        "esac",
-        "",
-      ].join("\n"),
-      { mode: 0o755 },
-    );
+    if (realSha256sum) {
+      writeFileSync(
+        join(stubDir, "sha256sum"),
+        [
+          "#!/usr/bin/env bash",
+          'case " $* " in',
+          '  *" --check "*)',
+          '    input="$(mktemp)"',
+          '    last=""',
+          '    for arg in "$@"; do last="$arg"; done',
+          '    if [ -f "$last" ]; then',
+          '      printf "FILE:%s\\n" "$last" >> "$SHA_LOG"',
+          '      "$REAL_SHA256SUM" "$@"',
+          "    else",
+          '      cat > "$input"',
+          '      printf "STDIN:%s\\n" "$(tr "\\n" "|" < "$input")" >> "$SHA_LOG"',
+          '      "$REAL_SHA256SUM" "$@" < "$input"',
+          "    fi",
+          '    rc=$?; rm -f "$input"; exit "$rc" ;;',
+          '  *) exec "$REAL_SHA256SUM" "$@" ;;',
+          "esac",
+          "",
+        ].join("\n"),
+        { mode: 0o755 },
+      );
+    }
     writeFileSync(join(stubDir, "pdfinfo"), "#!/usr/bin/env bash\nexit 1\n", { mode: 0o755 });
     writeFileSync(join(stubDir, "pdftotext"), '#!/usr/bin/env bash\ncat "$3"\n', { mode: 0o755 });
 
@@ -221,15 +223,17 @@ describe("property: scoped form manifest filtering and fetch-forms flags", () =>
 
     const scoped = spawnSync("bash", [join(scriptDir, "fetch-forms.sh"), "--year=2025", "--state=nc"], { encoding: "utf8", env: baseEnv });
     expect(scoped.status, scoped.stderr).toBe(0);
-    const scopedBunCalls = spawnSync("cat", [bunLog], { encoding: "utf8" }).stdout;
+    const scopedBunCalls = readFileSync(bunLog, "utf8");
     expect(scopedBunCalls).toContain("--year 2025 --state NC --list state-official");
     expect(scopedBunCalls).toContain("--year 2025 --state NC --list state-amendment");
-    const scopedShaCalls = spawnSync("cat", [shaLog], { encoding: "utf8" }).stdout;
-    expect(scopedShaCalls).toContain("STDIN:");
-    expect(scopedShaCalls).toContain("f1040.pdf");
-    expect(scopedShaCalls).toContain("states/nc_d400.pdf");
-    expect(scopedShaCalls).not.toContain("states/ca_540.pdf");
-    expect(scopedShaCalls).not.toContain("states/ny_it112r.pdf");
+    if (realSha256sum) {
+      const scopedShaCalls = readFileSync(shaLog, "utf8");
+      expect(scopedShaCalls).toContain("STDIN:");
+      expect(scopedShaCalls).toContain("f1040.pdf");
+      expect(scopedShaCalls).toContain("states/nc_d400.pdf");
+      expect(scopedShaCalls).not.toContain("states/ca_540.pdf");
+      expect(scopedShaCalls).not.toContain("states/ny_it112r.pdf");
+    }
 
     writeFileSync(bunLog, "");
     writeFileSync(shaLog, "");
@@ -238,11 +242,13 @@ describe("property: scoped form manifest filtering and fetch-forms flags", () =>
       env: baseEnv,
     });
     expect(noneRun.status, noneRun.stderr).toBe(0);
-    expect(spawnSync("cat", [bunLog], { encoding: "utf8" }).stdout).toContain("--state none --list state-official");
-    const noneShaCalls = spawnSync("cat", [shaLog], { encoding: "utf8" }).stdout;
-    expect(noneShaCalls).toContain("f1040.pdf");
-    expect(noneShaCalls).not.toContain("states/nc_d400.pdf");
-    expect(noneShaCalls).not.toContain("states/ca_540.pdf");
+    expect(readFileSync(bunLog, "utf8")).toContain("--state none --list state-official");
+    if (realSha256sum) {
+      const noneShaCalls = readFileSync(shaLog, "utf8");
+      expect(noneShaCalls).toContain("f1040.pdf");
+      expect(noneShaCalls).not.toContain("states/nc_d400.pdf");
+      expect(noneShaCalls).not.toContain("states/ca_540.pdf");
+    }
 
     writeFileSync(shaLog, "");
     const allFail = spawnSync("bash", [join(scriptDir, "fetch-forms.sh"), "--year", "2025", "--state", "all"], {
@@ -250,7 +256,9 @@ describe("property: scoped form manifest filtering and fetch-forms flags", () =>
       env: baseEnv,
     });
     expect(allFail.status).not.toBe(0);
-    expect(spawnSync("cat", [shaLog], { encoding: "utf8" }).stdout).toContain("FILE:");
+    if (realSha256sum) {
+      expect(readFileSync(shaLog, "utf8")).toContain("FILE:");
+    }
 
     const shasumPath = spawnSync("bash", ["-c", "command -v shasum"], { encoding: "utf8" }).stdout.trim();
     if (shasumPath) {
