@@ -52,6 +52,7 @@ export const SHARED_UI = new Set(
     src/pipeline/multi-account-summary.ts
     src/pipeline/partial-reads-index.ts
     src/pipeline/partial-reads.ts
+    src/pipeline/return-merge-draft-helpers.ts
     src/pipeline/return-merge-schedule-a.ts
     src/pipeline/return-merge.ts
     src/pipeline/same-amount-flow-match.ts

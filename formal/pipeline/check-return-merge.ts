@@ -49,8 +49,8 @@ const RETURN_MERGE_SCHEDULE_A_ANCHORS = [
   "function mergeForm2210(",
   "export function mergeCarryforwardFields(",
   "const form2210 = mergeForm2210(existing.form2210, incoming.form2210);",
-  'const ledgerMerge = mergeCarryoverLedgers(existing.carryoverLedger, incoming.carryoverLedger, { policy: "keep_existing" });',
-  'const vintageMerge = mergeForeignTaxCreditVintages(existing.foreignTaxCreditVintages, incoming.foreignTaxCreditVintages, { policy: "keep_existing" });',
+  'const ledgerMerge = mergeCarryoverLedgers(existing.carryoverLedger, incoming.carryoverLedger, { policy: "keep_existing", reconcileAggregates: true, retainedScalars: effectiveDraft });',
+  'const vintageMerge = mergeForeignTaxCreditVintages(existing.foreignTaxCreditVintages, incoming.foreignTaxCreditVintages, { policy: "keep_existing", ...(effectiveTaxYear !== undefined ? { taxYear: effectiveTaxYear } : {}), existingScalars: effectiveDraft });',
   "export function extractCarryforwardDraft(raw: Readonly<Record<string, unknown>>): CarryforwardDraft {",
 ] as const;
 

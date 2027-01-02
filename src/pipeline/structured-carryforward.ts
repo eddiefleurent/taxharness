@@ -6,7 +6,15 @@ import {
   mergeCarryforwardIntoTaxInput,
 } from "../parsers/index.js";
 import { hydrateCarryovers } from "../tax/carryover-hydration.js";
-import { mergeCarryoverLedgers, mergeForeignTaxCreditVintages, reconcileLedgerAgainstScalars } from "../tax/carryover-merge.js";
+import {
+  CHARITY_AGGREGATE_CONFLICT_WARNING,
+  FTC_SCALAR_CONFLICT_WARNING,
+  FTC_VINTAGE_LIMIT_WARNING,
+  LEDGER_ENTRY_LIMIT_WARNING,
+  mergeCarryoverLedgers,
+  mergeForeignTaxCreditVintages,
+  PASSIVE_AGGREGATE_CONFLICT_WARNING,
+} from "../tax/carryover-merge.js";
 import type { CarryoverLedger } from "../tax/core/index.js";
 import type { FilingStatus, TaxReturnInputDraft, TaxYear } from "../tax/core/schemas.js";
 
@@ -64,7 +72,6 @@ export function mergeCarryforwardExtras(
     extras?.carryoverLedger && (taxYear === undefined || extras.carryoverLedger.sourceYear + 1 === taxYear)
       ? extras.carryoverLedger
       : undefined;
-  let reconciledLedger: CarryoverLedger | undefined;
   if (incomingLedger) {
     const { spouseIraBasisCents, ...scalars } = extractScalarsFromLedger(incomingLedger);
     const spouseAllowed = targetStatus === undefined || targetStatus === "mfj";
@@ -72,23 +79,44 @@ export function mergeCarryforwardExtras(
     const hydrated = hydrateCarryovers(next, extract, { overwrite: false });
     next = hydrated.nextInput;
     for (const w of hydrated.warnings) options?.onWarning?.(w);
-    const reconciled = reconcileLedgerAgainstScalars(incomingLedger, next);
-    reconciledLedger = reconciled.ledger;
-    const hasReconciledContent = reconciled.ledger.entries.length > 0 || reconciled.ledger.expectedDocuments.length > 0;
-    const ledgerToMerge = existing.carryoverLedger !== undefined || hasReconciledContent ? reconciled.ledger : undefined;
-    const ledgerMerge = mergeCarryoverLedgers(existing.carryoverLedger, ledgerToMerge, { policy: "keep_existing" });
+    const ledgerMerge = mergeCarryoverLedgers(existing.carryoverLedger, incomingLedger, {
+      policy: "keep_existing",
+      reconcileAggregates: true,
+      retainedScalars: next,
+    });
     if (ledgerMerge.ledger) {
       next.carryoverLedger = { ...ledgerMerge.ledger, reviewed: ledgerMerge.ledger.reviewed ?? false };
     }
-    if (ledgerMerge.conflicts > 0 || (reconciled.conflictingKinds.length > 0 && existing.carryoverLedger !== undefined)) {
+    if (ledgerMerge.conflicts > 0 && existing.carryoverLedger !== undefined) {
       options?.onWarning?.(conflictWarning(["carryoverLedger"]));
     }
+    for (const warning of ledgerMerge.warnings) {
+      if (
+        warning === LEDGER_ENTRY_LIMIT_WARNING ||
+        warning === CHARITY_AGGREGATE_CONFLICT_WARNING ||
+        warning === PASSIVE_AGGREGATE_CONFLICT_WARNING
+      ) {
+        options?.onWarning?.(warning);
+      }
+    }
   }
-  const vintages = extras?.foreignTaxCreditVintages?.length ? extras.foreignTaxCreditVintages : extractVintagesFromLedger(reconciledLedger);
+  const vintages = extras?.foreignTaxCreditVintages?.length ? extras.foreignTaxCreditVintages : extractVintagesFromLedger(incomingLedger);
   if (vintages.length > 0 && (taxYear === undefined || vintages.every((v) => v.taxYear < taxYear))) {
-    const vintageMerge = mergeForeignTaxCreditVintages(existing.foreignTaxCreditVintages, vintages, { policy: "keep_existing" });
+    const effectiveTaxYear = taxYear ?? existing.taxYear ?? (incomingLedger ? incomingLedger.sourceYear + 1 : undefined);
+    const vintageMerge = mergeForeignTaxCreditVintages(existing.foreignTaxCreditVintages, vintages, {
+      policy: "keep_existing",
+      ...(effectiveTaxYear !== undefined ? { taxYear: effectiveTaxYear } : {}),
+      existingScalars: next,
+    });
     if (vintageMerge.vintages) next.foreignTaxCreditVintages = vintageMerge.vintages;
-    if (vintageMerge.conflicts > 0) options?.onWarning?.(conflictWarning(["foreignTaxCreditVintages"]));
+    if (vintageMerge.conflicts > 0 && (existing.foreignTaxCreditVintages?.length ?? 0) > 0) {
+      options?.onWarning?.(conflictWarning(["foreignTaxCreditVintages"]));
+    }
+    for (const warning of vintageMerge.warnings) {
+      if (warning === FTC_SCALAR_CONFLICT_WARNING || warning === FTC_VINTAGE_LIMIT_WARNING) {
+        options?.onWarning?.(warning);
+      }
+    }
   }
   return next;
 }

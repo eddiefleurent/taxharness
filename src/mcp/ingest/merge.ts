@@ -243,8 +243,12 @@ export function mergeStructuredIngest(
     reconciledLots.supersededIncoming.length;
   const incomingCarryforward = sink.carryforwardTaxInput ?? {};
   const { spouseForm8606: _nonJointSpouseBasis, ...nonJointCarryforward } = incomingCarryforward;
+  const extractedBase = extractCarryforwardDraft(base);
+  const parsedMetaYear = TaxReturnInputSchema.shape.taxYear.safeParse(meta.taxYear);
+  const baseWithYear =
+    extractedBase.taxYear === undefined && parsedMetaYear.success ? { ...extractedBase, taxYear: parsedMetaYear.data } : extractedBase;
   const carryforwardUpdate = mergeCarryforwardFields(
-    extractCarryforwardDraft(base),
+    baseWithYear,
     meta.filingStatus === "mfj" ? incomingCarryforward : nonJointCarryforward,
     (warning) => warnings.push({ filename: warning.filename, message: warning.message }),
   );

@@ -188,7 +188,7 @@ NON_COMPUTATIONAL_ALLOWLIST: frozenset[str] = frozenset({
     "src/tax/carryover-household.ts",
     "src/tax/carryover-hydration.ts",
     "src/tax/carryover-ledger.ts",
-    "src/tax/carryover-merge.ts",
+    "src/tax/carryover-ledger-entries.ts", "src/tax/carryover-merge.ts", "src/tax/carryover-vintage-merge.ts",
     "src/tax/carryover-pass-through.ts",
     "src/tax/pass-through-basis.ts",
     "src/tax/cross-check-1040.ts",
