@@ -178,7 +178,15 @@ export function planCaSchXEntry(
     label: "CA Schedule X",
     values,
     pageIndices: [0],
-    reconcileFields: reconcilePairs(values, [F.amountOwedAmended, F.priorOverpayment, F.priorPaid, F.additionalOwed, F.additionalRefund]),
+    reconcileFields: reconcilePairs(values, [
+      F.amountOwedAmended,
+      F.priorOverpayment,
+      ...(taxYear >= 2026 ? [F.refundAmended] : []),
+      F.priorPaid,
+      F.additionalOwed,
+      ...(taxYear >= 2026 ? [F.refundSubtotal] : []),
+      F.additionalRefund,
+    ]),
     ...(taxYear >= 2026
       ? {
           reconcileLineSums: [

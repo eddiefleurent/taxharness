@@ -12,6 +12,7 @@ import { caScheduleSFieldsForYear } from "../../src/export/states/ca-schedule-s-
 import { NY_IT112R_FIELDS } from "../../src/export/states/ny-it112r-field-map.js";
 import { planStatePdfExports, reconcileStateReadback } from "../../src/export/states/state-acroform-registry.js";
 import { applyFilerToStateDocument } from "../../src/mcp/filer/fields.js";
+import { applyCreditScheduleFiler } from "../../src/mcp/packet/states.js";
 import { TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../src/tax/engine.js";
 import { calculateAmendment } from "../../src/tax/index.js";
@@ -72,6 +73,23 @@ for (const [state, other, key] of [
         expect(() => reconcile(readback)).toThrow(ExportReconciliationError);
         const values = spec.mapFields(input, plan.stateReturn, result, plan.residency);
         expect(applyFieldValuesToDocument(doc, key, values).diagnostics).toEqual([]);
+        if (state === "CA") {
+          expect(
+            applyCreditScheduleFiler(
+              doc,
+              key,
+              {
+                primary: { first: "Jane", last: "Example", ssn: "123456789" },
+                streetAddress: "123 Main St",
+                city: "Sacramento",
+                state: "CA",
+                zip: "95814",
+              },
+              false,
+              2026,
+            ),
+          ).toBe(2);
+        }
         const filled = readFormFieldValues(await PDFDocument.load(await doc.save()));
         const ca = caScheduleSFieldsForYear(2026);
         const credit = state === "CA" ? ca.credit : NY_IT112R_FIELDS.allowableCredit;
@@ -82,6 +100,8 @@ for (const [state, other, key] of [
         expect(typeof stateCredit).toBe("number");
         expect(Number(filled.text[credit])).toBe(Math.round(Number(stateCredit) / 100));
         if (state === "CA") {
+          expect(filled.text["540 Shedule S Form 1001"]).toBe("Jane Example");
+          expect(filled.text["540 Shedule S Form 1002_SSN"]?.replaceAll("-", "")).toBe("123456789");
           expect(filled.text[ca.totalCaIncome]).toBe(filled.text[ca.row1CaIncome]);
           expect(filled.text[ca.totalOtherIncome]).toBe(filled.text[ca.row1OtherIncome]);
         } else {
@@ -145,6 +165,22 @@ it.skipIf(!existsSync(pdfPath("ca_schx")))("fills TY2026 CA Schedule X and rejec
         ),
       ).toBeLessThanOrEqual(1);
       expect(verifyReconciliation(entry, filled)).toBeUndefined();
+      expect(
+        verifyReconciliation(entry, {
+          ...filled,
+          text: {
+            ...filled.text,
+            [fields.refundAmended]: String(dollars(fields.refundAmended) + 10),
+            [fields.line6Total]: String(dollars(fields.line6Total) + 10),
+          },
+        }),
+      ).toMatch(/readback mismatch/);
+      expect(
+        verifyReconciliation(entry, {
+          ...filled,
+          text: { ...filled.text, [fields.refundSubtotal]: String(dollars(fields.refundSubtotal) + 10) },
+        }),
+      ).toMatch(/readback mismatch/);
       filled.text[fields.line3Total] = String(dollars(fields.line3Total) + 10);
       expect(verifyReconciliation(entry, filled)).toMatch(/Line 3 = Lines 1 \+ 2/);
     }),

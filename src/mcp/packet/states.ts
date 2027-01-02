@@ -29,7 +29,7 @@ export interface StatePacketFile {
   isOfficialForm: boolean;
 }
 
-function applyCreditScheduleFiler(doc: PDFDocument, key: string, filer: FilerIdentity, isJoint: boolean, taxYear: number): number {
+export function applyCreditScheduleFiler(doc: PDFDocument, key: string, filer: FilerIdentity, isJoint: boolean, taxYear: number): number {
   const fullName =
     isJoint && filer.spouse
       ? `${filer.primary.first} ${filer.primary.last} & ${filer.spouse.first} ${filer.spouse.last}`
