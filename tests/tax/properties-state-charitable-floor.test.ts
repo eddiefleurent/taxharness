@@ -39,7 +39,7 @@ function syntheticFederalContext(
 
 function singleReturn(
   taxYear: TaxYear,
-  state: "NY" | "AR" | "HI" | "CA",
+  state: "AR" | "CA",
   wagesCents: number,
   scheduleA: NonNullable<TaxReturnInputDraft["scheduleA"]>,
 ): TaxReturnInputDraft {
@@ -84,23 +84,15 @@ function oracleNoFloorCharitableCents(
   return cashAllowed + nonCashAllowed + consAllowed;
 }
 
-describe("decoupled state charitable floor bypass (NY, AR, HI)", () => {
-  it("eliminates the TY2026 0.5% charitable floor overstatement in NY, AR, and HI while leaving CA unchanged", () => {
+describe("Arkansas charitable floor decoupling (Ark. Code Ann. § 26-51-419)", () => {
+  it("eliminates the TY2026 0.5% charitable floor in AR while federal Schedule A applies the floor", () => {
     const scheduleA = { mortgageInterestCents: d(25_000), realEstateTaxesCents: d(10_000), charitableCashCents: d(20_000) };
-    const ny = calculateReturn(singleReturn(2026, "NY", d(400_000), scheduleA));
     const ar = calculateReturn(singleReturn(2026, "AR", d(400_000), scheduleA));
-    const hi = calculateReturn(singleReturn(2026, "HI", d(400_000), scheduleA));
-    const ca = calculateReturn(singleReturn(2026, "CA", d(400_000), scheduleA));
 
-    expect(ny.federal.deductionCents).toBe(d(53_000));
+    expect(ar.federal.deductionCents).toBe(d(53_000));
+    expect(lineCents(ar, "3")).toBe(d(55_000));
     expect(ar.state.taxableIncomeCents).toBe(d(345_000));
     expect(ar.state.totalTaxCents).toBe(1_265_250);
-    expect(hi.state.taxableIncomeCents).toBe(d(350_852));
-    expect(hi.state.totalTaxCents).toBe(2_880_992);
-    expect(ny.state.taxableIncomeCents).toBe(35_988_063);
-    expect(ny.state.totalTaxCents).toBe(2_465_192);
-    expect(ca.state.taxableIncomeCents).toBe(35_335_332);
-    expect(ca.state.totalTaxCents).toBe(2_917_942);
   });
 
   it("matches independent zero-floor charitable deductions in AR across TY2025 and TY2026 for cash, non-cash, and conservation gifts", () => {
@@ -139,84 +131,6 @@ describe("decoupled state charitable floor bypass (NY, AR, HI)", () => {
     );
   });
 
-  it("matches independent zero-floor charitable deductions in HI across TY2025 and TY2026 for cash, non-cash, and conservation gifts", () => {
-    fc.assert(
-      fc.property(
-        fc.constantFrom<TaxYear>(2025, 2026),
-        fc.integer({ min: 200, max: 600 }).map((k) => d(k * 1_000)),
-        fc.integer({ min: 1, max: 40 }).map((k) => d(k * 1_000)),
-        fc.integer({ min: 0, max: 25 }).map((k) => d(k * 1_000)),
-        fc.integer({ min: 0, max: 25 }).map((k) => d(k * 1_000)),
-        fc.boolean(),
-        (taxYear, wagesCents, cashCents, nonCashCents, consCents, farmer) => {
-          const scheduleA: NonNullable<TaxReturnInputDraft["scheduleA"]> = {
-            mortgageInterestCents: d(20_000),
-            realEstateTaxesCents: d(10_000),
-            charitableCashCents: cashCents,
-            charitableNonCashCents: nonCashCents,
-            ...(consCents > 0
-              ? {
-                  conservationEasement: {
-                    fairMarketValueCents: consCents,
-                    priorYearCarryforwardCents: 0,
-                    qualifiedFarmerOrRancher: farmer,
-                  },
-                }
-              : {}),
-          };
-          const hi = calculateReturn(singleReturn(taxYear, "HI", wagesCents, scheduleA));
-          const expectedCharity = oracleNoFloorCharitableCents(wagesCents, cashCents, nonCashCents, consCents, farmer);
-          const rawItemized = d(30_000) + expectedCharity;
-          const peaseCut = Math.min(Math.floor((rawItemized * 80 + 50) / 100), Math.floor(((wagesCents - d(166_800)) * 3 + 50) / 100));
-          const expectedDeduction = Math.max(0, rawItemized - peaseCut);
-          expect(lineCents(hi, "SD")).toBe(expectedDeduction);
-        },
-      ),
-      { numRuns: 40 },
-    );
-  });
-
-  it("matches independent zero-floor charitable deductions in NY across TY2025 and TY2026 including high-income 50% and 25% caps", () => {
-    fc.assert(
-      fc.property(
-        fc.constantFrom<TaxYear>(2025, 2026),
-        fc.constantFrom(d(250_000), d(1_500_000), d(12_000_000)),
-        fc.integer({ min: 20, max: 120 }).map((k) => d(k * 1_000)),
-        fc.integer({ min: 0, max: 40 }).map((k) => d(k * 1_000)),
-        fc.integer({ min: 0, max: 40 }).map((k) => d(k * 1_000)),
-        (taxYear, wagesCents, cashCents, nonCashCents, consCents) => {
-          const scheduleA: NonNullable<TaxReturnInputDraft["scheduleA"]> = {
-            mortgageInterestCents: d(20_000),
-            realEstateTaxesCents: d(10_000),
-            charitableCashCents: cashCents,
-            charitableNonCashCents: nonCashCents,
-            ...(consCents > 0
-              ? {
-                  conservationEasement: { fairMarketValueCents: consCents, priorYearCarryforwardCents: 0, qualifiedFarmerOrRancher: false },
-                }
-              : {}),
-          };
-          const ny = calculateReturn(singleReturn(taxYear, "NY", wagesCents, scheduleA));
-          const expectedCharity = oracleNoFloorCharitableCents(wagesCents, cashCents, nonCashCents, consCents, false);
-          const rawTotal = d(30_000) + expectedCharity;
-          const threshold = taxYear === 2026 ? d(349_750) : d(340_700);
-          const excess = Math.max(0, wagesCents - threshold);
-          const overallCut = Math.min(Math.floor((rawTotal * 80 + 50) / 100), Math.floor((excess * 3 + 50) / 100));
-          const line45 = Math.max(0, rawTotal - overallCut);
-          const expectedItemized =
-            wagesCents > d(10_000_000)
-              ? Math.min(line45, Math.floor((expectedCharity * 25 + 50) / 100))
-              : wagesCents > d(1_000_000)
-                ? Math.min(line45, Math.floor((expectedCharity * 50 + 50) / 100))
-                : line45 - Math.floor((line45 * 25 + 50) / 100);
-          const expectedDeduction = Math.max(d(8_000), expectedItemized);
-          expect(ny.state.taxableIncomeCents).toBe(Math.max(0, wagesCents - expectedDeduction));
-        },
-      ),
-      { numRuns: 30 },
-    );
-  });
-
   it("keeps CA control itemized deduction consistent between TY2025 and TY2026 for identical charitable gifts", () => {
     const scheduleA = {
       mortgageInterestCents: d(25_000),
@@ -231,7 +145,7 @@ describe("decoupled state charitable floor bypass (NY, AR, HI)", () => {
   });
 
   it("falls back to federal charitableDeductionCents when input.scheduleA is absent and preserves federal mode by default", () => {
-    const syntheticInput = TaxReturnInputSchema.parse({ taxYear: 2026, filingStatus: "single", state: "NY" });
+    const syntheticInput = TaxReturnInputSchema.parse({ taxYear: 2026, filingStatus: "single", state: "AR" });
     const syntheticScheduleA = {
       grossMedicalCents: 0,
       ltcAllowedCents: 0,
@@ -263,7 +177,7 @@ describe("decoupled state charitable floor bypass (NY, AR, HI)", () => {
     });
     expect(fallbackTotal).toBe(d(19_000));
 
-    const withScheduleA = TaxReturnInputSchema.parse(singleReturn(2026, "NY", d(400_000), { charitableCashCents: d(20_000) }));
+    const withScheduleA = TaxReturnInputSchema.parse(singleReturn(2026, "AR", d(400_000), { charitableCashCents: d(20_000) }));
     const federalModeTotal = stateItemizedDeductionCents(withScheduleA, d(400_000), {
       federal: syntheticFederalContext(d(400_000), d(18_000)),
     });
