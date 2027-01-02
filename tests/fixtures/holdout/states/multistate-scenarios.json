@@ -1720,8 +1720,8 @@
       ]
     },
     "expected": {
-      "stateReturns.IN.otherStateTaxCreditCents": 178500,
-      "stateReturns.IN.totalTaxCents": 178500,
+      "stateReturns.IN.otherStateTaxCreditCents": 180000,
+      "stateReturns.IN.totalTaxCents": 177000,
       "stateReturns.CA.apportionedTaxBeforeCreditsCents": 345500,
       "stateReturns.CA.otherStateTaxCreditCents": 0,
       "stateReturns.CA.totalTaxCents": 345500

@@ -5,6 +5,7 @@ import type { TaxCalculationResult } from "../../tax/engine.js";
 import type { StateReturnResult } from "../../tax/states/client.js";
 import { resolveIdahoPartYearMonths } from "../../tax/states/move-dates.js";
 import type { FormFieldValues } from "../field-format.js";
+import { hiN15FieldsForYear } from "./hi-n15-fields.js";
 import {
   apportionmentRatioOf,
   isoDateToMmDdYy,
@@ -234,61 +235,10 @@ export function mapId43Fields(
   };
 }
 
-export const HI_N15_FIELDS = {
-  partYearFromDate: "text1",
-  partYearToDate: "text2",
-  partYearMark: "ckbox1.0.0",
-  nonresidentMark: "ckbox1.0.1",
-  singleMark: "CB SINGLE",
-  mfjMark: "CB MFJ",
-  mfsMark: "CB MFS",
-  hohMark: "CB HOH",
-  qssMark: "CB QW",
-  yourself65Mark: "ckbox1.3.0",
-  spouse65Mark: "ckbox1.3.1",
-  exemptions6ab: "6B",
-  dependentsCount: "6C",
-  exemptionsTotalCount: "6E",
-  wagesColA: "7a.0",
-  wagesColB: "7a.1",
-  totalIncomeColA: "20a.0",
-  totalIncomeColB: "20a.1",
-  totalAdjustmentsColA: "34a",
-  totalAdjustmentsColB: "34b",
-  agiColA: "35a",
-  agiColB: "35b",
-  federalAgi36: "36",
-  hiAgiRatio: "37",
-  itemized39: "39",
-  standardFull40a: "40a",
-  standardProrated40b: "40b",
-  afterDeduction41: "41",
-  blindYourselfMark: "ckbx42.0",
-  blindSpouseMark: "ckbx42.1",
-  exemptionFull42a: "42a",
-  exemptionProrated42b: "42b",
-  taxableIncome43: "43",
-  tax44: "44",
-  taxRateScheduleMark: "ckbxTax2",
-  foodExcise45: "45",
-  cdcc47: "47",
-  scheduleCrRefundable49: "49",
-  totalRefundable50: "50",
-  adjustedTaxLiability51: "51",
-  nonrefundableCredits52: "52",
-  balance53: "53",
-  withholding54: "54",
-  estimatedPayments55: "55",
-  totalPayments58: "58",
-  overpaid59: "59",
-  line62: "62",
-  appliedNextYear63: "63",
-  refund64a: "64a",
-  amountOwed65: "65",
-  paymentAmount66: "66",
-} as const;
+export { HI_N15_FIELDS } from "./hi-n15-fields.js";
 
-const HI_STD_2025: Record<string, number> = { single: 440_000, mfs: 440_000, hoh: 642_400, mfj: 880_000 };
+const HI_STD_2025 = { single: 440_000, mfs: 440_000, hoh: 642_400, mfj: 880_000 };
+const HI_STD_2026 = { single: 800_000, mfs: 800_000, hoh: 1_200_000, mfj: 1_600_000 };
 
 export function mapHiN15Fields(
   input: TaxReturnInputDraft,
@@ -296,7 +246,8 @@ export function mapHiN15Fields(
   r: TaxCalculationResult,
   residency?: StateResidency,
 ): FormFieldValues {
-  const F = HI_N15_FIELDS;
+  const F = hiN15FieldsForYear(input.taxYear);
+  const is2026OrLater = (input.taxYear ?? 0) >= 2026;
   const joint = isJoint(input);
   const qss = isQss(input);
   const partYear = residency?.residency === "part_year";
@@ -316,13 +267,14 @@ export function mapHiN15Fields(
   const fullExCents = totalEx * 114_400;
   const proratedEx = Math.min(totalProratedDedEx, mulRateHalfUp(fullExCents, ratioPct, 100));
   const proratedDed = Math.max(0, sumSafeCents([totalProratedDedEx, -proratedEx]));
-  const fullStdCents = HI_STD_2025[input.filingStatus ?? "single"] ?? 440_000;
+  const standardDeduction = is2026OrLater ? HI_STD_2026 : HI_STD_2025;
+  const fullStdCents = standardDeduction[input.filingStatus ?? "single"] ?? standardDeduction.single;
   const afterDed41 = Math.max(0, sumSafeCents([hiAgiB, -proratedDed]));
   const ostc = otherStateCreditCentsOf(s);
   const ptet = ptetCreditExportAmounts(
     s,
     ostc,
-    `HI_N15_PTET_BUNDLED: Hawaii Pass-Through Entity Tax credit of $${w(s.ptetCreditAppliedCents ?? 0)} is included in Line 52 nonrefundable credits (Schedule CR) on this Form N-15 PDF export; attach Schedule CR before filing.`,
+    `HI_N15_PTET_BUNDLED: Hawaii Pass-Through Entity Tax credit of $${w(s.ptetCreditAppliedCents ?? 0)} is included in Line ${F.nonrefundableCredits52} nonrefundable credits (Schedule CR) on this Form N-15 PDF export; attach Schedule CR before filing.`,
   );
   const refundableExcess = s.refundableCreditsCents ?? 0;
   const tax44 = sumSafeCents([ptet.prePtetTaxCents, ostc]);
@@ -383,6 +335,10 @@ export function mapHiN15Fields(
     [F.blindSpouseMark]: joint && input.spouseBlind === true ? "X" : "",
     [F.taxRateScheduleMark]: "X",
   };
+  if (is2026OrLater) {
+    text["43"] = "0";
+    text["44"] = w(proratedEx);
+  }
   if (partYear) {
     const start = isoDateToMmDdYy(residency?.startDate);
     const end = isoDateToMmDdYy(residency?.endDate);
@@ -390,8 +346,15 @@ export function mapHiN15Fields(
     if (end) text[F.partYearToDate] = end.replaceAll("-", "");
   }
   const warnings: string[] = ptet.warning ? [ptet.warning] : [];
+  if (is2026OrLater && (input.obbbDeductions?.qualifiedTipsCents ?? 0) > 0) {
+    warnings.push(
+      "HI_N15_TIPS_DEDUCTION_MANUAL: Qualified tips deduction (Form N-15 Line 43, Act 35) is not yet modeled by the engine; verify Lines 43, 44, and 45 with the Form N-15 instructions worksheet before filing.",
+    );
+  }
   if (statePaymentsTotal(s) !== sumSafeCents([totalPayments58, refundableExcess])) {
-    warnings.push("HI_N15_CREDITS_BUNDLED: Verify Hawaii refundable credits on Lines 45-50 before filing.");
+    warnings.push(
+      `HI_N15_CREDITS_BUNDLED: Verify Hawaii refundable credits on Lines ${F.foodExcise45}-${F.totalRefundable50} before filing.`,
+    );
   }
   return { text, checkboxes: {}, warnings };
 }

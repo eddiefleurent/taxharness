@@ -204,7 +204,6 @@ function form8606Line1Warnings(input: TaxReturnInput, includesSpouse: boolean): 
       warnings.push({
         code: "FORM_8606_LINE1_EXCEEDS_IRA_LIMIT",
         message: `${label} Form 8606 Line 1 nondeductible contributions (${formatUsd(line1Cents)}) exceed the ${input.taxYear} IRA annual limit (${formatUsd(cap)}). Move prior-year basis to priorBasisCents (Line 2) or confirm the amount.`,
-        target: { section: "review-section-breaks" },
       });
     }
   };

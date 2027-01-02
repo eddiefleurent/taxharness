@@ -17,11 +17,11 @@ function dcDraft(filingStatus: FilingStatus, wagesDollars: number): TaxReturnInp
 }
 
 describe("DC 2026 standard deduction confirmed by OTR Notice of Oct. 1, 2026 Tax Changes", () => {
-  it("registers the entry as confirmed with an official .gov citation and no unconfirmed DC 2026 entries", () => {
+  it("registers DC standard deduction as confirmed with an official .gov citation while tracking only carried-over childless EITC as unconfirmed", () => {
     const entry = PROVISIONAL_2026_PARAMS.DC_STANDARD_DEDUCTION_2026_ESTIMATE;
     expect(entry.status).toBe("confirmed");
     expect(entry.sourceCitation).toContain("https://otr.cfo.dc.gov/");
-    expect(unconfirmedProvisionalParamsFor("DC", 2026)).toEqual([]);
+    expect(unconfirmedProvisionalParamsFor("DC", 2026).map((param) => param.code)).toEqual(["DC_CHILDLESS_EITC_2026_ESTIMATE"]);
   });
 
   it.each(["single", "mfs", "hoh", "mfj"] as const)(

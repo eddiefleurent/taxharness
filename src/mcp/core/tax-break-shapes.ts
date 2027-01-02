@@ -22,7 +22,7 @@ const hintCache = new Map<string, TaxBreakPatchHint | null>();
 
 const DEFAULTED_CLAIM_FIELDS: Readonly<Record<string, readonly string[]>> = {
   saversCredit: ["primary.contributionsCents"],
-  hsa: ["directContributionsCents"],
+  hsa: ["coverage", "directContributionsCents"],
   nyRealPropertyTaxCredit: ["rentPaidCents", "propertyTaxesPaidCents"],
   seRetirement: ["planType", "employerContributionCents", "employeeDeferralCents"],
   seHealthInsurance: ["premiumsPaidCents"],

@@ -3,7 +3,7 @@ import type { StateResidency, TaxReturnInputDraft } from "../../tax/core/schemas
 import type { TaxCalculationResult } from "../../tax/engine.js";
 import type { StateReturnResult } from "../../tax/states/client.js";
 import type { FormFieldValues } from "../field-format.js";
-import { MO_MO1040_FIELDS, mapMoMo1040Fields, moFederalTaxPercent } from "./mo-field-map.js";
+import { mapMoMo1040Fields, mo1040FieldsForYear, moFederalTaxPercent } from "./mo-field-map.js";
 import {
   iaPyNrLines,
   ksPyNrDeductionLines,
@@ -75,7 +75,7 @@ export function mapMoMo1040FieldsPyNr(
   residency?: StateResidency,
 ): FormFieldValues {
   const base = mapMoMo1040Fields(input, s, r);
-  const F = MO_MO1040_FIELDS;
+  const F = mo1040FieldsForYear(input.taxYear);
   const { fullTaxable, pensionSsExemption, totalDeductions, subtotal } = moPyNrIntermediateLines(input, s, r);
   const moAgi = pynrAllSourcesIncomeCents(s, r);
   const fullTax = stateLineCents(s, "Full") ?? s.totalTaxCents;

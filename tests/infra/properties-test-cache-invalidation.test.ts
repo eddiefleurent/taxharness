@@ -97,7 +97,7 @@ describe("test cache invalidation scope", () => {
     write(root, fixture, 'import { readFileSync } from "node:fs"; readFileSync(new URL("./fixtures/input.txt", import.meta.url));');
     const keys = (PATH: string) => computeTestKeys([scan, tool, fixture], { cwd: root, env: { PATH } });
     expect(keys("/bin").get(tool)).not.toBe(keys("/other").get(tool));
-    for (const dir of ["tests/fixtures", "scripts", "formal", "migrations", "public", "calculators", "privacy", "refunds", "terms"]) {
+    for (const dir of ["tests/fixtures", "scripts", "formal", "docs", ".agents"]) {
       write(root, `${dir}/input.txt`, "before");
       const before = keys("/bin");
       write(root, `${dir}/input.txt`, "after");

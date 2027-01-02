@@ -1,0 +1,53 @@
+name: Set up Poppler (pdftotext)
+description: Restores cached poppler-utils .deb archives and installs pdftotext with an apt-get fallback.
+
+runs:
+  using: composite
+  steps:
+    - name: Detect Ubuntu release for Poppler cache key
+      id: os-release
+      shell: bash
+      run: |
+        set -euo pipefail
+        version_id="unknown"
+        if [ -r /etc/os-release ]; then
+          version_id="$(. /etc/os-release && printf '%s' "${VERSION_ID:-unknown}")"
+        fi
+        echo "version_id=${version_id}" >> "$GITHUB_OUTPUT"
+
+    - name: Cache Poppler packages
+      id: poppler-cache
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ runner.temp }}/poppler-debs
+        key: poppler-debs-${{ runner.os }}-${{ runner.arch }}-${{ steps.os-release.outputs.version_id }}
+
+    - name: Install Poppler (pdftotext)
+      shell: bash
+      env:
+        CACHE_HIT: ${{ steps.poppler-cache.outputs.cache-hit }}
+        CACHE_DIR: ${{ runner.temp }}/poppler-debs
+      run: |
+        set -euo pipefail
+        if command -v pdftotext >/dev/null 2>&1; then
+          exit 0
+        fi
+        mkdir -p "$CACHE_DIR"
+        shopt -s nullglob
+        if [ "$CACHE_HIT" = "true" ]; then
+          debs=("$CACHE_DIR"/*.deb)
+          if [ "${#debs[@]}" -gt 0 ] && sudo dpkg -i "${debs[@]}" && command -v pdftotext >/dev/null 2>&1; then
+            exit 0
+          fi
+          sudo apt-get update
+          sudo apt-get install -y -f poppler-utils
+          exit 0
+        fi
+        sudo apt-get update
+        sudo apt-get install -y --download-only -o "Dir::Cache::archives=${CACHE_DIR}" poppler-utils
+        sudo rm -rf "${CACHE_DIR}/lock" "${CACHE_DIR}/partial"
+        debs=("$CACHE_DIR"/*.deb)
+        if [ "${#debs[@]}" -gt 0 ] && sudo dpkg -i "${debs[@]}" && command -v pdftotext >/dev/null 2>&1; then
+          exit 0
+        fi
+        sudo apt-get install -y -f poppler-utils

@@ -2,10 +2,12 @@ import { roundToWholeDollarsCents as round, sumSafeCents } from "../../tax/core/
 import { AL_FORM40_FIELDS, mapAlForm40Fields, mapHiN11Fields } from "../states/al-hi-field-maps.js";
 import { ID_40_FIELDS, mapId40Fields } from "../states/id-dc-mt-field-maps.js";
 import { mapLaIt540Fields } from "../states/la-ky-or-field-maps.js";
-import { mapNe1040nFields, NE_1040N_FIELDS } from "../states/ne-ky-in-field-maps.js";
+import { ne1040nFieldForYear, ne1040nFieldsForYear } from "../states/ne-1040n-field-names.js";
+import { mapNe1040nFields } from "../states/ne-ky-in-field-maps.js";
 import { otherStateCreditCentsOf, stateLineCents, wholeDollarDigits as w } from "../states/state-field-map-kit.js";
 import { AR_AR1000F_FIELDS, mapArAr1000fFields } from "../states/ut-ar-field-maps.js";
 import { mapUtTc40Fields, UT_TC40_FIELDS } from "../states/ut-ia-ks-field-maps.js";
+import { neAmendmentLineSumsForYear } from "./state-amendment-line-sums.js";
 import { mandatoryPagesOf, STATE_AMENDMENT_PAGE_MANIFESTS } from "./state-amendment-page-manifests.js";
 import type { StateAmendmentPlanArgs } from "./state-amendment-resident-maps.js";
 import {
@@ -339,8 +341,10 @@ export function planLaAlArUtIdHiNeAmendment(args: StateAmendmentPlanArgs): Offic
 
   if (code === "NE") {
     const v = mapNe1040nFields(input, s, after);
-    const F = NE_1040N_FIELDS;
-    const A = NE_1040N_AMENDED_FIELDS;
+    const F = ne1040nFieldsForYear(input.taxYear);
+    const { priorPaid, priorOverpayment, ...A } = NE_1040N_AMENDED_FIELDS;
+    const paidField = ne1040nFieldForYear(priorPaid, input.taxYear);
+    const overpaymentField = ne1040nFieldForYear(priorOverpayment, input.taxYear);
     const taxAfterCredits35 = parseWholeDollarsCents(v.text[F.taxAfterCredits]);
     const basePayments = sumPrinted(v.text, [
       F.withholdingW2,
@@ -368,9 +372,9 @@ export function planLaAlArUtIdHiNeAmendment(args: StateAmendmentPlanArgs): Offic
       [A.nolCarrybackRadio]: "No",
     };
     Object.assign(v.text, {
-      [A.priorPaid]: w(paid),
+      [paidField]: w(paid),
       [F.totalPayments]: w(totalPayments53),
-      [A.priorOverpayment]: w(prior),
+      [overpaymentField]: w(prior),
       [F.actualTaxPaid]: w(actualPaid55),
       [F.amountOwed]: w(due59),
       [F.overpayment]: w(overpaid60),
@@ -382,12 +386,12 @@ export function planLaAlArUtIdHiNeAmendment(args: StateAmendmentPlanArgs): Offic
         "ne_1040n",
         "NE Form 1040N (Amended)",
         v,
-        [A.priorPaid, F.totalPayments, A.priorOverpayment, F.actualTaxPaid, F.amountOwed, F.overpayment, F.refund, A.explanation],
+        [paidField, F.totalPayments, overpaymentField, F.actualTaxPaid, F.amountOwed, F.overpayment, F.refund, A.explanation],
         [A.amendedCheckbox, ...checkedReasons],
-        RESIDENT_SHA256.ne_1040n ?? "",
+        input.taxYear === 2026 ? "eb3b5a314d6acbcac2355cf16bbc21e097e8d186997709ba238f60e86dbbeda4" : (RESIDENT_SHA256.ne_1040n ?? ""),
         [0, 1, 2],
         undefined,
-        RESIDENT_AMENDMENT_LINE_SUMS.NE,
+        neAmendmentLineSumsForYear(input.taxYear),
       ),
     ];
   }

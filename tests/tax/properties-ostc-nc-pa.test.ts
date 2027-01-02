@@ -5,6 +5,14 @@ import { runProperty } from "../helpers/property-harness.js";
 
 const WHOLE_DOLLAR = "wholeDollar" as const;
 
+function oraclePaFlatTax(incomeCents: number, mode: "cents" | "wholeDollar"): number {
+  if (incomeCents <= 0) return 0;
+  const num = BigInt(incomeCents) * 307n;
+  const den = 10_000n;
+  if (mode === "wholeDollar") return Number(((num + (den * 100n) / 2n) / (den * 100n)) * 100n);
+  return Number((num + den / 2n) / den);
+}
+
 function ncWithSc(opts: {
   wagesCents: number;
   scWagesCents: number;
@@ -119,6 +127,61 @@ describe("PA Schedule G-L distinct-source ledger", () => {
         const bound = Math.round((10_000_000 * 307) / 10_000 / 100) * 100;
         expect(pa.otherStateTaxCreditCents).toBeLessThanOrEqual(bound);
         expect(pa.otherStateTaxCreditCents).toBeGreaterThanOrEqual(0);
+      },
+    });
+  });
+
+  it("matches explicit doubleTaxedIncomeCents in the default multi-state path across rounding modes", () => {
+    runProperty({
+      name: "PA default-path flat-rate OSTC matches explicit path",
+      runs: 40,
+      baseSeed: 0x5041_4446,
+      generate: (rng) => {
+        const wagesCents = rng.cents(60_000, 200_000);
+        const maSource = rng.int(1_000_000, Math.floor(wagesCents / 2));
+        return {
+          roundingMode: rng.pick(["cents", "wholeDollar"] as const),
+          wagesCents,
+          maSource,
+          nySource: rng.int(1_000_000, wagesCents - maSource),
+        };
+      },
+      check: ({ roundingMode, wagesCents, maSource, nySource }) => {
+        const base: TaxReturnInputDraft = {
+          taxYear: 2025,
+          filingStatus: "single",
+          roundingMode,
+          state: "PA",
+          w2s: [{ id: "w", owner: "primary", employer: "Synthetic", state: "PA", box1WagesCents: wagesCents, box2FedWithheldCents: 0 }],
+        };
+        const nr = [
+          { state: "MA" as const, residency: "nonresident" as const, stateSourceIncomeCents: maSource },
+          { state: "NY" as const, residency: "nonresident" as const, stateSourceIncomeCents: nySource },
+        ];
+        const defRes = calculateReturn({ ...base, partYearStates: [{ state: "PA", residency: "full_year" }, ...nr] });
+        const expRes = calculateReturn({
+          ...base,
+          partYearStates: [
+            { state: "PA", residency: "full_year" },
+            ...nr.map((s) => ({ ...s, doubleTaxedIncomeCents: s.stateSourceIncomeCents })),
+          ],
+        });
+        const paDef = defRes.stateReturns!.find((r) => r.code === "PA")!;
+        const paExp = expRes.stateReturns!.find((r) => r.code === "PA")!;
+        const totalFlatCap = oraclePaFlatTax(paDef.taxableIncomeCents, roundingMode);
+        let [remTax, remFlat, expected] = [paDef.apportionedTaxBeforeCreditsCents, totalFlatCap, 0];
+        for (const s of nr) {
+          const otherTax = defRes.stateReturns!.find((r) => r.code === s.state)!.apportionedTaxBeforeCreditsCents;
+          const cap = oraclePaFlatTax(Math.min(s.stateSourceIncomeCents, paDef.taxableIncomeCents), roundingMode);
+          const credit = Math.min(cap, otherTax, remTax, remFlat);
+          remTax -= credit;
+          remFlat -= credit;
+          expected += credit;
+        }
+        expect(paDef.otherStateTaxCreditCents).toBe(expected);
+        expect(paDef.otherStateTaxCreditCents).toBe(paExp.otherStateTaxCreditCents);
+        expect(paDef.otherStateTaxCreditCents).toBeLessThanOrEqual(totalFlatCap);
+        expect(defRes.invariants).toEqual([]);
       },
     });
   });

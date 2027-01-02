@@ -110,6 +110,12 @@ def _with_credits():
               {code: dict(worldwide=80_000) for code in ("CO", "UT")}, wages=100_000,
               input=dict(w2s=[dict(id=code, owner="primary", employer="Fixture", state=code, box1WagesCents=50_000,
                                    box2FedWithheldCents=0, box17StateWithheldCents=0) for code in ("CO", "UT")])),
+        *(_case(f"in-ca-flat-{label}",
+                [_entry("IN"), _entry("CA", "nonresident", stateSourceIncomeCents=50_000)],
+                {"IN": dict(state=dict(taxableIncomeCents=100_000, totalTaxCents=5_000)),
+                 "CA": dict(state=dict(totalTaxCents=4_000))},
+                primary="IN", hsaDeduction=hsa)
+          for label, hsa in (("direct", 0), ("hsa-fallback", 20_000), ("hsa-rounding", 40))),
     ]
 
 

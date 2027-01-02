@@ -1,6 +1,7 @@
 import { isPrimaryAtLeastAge, isSpouseAtLeastAge } from "../../tax/core/index.js";
 import type { StateResidency, TaxReturnInputDraft } from "../../tax/core/schemas.js";
 import type { RadioFieldValue } from "../field-format.js";
+import { dePitResFieldForYear } from "./de-acroform-fields.js";
 
 type ResolvedFilingStatus = "single" | "mfj" | "mfs" | "hoh" | "qss";
 
@@ -142,9 +143,17 @@ export function dePitResRadios(
   refundableExcessCents: number,
 ): Record<string, RadioFieldValue> {
   return {
-    filingStatusRadio: mapStatus(input, { single: "SINGLE", mfj: "JOINT", mfs: "MFS", hoh: "HOH", qss: "SINGLE" }),
+    [dePitResFieldForYear("filingStatusRadio", input.taxYear)]: mapStatus(input, {
+      single: "SINGLE",
+      mfj: "JOINT",
+      mfs: "MFS",
+      hoh: "HOH",
+      qss: "SINGLE",
+    }),
     ln20DeductionType: itemizing ? "ITEMIZED" : "STANDARD",
-    ...(eitcTotalCents > 0 ? { eitcRefundable: refundableExcessCents > 0 ? "REFUNDABLE" : "NONREFUNDABLE" } : {}),
+    ...(eitcTotalCents > 0
+      ? { [dePitResFieldForYear("eitcRefundable", input.taxYear)]: refundableExcessCents > 0 ? "REFUNDABLE" : "NONREFUNDABLE" }
+      : {}),
   };
 }
 
@@ -184,13 +193,6 @@ export function ne1040nRadios(input: TaxReturnInputDraft, residency?: StateResid
   if (joint && isSpouseAtLeastAge(input, 65)) radios["2a_Spouse_65 or older"] = "Choice8";
   if (joint && input.spouseBlind === true) radios["2a_Spouse_Blind"] = "Choice9";
   return radios;
-}
-
-export function orFilingStatusRadios(
-  fieldName: "or-40_p1_33" | "or-40_p2_1" | "or-40_n_p1_35",
-  input: TaxReturnInputDraft,
-): Record<string, RadioFieldValue> {
-  return { [fieldName]: mapStatus(input, { single: "Choice1", mfj: "Choice2", mfs: "Choice3", hoh: "Choice4", qss: "Choice5" }) };
 }
 
 export function me1040meRadios(

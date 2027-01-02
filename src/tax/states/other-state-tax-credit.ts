@@ -21,6 +21,7 @@ import {
 } from "./ostc-income-share.js";
 import { EXCISE_ONLY_OSTC_EXCLUDED_SOURCES, flatRateForYear, OSTC_RULES } from "./ostc-rules.js";
 import { hasWageReciprocity, isReverseCreditPair } from "./other-state-credit-warnings.js";
+import { resolveOutOfStatePtetForOstc } from "./ptet-settlement.js";
 import type { FilingStateCode, OtherStateTaxCreditItem, StateFederalContext } from "./types.js";
 
 export { hasInvestmentOrPassiveIncome, isWageOnlyIncome };
@@ -98,6 +99,8 @@ function evaluateOstcPair(
   let claimingTaxOnOverlap: number;
   let otherTaxOnOverlap: number;
   let overlapRatio: number;
+  let appliedFlatRate: Rational | undefined;
+  let flatRateOverlapFallback = false;
 
   if (explicit.doubleTaxedIncomeCents !== undefined) {
     const doubleTaxed = explicit.doubleTaxedIncomeCents;
@@ -122,6 +125,7 @@ function evaluateOstcPair(
     }
     if (flatRate !== undefined) {
       claimingTaxOnOverlap = math.applyRationalRate(Math.min(doubleTaxed, claimingRow.taxableIncomeCents), flatRate.num, flatRate.den);
+      appliedFlatRate = flatRate;
     }
     if (borderStateWorksheetApplies(rule, claimingRow, otherRow, doubleTaxed, input, federal, residents.length, nonresidents.length)) {
       claimingTaxOnOverlap = claimingRow.apportionedTaxBeforeCreditsCents;
@@ -129,14 +133,36 @@ function evaluateOstcPair(
     }
   } else {
     if (ratioOverlap.num <= 0n) return;
-    const incomeOnFormCents = formIncomeCents(claimingRow, otherRow, rule, math);
-    claimingTaxOnOverlap =
-      incomeOnFormCents === undefined
-        ? taxOnOverlapCents(claimingRow, ratioOverlap, math)
-        : claimingTaxOnIncomeCents(claimingRow, otherRow.entry.state, incomeOnFormCents, rule, input.taxYear, federal, math);
+    const incomeOnFormCents = formIncomeCents(claimingRow, otherRow, rule, math, eligiblePtetCents);
+    if (incomeOnFormCents === undefined) {
+      claimingTaxOnOverlap = taxOnOverlapCents(claimingRow, ratioOverlap, math);
+      flatRateOverlapFallback = flatRate !== undefined && claimingRow.entry.residency === "full_year";
+    } else if (flatRate !== undefined) {
+      claimingTaxOnOverlap = math.applyRationalRate(
+        Math.min(incomeOnFormCents, claimingRow.taxableIncomeCents),
+        flatRate.num,
+        flatRate.den,
+      );
+      appliedFlatRate = flatRate;
+    } else {
+      claimingTaxOnOverlap = claimingTaxOnIncomeCents(
+        claimingRow,
+        otherRow.entry.state,
+        incomeOnFormCents,
+        rule,
+        input.taxYear,
+        federal,
+        math,
+      );
+    }
     otherTaxOnOverlap =
       explicitTaxPaid ?? Math.max(0, sumSafeCents([taxOnOverlapCents(otherRow, ratioOverlap, math), ptetNetAdjustmentCents]));
-    overlapRatio = Number(ratioOverlap.num) / Number(ratioOverlap.den);
+    if (incomeOnFormCents !== undefined) {
+      const claimingTotalIncome = ostcDenominatorCents(claimingRow, rule, federal, math);
+      overlapRatio = claimingTotalIncome > 0 ? Math.min(1, incomeOnFormCents / claimingTotalIncome) : 0;
+    } else {
+      overlapRatio = Number(ratioOverlap.num) / Number(ratioOverlap.den);
+    }
   }
 
   if (rule?.otherStateTaxOnly?.has(otherRow.entry.state) && explicit.doubleTaxedIncomeCents !== 0) {
@@ -147,13 +173,21 @@ function evaluateOstcPair(
   const remOtherAvailable = expectDefined(remOther.get(otherRow.entry.state));
   const otherCap = explicitTaxPaid ?? Math.max(0, sumSafeCents([remOtherAvailable, ptetNetAdjustmentCents]));
   let creditCents = Math.max(0, Math.min(claimingTaxOnOverlap, otherTaxOnOverlap, claimCap, otherCap));
-  if (flatRate !== undefined && explicit.doubleTaxedIncomeCents !== undefined) {
+  if (appliedFlatRate !== undefined) {
     const claimedCents = flatClaimed.get(claimingRow.entry.state) ?? 0;
-    const taxableCap = math.applyRationalRate(claimingRow.taxableIncomeCents, flatRate.num, flatRate.den);
+    const taxableCap = math.applyRationalRate(claimingRow.taxableIncomeCents, appliedFlatRate.num, appliedFlatRate.den);
     creditCents = Math.min(creditCents, sumSafeCents([taxableCap, -claimedCents]));
     flatClaimed.set(claimingRow.entry.state, sumSafeCents([claimedCents, creditCents]));
   }
   if (creditCents <= 0) return;
+  if (flatRateOverlapFallback && ptetWarningsByState) {
+    const warnings = ptetWarningsByState.get(claimingRow.entry.state) ?? [];
+    warnings.push({
+      code: "STATE_OTHER_STATE_TAX_CREDIT_ESTIMATE",
+      message: `Estimated ${claimingRow.entry.state} credit for ${otherRow.entry.state} using proportional overlap because ${otherRow.entry.state} and ${claimingRow.entry.state} tax different income bases. Enter doubleTaxedIncomeCents ("Income taxed by both ${claimingRow.entry.state} and ${otherRow.entry.state}") to apply the statutory flat-rate credit.`,
+    });
+    ptetWarningsByState.set(claimingRow.entry.state, warnings);
+  }
 
   remClaim.set(claimingRow.entry.state, sumSafeCents([claimCap, -creditCents]));
   if (explicitTaxPaid === undefined) {
@@ -208,15 +242,25 @@ export function computeOtherStateTaxCredits(
 
   const incomeResidents = residents.filter((row) => !EXCISE_ONLY_OSTC_EXCLUDED_SOURCES.has(row.entry.state));
   const incomeNonresidents = nonresidents.filter((row) => !EXCISE_ONLY_OSTC_EXCLUDED_SOURCES.has(row.entry.state));
-  const totalRes = incomeResidents.reduce((total, row) => addR(total, row.ratio), ZERO);
-  const totalNr = incomeNonresidents.reduce((total, row) => (row.reciprocity?.exempt ? total : addR(total, row.ratio)), ZERO);
-  const excess = subR(addR(totalRes, totalNr), ONE);
-  const totalOverlap = minR(maxR(excess, ZERO), minR(totalRes, totalNr));
   const singleNr = incomeNonresidents.length === 1;
   const singleRes = incomeResidents.length === 1;
+  const hasEligiblePtet = (claimingState: FilingStateCode, otherRow: OstcDraftRow, entityLevelPtetPaidCents?: number): boolean =>
+    resolveOutOfStatePtetForOstc(claimingState, otherRow.entry.state, input, entityLevelPtetPaidCents, math).eligiblePtetPaidCents > 0;
+  const computeResNrOverlap = (res: OstcDraftRow, nr: OstcDraftRow): Rational => {
+    if (EXCISE_ONLY_OSTC_EXCLUDED_SOURCES.has(res.entry.state)) return ZERO;
+    const nrRatioOf = (row: OstcDraftRow) =>
+      row.ostcPreExclusionRatio &&
+      hasEligiblePtet(res.entry.state, row, resolveExplicitOstc(res, row, singleNr, singleRes).entityLevelPtetPaidCents)
+        ? row.ostcPreExclusionRatio
+        : row.ratio;
+    const totalRes = incomeResidents.reduce((total, row) => addR(total, row.ratio), ZERO);
+    const totalNr = incomeNonresidents.reduce((total, row) => (row.reciprocity?.exempt ? total : addR(total, nrRatioOf(row))), ZERO);
+    const excess = subR(addR(totalRes, totalNr), ONE);
+    const totalOverlap = minR(maxR(excess, ZERO), minR(totalRes, totalNr));
+    return totalOverlap.num > 0n ? mulR(totalOverlap, mulR(divR(res.ratio, totalRes), divR(nrRatioOf(nr), totalNr))) : ZERO;
+  };
 
   for (const res of residents) {
-    const resExcluded = EXCISE_ONLY_OSTC_EXCLUDED_SOURCES.has(res.entry.state);
     const resRule = OSTC_RULES[res.entry.state];
     const aggregateCandidates: AggregateOstcCandidate[] | undefined =
       resRule?.aggregatesOutsideStates === true &&
@@ -235,8 +279,7 @@ export function computeOtherStateTaxCredits(
         explicit.entityLevelPtetPaidCents !== undefined;
       if (!reverseCredit && !hasExplicit && (wageOnly || nr.reciprocity?.exempt) && hasWageReciprocity(res.entry.state, nr.entry.state))
         continue;
-      const overlap =
-        !resExcluded && totalOverlap.num > 0n ? mulR(totalOverlap, mulR(divR(res.ratio, totalRes), divR(nr.ratio, totalNr))) : ZERO;
+      const overlap = computeResNrOverlap(res, nr);
       if (aggregateCandidates !== undefined && resRule) {
         const candidate = buildAggregateOstcCandidate({
           res,
@@ -270,8 +313,6 @@ export function computeOtherStateTaxCredits(
   }
 
   const incomePartYears = partYears.filter((row) => !EXCISE_ONLY_OSTC_EXCLUDED_SOURCES.has(row.entry.state));
-  const totalPy = incomePartYears.reduce((total, row) => addR(total, wageShares?.get(row.entry.state) ?? row.ratio), ZERO);
-  const pyExcess = maxR(subR(totalPy, ONE), ZERO);
   const singlePyPair = incomePartYears.length === 2;
   for (const [index, a] of partYears.entries()) {
     for (const b of partYears.slice(index + 1)) {
@@ -302,14 +343,21 @@ export function computeOtherStateTaxCredits(
         );
         continue;
       }
-      if (
-        !EXCISE_ONLY_OSTC_EXCLUDED_SOURCES.has(a.entry.state) &&
-        !EXCISE_ONLY_OSTC_EXCLUDED_SOURCES.has(b.entry.state) &&
-        cmpR(pyExcess, MIN_PART_YEAR_RATIO_OVERLAP) > 0
-      ) {
-        const pairOverlap = minR(pyExcess, minR(a.ratio, b.ratio));
+      if (!EXCISE_ONLY_OSTC_EXCLUDED_SOURCES.has(a.entry.state) && !EXCISE_ONLY_OSTC_EXCLUDED_SOURCES.has(b.entry.state)) {
         const reverseCredit = isReverseCreditPair(a.entry.state, b.entry.state);
-        evaluateOstcPair(ctx, reverseCredit ? b : a, reverseCredit ? a : b, remRes, remRes, {}, reverseCredit, pairOverlap);
+        const claiming = reverseCredit ? b : a;
+        const other = reverseCredit ? a : b;
+        const otherRatio =
+          other.ostcPreExclusionRatio && hasEligiblePtet(claiming.entry.state, other) ? other.ostcPreExclusionRatio : other.ratio;
+        const totalPy = incomePartYears.reduce(
+          (total, row) => addR(total, wageShares?.get(row.entry.state) ?? (row.entry.state === other.entry.state ? otherRatio : row.ratio)),
+          ZERO,
+        );
+        const pyExcess = maxR(subR(totalPy, ONE), ZERO);
+        if (cmpR(pyExcess, MIN_PART_YEAR_RATIO_OVERLAP) > 0) {
+          const pairOverlap = minR(pyExcess, minR(claiming.ratio, otherRatio));
+          evaluateOstcPair(ctx, claiming, other, remRes, remRes, {}, reverseCredit, pairOverlap);
+        }
       }
     }
   }

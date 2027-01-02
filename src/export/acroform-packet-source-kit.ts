@@ -2,7 +2,7 @@ import type { PACKET_FORMS } from "../tax/index.js";
 
 export type PacketForm = (typeof PACKET_FORMS)[number];
 export type Copies = "main" | "sum";
-export type LineSource = { line: string; field: string; addends: readonly string[]; read?: "digits" | "cents" };
+export type LineSource = { line: string; field: string; addends: readonly string[]; read?: "digits" | "cents"; signField?: string };
 export type ResidencyMarker = { companion: string } | { field: string } | { checkbox: string };
 export type FormSource = {
   key: string;

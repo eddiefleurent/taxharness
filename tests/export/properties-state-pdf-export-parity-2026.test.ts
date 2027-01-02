@@ -2,9 +2,9 @@ import { describe, expect, it } from "vitest";
 import { AZ_140NR_FIELDS, AZ_140PY_FIELDS, mapAz140NrFields, mapAz140PyFields } from "../../src/export/states/az-md-pynr-field-maps.js";
 import { AZ_140_FIELDS, mapAz140Fields } from "../../src/export/states/co-az-md-in-field-maps.js";
 import { DC_D40_FIELDS, mapDcD40Fields } from "../../src/export/states/id-dc-mt-field-maps.js";
-import { MI_1040_FIELDS, mapMi1040Fields } from "../../src/export/states/il-pa-oh-ga-mi-field-maps.js";
+import { mapMi1040Fields } from "../../src/export/states/il-pa-oh-ga-mi-field-maps.js";
 import { LA_IT540_FIELDS, mapLaIt540Fields } from "../../src/export/states/la-ky-or-field-maps.js";
-import { miExemptionAmounts } from "../../src/export/states/mi-year-amounts.js";
+import { mi1040FieldsForYear, miExemptionAmounts } from "../../src/export/states/mi-year-amounts.js";
 import { mapMnM1FieldsPyNr } from "../../src/export/states/pynr-mn-ut-field-maps.js";
 import { MN_M1NR_FIELDS, mapMnM1NrFields } from "../../src/export/states/pynr-wi-mn-ut-field-maps.js";
 import { planStatePdfExports } from "../../src/export/states/state-acroform-registry.js";
@@ -270,10 +270,16 @@ describe("MI MI-1040 year-aware exemption and Line 9b export parity", () => {
       const result = calculateReturn(input);
       const s = stateOf(result);
       const mapped = mapMi1040Fields(input, s, result);
-      const F = MI_1040_FIELDS;
-      expect(mapped.text["Line 9b"], `${taxYear}`).toBe(special);
-      expect(mapped.text["Line 9b Numbers"], `${taxYear}`).toBe("1");
-      expect(mapped.text["Line 15"], `${taxYear}`).toBe(allowance);
+      const F = mi1040FieldsForYear(taxYear);
+      if (taxYear === 2026) {
+        expect(mapped.text["9b. Number of individuals who qualify for a special exemption multiplied by $3500"]).toBe(special);
+        expect(mapped.text["9b. Number of individuals who qualify for a special exemption"]).toBe("1");
+        expect(mapped.text["15. Exemptions allowance. Enter amount from line 9f or Schedule NR, line 19"]).toBe(allowance);
+      } else {
+        expect(mapped.text["Line 9b"], `${taxYear}`).toBe(special);
+        expect(mapped.text["Line 9b Numbers"], `${taxYear}`).toBe("1");
+        expect(mapped.text["Line 15"], `${taxYear}`).toBe(allowance);
+      }
       expect(mapped.text[F.exemptionAmount], `${taxYear}`).toBe(personal);
       expect(mapped.text[F.specialExemption], `${taxYear}`).toBe(special);
       expect(mapped.text[F.specialExemptionCount], `${taxYear}`).toBe("1");

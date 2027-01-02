@@ -122,7 +122,12 @@ export const REPLAY_SECTION_ROOTS: Readonly<Record<string, readonly string[]>> =
     "src/tax/core/line-math.ts",
   ],
   "extraForms.form1040x": ["src/tax/form-1040x.ts", "src/tax/engine.ts", "src/tax/core/schemas.ts"],
-  "extraForms.seBenefitsBusinesses": ["src/tax/se-benefits-businesses.ts", "src/tax/core/params.ts", "src/tax/core/line-math.ts"],
+  "extraForms.seBenefitsBusinesses": [
+    "src/tax/se-benefits-businesses.ts",
+    "src/tax/engine.ts",
+    "src/tax/core/params.ts",
+    "src/tax/core/line-math.ts",
+  ],
   "extraForms.magiAddBacks": [
     "src/tax/core/individual-adjustments.ts",
     "src/tax/ira-deduction.ts",

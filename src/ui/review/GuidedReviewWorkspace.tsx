@@ -1,5 +1,6 @@
 import { type ComponentProps, type CSSProperties, type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import type { LazyModuleLoader } from "../components/LazyBoundary.js";
+import { hasOpenModal, MODAL_DIALOG_SELECTOR } from "../components/modal-isolation.js";
 import { WorkspaceLazyBoundary } from "../components/WorkspaceLazyBoundary.js";
 import type { BrowserPdf } from "../shared/PdfSourceLink.js";
 import { type MobileSheetSize, PdfViewerProvider, usePdfViewer } from "../shared/pdf-viewer-context.js";
@@ -94,7 +95,12 @@ function GuidedReviewWorkspaceInner({
       return;
     const target = event.target;
     if (!(target instanceof HTMLElement) || !event.currentTarget.contains(target)) return;
-    if (target.closest("dialog, [role='dialog'], [role='combobox'], [aria-autocomplete], input[list], input[type='search'], select"))
+    if (
+      hasOpenModal() ||
+      target.closest(
+        `${MODAL_DIALOG_SELECTOR}, dialog, [role='dialog'], [role='alertdialog'], [role='combobox'], [aria-autocomplete], input[list], input[type='search'], select`,
+      )
+    )
       return;
     if (!viewerOpen) {
       if (
