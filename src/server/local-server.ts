@@ -20,7 +20,7 @@ const USAGE = [
   "  mcp             Run the local stdio MCP server",
   "",
   "Options:",
-  "  --port <port>   Port to listen on (1-65535; default 8787 or TAXHARNESS_PORT/PORT)",
+  "  --port <port>   Port to listen on (0-65535; default 8787 or TAXHARNESS_PORT/PORT)",
   "  --host <host>   Host to bind (default 127.0.0.1)",
   "  --help, -h      Show this help message",
   "  --version, -v   Show version and exit",
@@ -50,11 +50,11 @@ function isMissingValue(value: string | undefined): boolean {
 function parsePort(raw: string, source: string): number {
   const trimmed = raw.trim();
   if (!/^[0-9]+$/.test(trimmed)) {
-    throw new CliUsageError(`Invalid ${source} ${JSON.stringify(raw)}: expected a numeric port between 1 and 65535.`);
+    throw new CliUsageError(`Invalid ${source} ${JSON.stringify(raw)}: expected a numeric port between 0 and 65535.`);
   }
   const port = Number(trimmed);
-  if (!Number.isSafeInteger(port) || port < 1 || port > 65535) {
-    throw new CliUsageError(`Invalid ${source} ${JSON.stringify(raw)}: port must be an integer between 1 and 65535.`);
+  if (!Number.isSafeInteger(port) || port < 0 || port > 65535) {
+    throw new CliUsageError(`Invalid ${source} ${JSON.stringify(raw)}: port must be an integer between 0 and 65535.`);
   }
   return port;
 }
