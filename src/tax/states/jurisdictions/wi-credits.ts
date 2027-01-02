@@ -89,7 +89,7 @@ export function wiCdccCreditCents(input: TaxReturnInput, federal: StateFederalCo
   if (allowableExpenses <= 0) return 0;
   const agiExcess = Math.max(0, sumSafeCents([federal.agiCents, -d(15_000)]));
   const reductionPct = Math.min(15, Math.ceil(agiExcess / d(2_000)));
-  const ratePct = BigInt(input.taxYear >= 2026 ? (federal.form2441CreditRatePercent ?? 35 - reductionPct) : 35 - reductionPct);
+  const ratePct = BigInt(35 - reductionPct);
   return math.applyRationalRate(allowableExpenses, ratePct, 100n);
 }
 
