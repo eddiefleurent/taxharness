@@ -40,9 +40,10 @@ export interface PrCheckStepResult {
 
 export interface ExecutePlanOptions extends PrCheckProgress {
   lightConcurrency?: number;
+  precomputedAffected?: AffectedPayload | null;
 }
 
-interface AffectedPayload {
+export interface AffectedPayload {
   fullSuite: boolean;
   affected: string[];
 }
@@ -139,7 +140,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function parseAffected(raw: string): AffectedPayload | null {
+export function parseAffected(raw: string): AffectedPayload | null {
   let parsed: unknown;
   try {
     parsed = JSON.parse(raw);
@@ -295,8 +296,7 @@ export async function executePlan(plan: PrCheckPlan, root: string, options: Exec
   const formalPairSteps = plan.steps.filter((step) => !step.skipped && PARALLEL_FORMAL_KINDS.has(step.kind) && step.after.length === 0);
   const parallelFormal = formalPairSteps.length === 2;
   const z3CaptureDir = needsCapture ? mkdtempSync(join(tmpdir(), "taxharness-z3-capture-")) : undefined;
-  const precomputedRaw = process.env.TAXHARNESS_AFFECTED_TESTS_JSON;
-  const precomputed = precomputedRaw !== undefined && precomputedRaw.length > 0 ? parseAffected(precomputedRaw) : null;
+  const precomputed = options.precomputedAffected ?? null;
   const affected = new Map<string, AffectedPayload>();
   if (precomputed !== null) affected.set("affected-tests", precomputed);
   const state: ExecutionState = {

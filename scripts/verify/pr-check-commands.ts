@@ -98,6 +98,7 @@ function withToolPath(command: PrCheckCommand): PrCheckCommand {
 
 export function failOnStderrEnv(): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { ...process.env };
+  delete env.TAXHARNESS_AFFECTED_TESTS_JSON;
   if (env.TAXHARNESS_FAIL_ON_STDERR === undefined) env.TAXHARNESS_FAIL_ON_STDERR = "1";
   return env;
 }

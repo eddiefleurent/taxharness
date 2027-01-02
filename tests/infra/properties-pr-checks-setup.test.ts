@@ -6,7 +6,7 @@ import { parse } from "yaml";
 import { isJudgeFile } from "../../formal/mutation/main-judge.ts";
 import { filterPlanByLane, parseLane } from "../../scripts/verify/pr-check-lanes.js";
 import { planPrCheck } from "../../scripts/verify/pr-check-plan.js";
-import { executePlan } from "../../scripts/verify/pr-check-run.js";
+import { type ExecutePlanOptions, executePlan, parseAffected } from "../../scripts/verify/pr-check-run.js";
 import {
   allChecksSetupPlan,
   CHECKS_Z3_STEP_KINDS,
@@ -115,7 +115,7 @@ describe("PR checks setup planner", () => {
     expect(formatted).toContain(`affected_tests=${JSON.stringify(small)}\n`);
   });
 
-  it("reuses TAXHARNESS_AFFECTED_TESTS_JSON in executePlan without spawning affected-tests.ts and falls back when empty or invalid", async () => {
+  it("reuses precomputed affected tests per plan and never leaks TAXHARNESS_AFFECTED_TESTS_JSON into a fixture workspace", async () => {
     const files = ["tests/case-0.test.ts", "tests/case-1.test.ts", "tests/case-2.test.ts"];
     const root = mkdtempSync(join(tmpdir(), "taxharness-pr-plan-reuse-"));
     directories.push(root);
@@ -124,7 +124,10 @@ describe("PR checks setup planner", () => {
       writeFileSync(join(root, file), text);
     };
     for (const file of files) write(file, "export const ok = true;\n");
-    write("scripts/verify/run-tests-fast.ts", "console.log(JSON.stringify(process.argv.slice(2)));\n");
+    write(
+      "scripts/verify/run-tests-fast.ts",
+      "console.log(JSON.stringify({ files: process.argv.slice(2), leaked: process.env.TAXHARNESS_AFFECTED_TESTS_JSON ?? null }));\n",
+    );
     const spawnMarker = join(root, "spawned-affected.txt");
     write(
       "scripts/verify/affected-tests.ts",
@@ -132,28 +135,33 @@ describe("PR checks setup planner", () => {
     );
     const lane = parseLane("tests:1/1")!;
     const plan = filterPlanByLane(planPrCheck({ base: "origin/main", changed: ["src/tax/engine.ts"], root }), lane);
+    const run = async (options?: ExecutePlanOptions) => {
+      const results = await executePlan(plan, root, options);
+      expect(results.find((step) => step.name === "affected-tests")?.status).toBe("passed");
+      expect(results.find((step) => step.name === "tests")?.status).toBe("passed");
+      return JSON.parse(results.find((step) => step.name === "tests")?.output ?? "") as { files: string[]; leaked: string | null };
+    };
     const previous = process.env.TAXHARNESS_AFFECTED_TESTS_JSON;
     try {
-      process.env.TAXHARNESS_AFFECTED_TESTS_JSON = JSON.stringify({ fullSuite: false, affected: ["tests/case-1.test.ts"] });
-      const reused = await executePlan(plan, root);
-      expect(reused.find((step) => step.name === "affected-tests")?.status).toBe("passed");
-      expect(reused.find((step) => step.name === "tests")?.status).toBe("passed");
-      expect(JSON.parse(reused.find((step) => step.name === "tests")?.output ?? "")).toEqual(["tests/case-1.test.ts"]);
+      const reused = await run({ precomputedAffected: { fullSuite: false, affected: ["tests/case-1.test.ts"] } });
+      expect(reused).toEqual({ files: ["tests/case-1.test.ts"], leaked: null });
       expect(() => readFileSync(spawnMarker, "utf8")).toThrow();
 
-      process.env.TAXHARNESS_AFFECTED_TESTS_JSON = JSON.stringify({ fullSuite: true, affected: [] });
-      const fullReuse = await executePlan(plan, root);
-      expect(JSON.parse(fullReuse.find((step) => step.name === "tests")?.output ?? "").sort()).toEqual(files);
+      const fullReuse = await run({ precomputedAffected: { fullSuite: true, affected: [] } });
+      expect(fullReuse.leaked).toBeNull();
+      expect(fullReuse.files.sort()).toEqual(files);
       expect(() => readFileSync(spawnMarker, "utf8")).toThrow();
 
-      for (const bad of ["", "{not-json", '{"fullSuite":"yes","affected":[]}']) {
-        rmSync(spawnMarker, { force: true });
-        process.env.TAXHARNESS_AFFECTED_TESTS_JSON = bad;
-        const fallback = await executePlan(plan, root);
-        expect(fallback.find((step) => step.name === "tests")?.status).toBe("passed");
-        expect(JSON.parse(fallback.find((step) => step.name === "tests")?.output ?? "")).toEqual(["tests/case-0.test.ts"]);
-        expect(readFileSync(spawnMarker, "utf8")).toBe("ran");
-      }
+      for (const bad of ["", "{not-json", '{"fullSuite":"yes","affected":[]}']) expect(parseAffected(bad)).toBeNull();
+      expect(parseAffected(JSON.stringify({ fullSuite: false, affected: ["tests/case-1.test.ts"] }))).toEqual({
+        fullSuite: false,
+        affected: ["tests/case-1.test.ts"],
+      });
+
+      process.env.TAXHARNESS_AFFECTED_TESTS_JSON = JSON.stringify({ fullSuite: false, affected: ["tests/outer-workspace.test.ts"] });
+      const nested = await run();
+      expect(nested).toEqual({ files: ["tests/case-0.test.ts"], leaked: null });
+      expect(readFileSync(spawnMarker, "utf8")).toBe("ran");
     } finally {
       if (previous === undefined) delete process.env.TAXHARNESS_AFFECTED_TESTS_JSON;
       else process.env.TAXHARNESS_AFFECTED_TESTS_JSON = previous;
