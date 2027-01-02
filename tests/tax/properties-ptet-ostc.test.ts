@@ -2,7 +2,7 @@ import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { type TaxReturnInputDraft, TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../src/tax/engine.js";
-import { outOfStatePtetAddbackForStateCents, PTET_RULES } from "../../src/tax/states/index.js";
+import { outOfStatePtetAddbackForStateCents } from "../../src/tax/states/index.js";
 
 function residentWithNyPtet(entityPtetPaidCents: number, ownerCreditCents: number) {
   return calculateReturn({
@@ -337,136 +337,149 @@ describe("CT in-state PTET omits individual add-back while MA preserves entity-l
   });
 });
 
-describe("Out-of-state PTET add-back gating across all 22 when_ostc_creditable states and 4 all_out_of_state states", () => {
-  const whenOstcStates = Object.values(PTET_RULES)
-    .filter((r) => r.outOfStateAddbackTreatment === "when_ostc_creditable")
-    .map((r) => r.state);
-  const allOutOfStateStates = Object.values(PTET_RULES)
-    .filter((r) => r.outOfStateAddbackTreatment === "all_out_of_state")
-    .map((r) => r.state);
+describe("Exclusion-method PTET preserves pre-exclusion ratio for resident OSTC", () => {
+  const exclusionStates = ["AR", "GA", "LA", "NC", "NM", "OK", "SC", "WI"] as const;
+  const disallowedResidents = ["AR", "DC", "DE", "HI", "ME", "MI", "ND", "UT"] as const;
 
-  it("gates single-state out-of-state PTET add-backs to zero for all 22 when_ostc_creditable states while preserving all_out_of_state add-backs", () => {
-    expect(whenOstcStates).toHaveLength(22);
-    expect(allOutOfStateStates.sort()).toEqual(["CA", "MA", "NJ", "PA"]);
+  function exclusionPtetDraft(params: {
+    resState: (typeof disallowedResidents)[number] | "NY" | "VA" | "CA" | "MD" | "CO" | "MA";
+    nrState: (typeof exclusionStates)[number];
+    taxYear: 2025 | 2026;
+    resWagesCents: number;
+    nrWagesCents?: number;
+    k1Cents: number;
+    entityPtetPaidCents: number;
+    explicitDoubleTaxedCents?: number;
+  }): TaxReturnInputDraft {
+    const { resState, nrState, taxYear, resWagesCents, nrWagesCents = 0, k1Cents, entityPtetPaidCents, explicitDoubleTaxedCents } = params;
+    return {
+      taxYear,
+      filingStatus: "single",
+      roundingMode: "cents",
+      state: resState,
+      w2s: [
+        { id: "w1", owner: "primary", employer: "Home", state: resState, box1WagesCents: resWagesCents, box2FedWithheldCents: 0 },
+        ...(nrWagesCents > 0
+          ? [
+              {
+                id: "w2",
+                owner: "primary" as const,
+                employer: "Away",
+                state: nrState,
+                box1WagesCents: nrWagesCents,
+                box2FedWithheldCents: 0,
+              },
+            ]
+          : []),
+      ],
+      k1s: [
+        {
+          entityName: "Exclusion LP",
+          entityType: "P",
+          nonpassiveIncomeCents: k1Cents,
+          ptetElections: [{ state: nrState, entityPtetPaidCents, ownerCreditCents: 0, excludedPassThroughIncomeCents: k1Cents }],
+        },
+      ],
+      partYearStates: [
+        {
+          state: resState,
+          residency: "full_year",
+          ...(explicitDoubleTaxedCents !== undefined
+            ? { otherStateCredits: [{ otherState: nrState, doubleTaxedIncomeCents: explicitDoubleTaxedCents }] }
+            : {}),
+        },
+        { state: nrState, residency: "nonresident", stateSourceIncomeCents: nrWagesCents + k1Cents },
+      ],
+    };
+  }
+
+  it("matches explicit doubleTaxedIncomeCents across all 8 exclusion-method states and TY2025-TY2026 while keeping NR tax at $0", () => {
     fc.assert(
       fc.property(
-        fc.constantFrom(...whenOstcStates, ...allOutOfStateStates),
-        fc.integer({ min: 50_000, max: 2_000_000 }),
-        (residentState, entityPtetPaidCents) => {
-          const sourceState = residentState === "NJ" ? "NY" : "NJ";
-          const baseDraft: TaxReturnInputDraft = {
-            taxYear: 2025,
-            filingStatus: "single",
-            roundingMode: "cents",
-            state: residentState,
-            w2s: [
-              { id: "w1", owner: "primary", employer: "Home", state: residentState, box1WagesCents: 15_000_000, box2FedWithheldCents: 0 },
-            ],
-            k1s: [{ entityName: "OutState LP", entityType: "P", nonpassiveIncomeCents: 5_000_000 }],
-            ptetNotElectedConfirmed: true,
-          };
-          const withoutPtet = calculateReturn(baseDraft);
-          const withPtet = calculateReturn({
-            ...baseDraft,
-            ptetNotElectedConfirmed: false,
-            k1s: [
-              {
-                entityName: "OutState LP",
-                entityType: "P",
-                nonpassiveIncomeCents: 5_000_000,
-                ptetElections: [{ state: sourceState, entityPtetPaidCents, ownerCreditCents: entityPtetPaidCents }],
-              },
-            ],
-          });
-          const expectsAddback = PTET_RULES[residentState]?.outOfStateAddbackTreatment === "all_out_of_state";
-          if (expectsAddback) {
-            expect(withPtet.state.outOfStatePtetAddbackCents).toBe(entityPtetPaidCents);
-            expect(withPtet.state.taxableIncomeCents - withoutPtet.state.taxableIncomeCents).toBe(entityPtetPaidCents);
-          } else {
-            expect(withPtet.state.outOfStatePtetAddbackCents).toBeUndefined();
-            expect(withPtet.state.taxableIncomeCents).toBe(withoutPtet.state.taxableIncomeCents);
-            expect(withPtet.state.totalTaxCents).toBe(withoutPtet.state.totalTaxCents);
-          }
+        fc.constantFrom("NY" as const, "VA" as const, "CA" as const, "MD" as const),
+        fc.constantFrom(...exclusionStates),
+        fc.constantFrom(2025 as const, 2026 as const),
+        fc.integer({ min: 8_000_000, max: 20_000_000 }),
+        fc.integer({ min: 5_000_000, max: 15_000_000 }),
+        fc.integer({ min: 150_000, max: 900_000 }),
+        (resState, nrState, taxYear, resWagesCents, k1Cents, entityPtetPaidCents) => {
+          const def = calculateReturn(exclusionPtetDraft({ resState, nrState, taxYear, resWagesCents, k1Cents, entityPtetPaidCents }));
+          const exp = calculateReturn(
+            exclusionPtetDraft({
+              resState,
+              nrState,
+              taxYear,
+              resWagesCents,
+              k1Cents,
+              entityPtetPaidCents,
+              explicitDoubleTaxedCents: k1Cents,
+            }),
+          );
+          const defRes = def.stateReturns?.find((r) => r.code === resState);
+          const expRes = exp.stateReturns?.find((r) => r.code === resState);
+          const defNr = def.stateReturns?.find((r) => r.code === nrState);
+          expect(defRes?.otherStateTaxCreditCents ?? 0).toBeGreaterThan(0);
+          expect(defRes?.otherStateTaxCreditCents).toBe(expRes?.otherStateTaxCreditCents);
+          expect(defRes?.totalTaxCents).toBe(expRes?.totalTaxCents);
+          expect(defNr?.apportionmentRatio).toBe(0);
+          expect(defNr?.totalTaxCents).toBe(0);
+          expect(defRes?.outOfStatePtetAddbackCents).toBe(entityPtetPaidCents);
         },
       ),
-      { numRuns: 52 },
+      { numRuns: 32 },
     );
   });
 
-  it("adds back only OSTC-claimed source states for when_ostc_creditable multi-state residents and excludes unrelated PTET states", () => {
+  it("credits CO and MA residents on exclusion-method PTET and handles mixed wage plus excluded PTET income", () => {
     fc.assert(
       fc.property(
-        fc.integer({ min: 50_000, max: 1_500_000 }),
-        fc.integer({ min: 50_000, max: 1_500_000 }),
-        (claimedNjPtetCents, unrelatedCaPtetCents) => {
-          const result = calculateReturn({
-            taxYear: 2025,
-            filingStatus: "single",
-            roundingMode: "cents",
-            state: "NY",
-            w2s: [{ id: "w1", owner: "primary", employer: "Empire", state: "NY", box1WagesCents: 15_000_000, box2FedWithheldCents: 0 }],
-            k1s: [
-              {
-                entityName: "Multi LP",
-                entityType: "P",
-                nonpassiveIncomeCents: 10_000_000,
-                ptetElections: [
-                  { state: "NJ", entityPtetPaidCents: claimedNjPtetCents, ownerCreditCents: claimedNjPtetCents },
-                  { state: "CA", entityPtetPaidCents: unrelatedCaPtetCents, ownerCreditCents: unrelatedCaPtetCents },
-                ],
-              },
-            ],
-            partYearStates: [
-              { state: "NY", residency: "full_year", otherStateCredits: [{ otherState: "NJ", doubleTaxedIncomeCents: 10_000_000 }] },
-              { state: "NJ", residency: "nonresident", stateSourceIncomeCents: 10_000_000 },
-            ],
-          });
-          const ny = result.stateReturns?.find((row) => row.code === "NY");
-          expect(ny?.otherStateTaxCreditCents ?? 0).toBeGreaterThan(0);
-          expect(ny?.outOfStatePtetAddbackCents).toBe(claimedNjPtetCents);
-          expect(ny?.ptetAddbackCents).toBe(claimedNjPtetCents);
-          expect(ny?.lines.find((line) => line.line === "PTET-OOS-ADD")?.amountCents).toBe(claimedNjPtetCents);
+        fc.constantFrom("CO" as const, "MA" as const, "NY" as const, "VA" as const),
+        fc.constantFrom(...exclusionStates),
+        fc.constantFrom(2025 as const, 2026 as const),
+        fc.integer({ min: 4_000_000, max: 10_000_000 }),
+        fc.integer({ min: 5_000_000, max: 12_000_000 }),
+        fc.integer({ min: 150_000, max: 350_000 }),
+        (resState, nrState, taxYear, nrWagesCents, k1Cents, entityPtetPaidCents) => {
+          const base = { resState, nrState, taxYear, resWagesCents: 10_000_000, nrWagesCents, k1Cents };
+          const withPtet = calculateReturn(exclusionPtetDraft({ ...base, entityPtetPaidCents }));
+          const zeroPtet = calculateReturn(exclusionPtetDraft({ ...base, entityPtetPaidCents: 0 }));
+          const resWith = withPtet.stateReturns?.find((r) => r.code === resState);
+          const resZero = zeroPtet.stateReturns?.find((r) => r.code === resState);
+          const nrWith = withPtet.stateReturns?.find((r) => r.code === nrState);
+          const nrZero = zeroPtet.stateReturns?.find((r) => r.code === nrState);
+          expect(nrWith?.apportionmentRatio).toBe(nrZero?.apportionmentRatio);
+          expect(nrWith?.totalTaxCents).toBe(nrZero?.totalTaxCents);
+          expect(resWith?.otherStateTaxCreditCents ?? 0).toBeGreaterThan(resZero?.otherStateTaxCreditCents ?? 0);
+          expect(resWith?.otherStateTaxCreditCents ?? 0).toBeLessThanOrEqual((nrWith?.totalTaxCents ?? 0) + entityPtetPaidCents);
         },
       ),
-      { numRuns: 20 },
+      { numRuns: 24 },
     );
   });
 
-  it("allows North Carolina residents to credit out-of-state PTET without STATE_OSTC_PTET_DISALLOWED across 2022-2026", () => {
+  it("keeps disallowed resident states on post-exclusion ratios without inflating mixed-income credit caps", () => {
     fc.assert(
       fc.property(
-        fc.constantFrom(2022 as const, 2023 as const, 2024 as const, 2025 as const, 2026 as const),
-        fc.integer({ min: 50_000, max: 400_000 }),
-        (taxYear, ptetPaidCents) => {
-          const result = calculateReturn({
-            taxYear,
-            filingStatus: "single",
-            roundingMode: "cents",
-            state: "NC",
-            w2s: [{ id: "w1", owner: "primary", employer: "Tarheel", state: "NC", box1WagesCents: 12_000_000, box2FedWithheldCents: 0 }],
-            partYearStates: [
-              {
-                state: "NC",
-                residency: "full_year",
-                otherStateCredits: [
-                  {
-                    otherState: "GA",
-                    doubleTaxedIncomeCents: 10_000_000,
-                    actualOtherStateTaxPaidCents: 0,
-                    entityLevelPtetPaidCents: ptetPaidCents,
-                  },
-                ],
-              },
-              { state: "GA", residency: "nonresident", stateSourceIncomeCents: 10_000_000 },
-            ],
-          });
-          const nc = result.stateReturns?.find((row) => row.code === "NC");
-          expect(nc?.otherStateTaxCreditCents ?? 0).toBeGreaterThan(0);
-          expect(nc?.otherStateTaxCreditCents ?? 0).toBeLessThanOrEqual(ptetPaidCents);
-          expect(nc?.warnings.some((w) => w.code === "STATE_OSTC_PTET_DISALLOWED")).toBe(false);
+        fc.constantFrom(...disallowedResidents),
+        fc.constantFrom("GA" as const, "NC" as const, "WI" as const, "LA" as const),
+        fc.constantFrom(2025 as const, 2026 as const),
+        fc.integer({ min: 3_000_000, max: 8_000_000 }),
+        fc.integer({ min: 5_000_000, max: 10_000_000 }),
+        (resState, nrState, taxYear, nrWagesCents, k1Cents) => {
+          const base = { resState, nrState, taxYear, resWagesCents: 10_000_000, k1Cents };
+          const ptetOnly = calculateReturn(exclusionPtetDraft({ ...base, entityPtetPaidCents: 400_000 }));
+          const ptetOnlyRes = ptetOnly.stateReturns?.find((r) => r.code === resState);
+          expect(ptetOnlyRes?.otherStateTaxCreditCents).toBe(0);
+          expect(ptetOnlyRes?.warnings.some((w) => w.code === "STATE_OSTC_PTET_DISALLOWED")).toBe(true);
+
+          const mixedWithPtet = calculateReturn(exclusionPtetDraft({ ...base, nrWagesCents, entityPtetPaidCents: 400_000 }));
+          const mixedZeroPtet = calculateReturn(exclusionPtetDraft({ ...base, nrWagesCents, entityPtetPaidCents: 0 }));
+          expect(mixedWithPtet.stateReturns?.find((r) => r.code === resState)?.otherStateTaxCreditCents).toBe(
+            mixedZeroPtet.stateReturns?.find((r) => r.code === resState)?.otherStateTaxCreditCents,
+          );
         },
       ),
-      { numRuns: 20 },
+      { numRuns: 24 },
     );
   });
 });

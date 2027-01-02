@@ -155,7 +155,8 @@ def investment_interest_expected(case):
     entered = [_line_nonneg(IntVal(top.get(key, 0)) + IntVal(s.get(key, 0)), case["mode"]) for key in ("expense", "carry", "election", "costs")]
     income = [IntVal(case.get(key, 0)) for key in ("interest", "dividends", "qualified", "gains", "longTerm", "royalties", "royaltyExpenses")]
     lines, elected_gain = investment_interest(*entered, *income)
-    v = concrete_values({**lines, "electedGain": elected_gain, "warn": And(entered[3] > 0, income[6] > 0)})
+    form_4952_active = Or(lines["totalInvestmentInterestCents"] > 0, lines["electedQualifiedDividendsAndLtcgCents"] > 0)
+    v = concrete_values({**lines, "electedGain": elected_gain, "warn": And(form_4952_active, entered[3] > 0, income[6] > 0)})
     gain = v.pop("electedGain")
     warn = v.pop("warn")
     return {
