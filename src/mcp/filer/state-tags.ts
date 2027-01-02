@@ -1,3 +1,4 @@
+import { mi1040FieldForYear } from "../../export/states/mi-year-amounts.js";
 import type { FieldTags } from "./federal-tags.js";
 import { STATE_AMENDMENT_IDENTITY_TAGS } from "./state-amendment-tags.js";
 import { STATE_IDENTITY_TAGS_AL_IN } from "./state-tags-al-in.js";
@@ -17,6 +18,9 @@ function replaceTags(base: FieldTags | undefined, remove: readonly string[], add
 }
 
 export const STATE_IDENTITY_TAGS_2026: Readonly<Record<string, FieldTags>> = {
+  mi_1040: Object.fromEntries(
+    Object.entries(STATE_IDENTITY_TAGS.mi_1040 ?? {}).map(([field, tag]) => [mi1040FieldForYear(field, 2026), tag]),
+  ),
   md_502: replaceTags(STATE_IDENTITY_TAGS.md_502, ["Enter social security number"], { "Enter your social security number": "ssn" }),
   md_505: replaceTags(STATE_IDENTITY_TAGS.md_505, ["Text Box 3", "Enter last name 1"], {
     "Enter Social Security Number": "ssn",

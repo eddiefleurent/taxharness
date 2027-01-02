@@ -8,7 +8,7 @@ import { KS_K40_FIELDS } from "./ks-k40-fields.js";
 import { KY_740_FIELDS, LA_IT540_FIELDS } from "./la-ky-or-field-maps.js";
 import { MD_502_FIELDS } from "./md-502-field-map.js";
 import { ME_1040ME_FIELDS } from "./me-mo-field-maps.js";
-import { MI_1040_FIELDS } from "./mi-year-amounts.js";
+import { MI_1040_FIELDS, mi1040FieldForYear } from "./mi-year-amounts.js";
 import { MO_MO1040_FIELDS } from "./mo-field-map.js";
 import { MS_80105_FIELDS } from "./ms-field-map.js";
 import { MT_FORM2_FIELDS } from "./mt-form2-field-map.js";
@@ -311,3 +311,17 @@ export const STATE_FORM_SOURCES: readonly FormSource[] = [
     ["14g", "taxTable"],
   ]),
 ];
+
+export function applyMi1040Fields2026(entry: FormSource): FormSource {
+  if (entry.key !== "mi_1040") return entry;
+  const rename = (field: string) => mi1040FieldForYear(field, 2026);
+  return {
+    ...entry,
+    signature: entry.signature.map(rename),
+    lines: entry.lines.map((line) => ({ ...line, field: rename(line.field), addends: line.addends.map(rename) })),
+  };
+}
+
+export function stateFormSourcesForYear(taxYear: number): readonly FormSource[] {
+  return taxYear === 2026 ? STATE_FORM_SOURCES.map(applyMi1040Fields2026) : STATE_FORM_SOURCES;
+}

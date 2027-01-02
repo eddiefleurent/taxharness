@@ -1,3 +1,4 @@
+import { mi1040FieldForYear } from "../../export/states/mi-year-amounts.js";
 import type { FieldTags } from "./federal-tags.js";
 
 const IN_MFS_SPOUSE: FieldTags = { "Spouse SSN 1": "spSsnA", "Spouse SSN 2": "spSsnB", "Spouse SSN 3": "spSsnC" };
@@ -99,3 +100,11 @@ export const STATE_MFS_SPOUSE_TAGS: Readonly<Record<string, FieldTags>> = {
   wi_form1: WI_MFS_SPOUSE("lastname", "firstname"),
   wi_form1npr: WI_MFS_SPOUSE("legallname", "legalfname"),
 };
+
+const miMfsTags2026 = Object.fromEntries(
+  Object.entries(STATE_MFS_SPOUSE_TAGS.mi_1040 ?? {}).map(([field, tag]) => [mi1040FieldForYear(field, 2026), tag]),
+);
+
+export function stateMfsSpouseTagsFor(templateKey: string, taxYear?: number): FieldTags | undefined {
+  return templateKey === "mi_1040" && taxYear === 2026 ? miMfsTags2026 : STATE_MFS_SPOUSE_TAGS[templateKey];
+}

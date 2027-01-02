@@ -5,7 +5,8 @@ import type { AmendmentReport, StateAmendmentReport } from "../../tax/index.js";
 import type { StateReturnResult } from "../../tax/states/client.js";
 import type { FormFieldValues } from "../field-format.js";
 import { GA_500_FIELDS, ga500FieldsForYear, mapGa500Fields } from "../states/ga-500-field-map.js";
-import { MI_1040_FIELDS, mapMi1040Fields, mapOhIt1040Fields } from "../states/il-pa-oh-ga-mi-field-maps.js";
+import { mapMi1040Fields, mapOhIt1040Fields } from "../states/il-pa-oh-ga-mi-field-maps.js";
+import { mi1040FieldForYear, mi1040FieldsForYear, mi1040TotalDueFieldForYear } from "../states/mi-year-amounts.js";
 import type { StateAmendmentFieldInput } from "../states/state-field-map-kit.js";
 export interface StateAmendmentPlanArgs {
   code: string;
@@ -91,7 +92,9 @@ export function residentAmendment({
       expectedTemplateSha256:
         templateKey === "ga_500x" && input.taxYear === 2026
           ? "cd49bef86c557adcd1e6fb0893009f911e48d597156f0767af4f918dc2c92f9b"
-          : hashes[templateKey],
+          : templateKey === "mi_1040" && input.taxYear === 2026
+            ? "8c4da4856bb0c64028d681f7a2394f9dcbda450af1c883fc806355aaa9dab5a1"
+            : hashes[templateKey],
       reconcileFields: reconcilePairs(v, Object.keys(v.text)),
       reconcileCheckboxes: Object.keys(v.checkboxes).filter((k) => v.checkboxes[k] === true),
       reconcileRadios: reconcileRadioPairs(v, Object.keys(v.radios ?? {})),
@@ -161,27 +164,36 @@ export function residentAmendment({
   }
   if (code === "MI") {
     const v = mapMi1040Fields(input, s, after);
+    const F = mi1040FieldsForYear(input.taxYear);
+    const rename = (field: string) => mi1040FieldForYear(field, input.taxYear);
+    const priorPaymentField = rename("Line 33c");
     v.checkboxes["Amended Return Checkbox"] = true;
-    v.checkboxes["Line 33a Checkbox"] = prior > 0;
-    v.checkboxes["Line 33b Checkbox"] = paid > 0;
-    const miTax = textDollarsToCents(v, "Line 25");
-    const miEitc = textDollarsToCents(v, "Line 28b");
-    const miPtet = textDollarsToCents(v, MI_1040_FIELDS.ptetCredit);
-    const miWithholding = textDollarsToCents(v, "Line 31");
-    const miEstimated = textDollarsToCents(v, "Line 32");
+    v.checkboxes[rename("Line 33a Checkbox")] = prior > 0;
+    v.checkboxes[rename("Line 33b Checkbox")] = paid > 0;
+    const miTax = textDollarsToCents(v, F.totalTaxLiability);
+    const miEitc = textDollarsToCents(v, F.michiganEitc);
+    const miPtet = textDollarsToCents(v, F.ptetCredit);
+    const miWithholding = textDollarsToCents(v, F.withholding);
+    const miEstimated = textDollarsToCents(v, F.estimatedPayments);
     const miLine33c = sumSafeCents([paid, -prior]);
     const miLine34 = sumSafeCents([miEitc, miPtet, miWithholding, miEstimated, miLine33c]);
     const miDue = Math.max(0, sumSafeCents([miTax, -miLine34]));
     const miRefund = Math.max(0, sumSafeCents([miLine34, -miTax]));
     Object.assign(v.text, {
-      "Line 33c": w(miLine33c),
-      "Line 34": w(miLine34),
-      "Line 36": w(miDue),
-      "Line 37": w(miRefund),
-      "Line 39": w(miRefund),
+      [priorPaymentField]: w(miLine33c),
+      [F.totalPayments]: w(miLine34),
+      [F.amountOwed]: w(miDue),
+      [F.overpayment]: w(miRefund),
+      [F.refund]: w(miRefund),
     });
+    if (input.taxYear === 2026) v.text[mi1040TotalDueFieldForYear(input.taxYear)] = w(miDue);
     v.warnings.push("Complete and attach Michigan Schedule AMD (Form 5530) separately.");
-    return entry("mi_1040", "MI-1040 (Amended)", v, [0, 1, 2], RESIDENT_AMENDMENT_LINE_SUMS.MI);
+    const lineSums = RESIDENT_AMENDMENT_LINE_SUMS.MI.map((check) => ({
+      ...check,
+      left: check.left.map((term) => ({ ...term, field: rename(term.field) })),
+      right: check.right.map((term) => ({ ...term, field: rename(term.field) })),
+    }));
+    return entry("mi_1040", "MI-1040 (Amended)", v, [0, 1, 2], lineSums);
   }
   if (code === "MN") {
     const mnOrigStatus =

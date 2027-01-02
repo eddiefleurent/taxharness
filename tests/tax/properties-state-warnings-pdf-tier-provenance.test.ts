@@ -112,7 +112,7 @@ describe("State PDF tier follows the tax year", () => {
 });
 
 describe("State PDF export plan follows the return tax year", () => {
-  it.each(["AZ", "WI", "MN", "KS", "IN", "MD", "MT", "AR", "NJ", "VA", "GA"] as const)(
+  it.each(["AZ", "WI", "MN", "KS", "IN", "MD", "MT", "AR", "NJ", "VA", "GA", "MI"] as const)(
     "plans %s as official in 2025 and worksheet in 2026",
     (state) => {
       for (const taxYear of [2025, 2026] as const) {
