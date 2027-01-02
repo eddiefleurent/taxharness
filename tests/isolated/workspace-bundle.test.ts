@@ -223,6 +223,11 @@ describe("workspace production bundle boundary", () => {
       );
       expect(standardFontStubs, "expected @pdf-lib/standard-fonts to be replaced with browser stub").toHaveLength(1);
 
+      const strippedPdfLibModules = bundledSources.filter((source) =>
+        /node_modules\/pdf-lib\/es\/api\/(?:PDFPage\.js|form\/PDFForm\.js)$/.test(source),
+      );
+      expect(strippedPdfLibModules, "expected unused pdf-lib editing/form APIs to stay out of browser sourcemaps").toEqual([]);
+
       const leakedRegistrySources = bundledSources.filter((source) => /(?:^|\/)src\/export\/acroform-year-registry\.ts$/.test(source));
       expect(leakedRegistrySources, "expected acroform-year-registry.ts to stay out of browser sourcemaps").toEqual([]);
       expect(
@@ -257,17 +262,28 @@ describe("workspace production bundle boundary", () => {
       if (!coreTaxChunk) throw new Error("expected tax-*.js chunk");
       expect(readFileSync(join(outDir, "assets", coreTaxChunk)).length, `${coreTaxChunk} exceeded 420 KB raw target`).toBeLessThan(420_000);
 
+      const esChunk = assetFiles.find((name) => /^es-[A-Za-z0-9_-]{8}\.js$/.test(name));
       const probedChunks = [
         coreTaxChunk,
         assetFiles.find((name) => /^tax-breaks-[A-Za-z0-9_-]{8}\.js$/.test(name)),
         assetFiles.find((name) => /^tax-capital-[A-Za-z0-9_-]{8}\.js$/.test(name)),
         assetFiles.find((name) => /^tax-retirement-[A-Za-z0-9_-]{8}\.js$/.test(name)),
-        assetFiles.find((name) => /^es-[A-Za-z0-9_-]{8}\.js$/.test(name)),
+        assetFiles.find((name) => /^tax-review-[A-Za-z0-9_-]{8}\.js$/.test(name)),
+        esChunk,
       ];
       const chunkUrls = probedChunks
         .filter((name): name is string => typeof name === "string")
         .map((name) => pathToFileURL(resolve(outDir, "assets", name)).href);
-      expect(chunkUrls).toHaveLength(5);
+      expect(chunkUrls).toHaveLength(6);
+      const esChunkUrl = esChunk ? pathToFileURL(resolve(outDir, "assets", esChunk)).href : "";
+      const minimalPdf = [
+        "%PDF-1.4",
+        "1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj",
+        "2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj",
+        "3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >> endobj",
+        "trailer << /Root 1 0 R >>",
+        "%%EOF",
+      ].join("\n");
       const probeScript = [
         'import { Window } from "happy-dom";',
         'const win = new Window({ url: "http://127.0.0.1/" });',
@@ -275,6 +291,16 @@ describe("workspace production bundle boundary", () => {
         "Object.assign(globalThis, { window: win, document: win.document, location: win.location, HTMLElement: win.HTMLElement });",
         'Object.defineProperty(globalThis, "navigator", { value: win.navigator, configurable: true });',
         `for (const url of ${JSON.stringify(chunkUrls)}) { await import(url); }`,
+        `const pdfLib = await import(${JSON.stringify(esChunkUrl)});`,
+        'for (const key of ["PDFArray","PDFBool","PDFDict","PDFDocument","PDFHexString","PDFName","PDFNull","PDFNumber","PDFObjectStreamParser","PDFPageLeaf","PDFPageTree","PDFParser","PDFRawStream","PDFRef","PDFString","PDFWriter","PDFXRefStreamParser","ParseSpeeds"]) { if (!pdfLib[key]) throw new Error("missing " + key); }',
+        `const sampleBytes = new TextEncoder().encode(${JSON.stringify(minimalPdf)});`,
+        "const loaded = await pdfLib.PDFDocument.load(sampleBytes, { updateMetadata: false, capNumbers: true });",
+        'if (loaded.isEncrypted !== false || !loaded.context) throw new Error("unexpected loaded document state");',
+        "const ctx = await pdfLib.PDFParser.forBytesWithOptions(sampleBytes, pdfLib.ParseSpeeds.Fastest, false, true).parseDocument();",
+        "const out = await pdfLib.PDFWriter.forContext(ctx, Number.POSITIVE_INFINITY).serializeToBuffer();",
+        'if (!new TextDecoder().decode(out.subarray(0, 5)).startsWith("%PDF-")) throw new Error("invalid serialized PDF header");',
+        'let blocked = false; try { pdfLib.PDFDocument.create(); } catch (err) { blocked = String(err).includes("unavailable in browser builds"); }',
+        'if (!blocked) throw new Error("expected browser PDFDocument.create() to throw");',
       ].join("\n");
       const probeArgs = "bun" in process.versions ? ["-e", probeScript] : ["--input-type=module", "-e", probeScript];
       const probe = spawnSync(process.execPath, probeArgs, { cwd: ROOT, encoding: "utf8" });
