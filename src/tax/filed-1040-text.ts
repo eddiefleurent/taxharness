@@ -5,6 +5,8 @@ import { isPriorYear1040Text } from "./prior-return-summary.js";
 interface LinePattern {
   key: Filed1040LineKey;
   id: string;
+  preferId?: string;
+  preferLabel?: RegExp;
   label: RegExp;
   requiresLabel?: boolean;
   stopAt?: RegExp;
@@ -18,7 +20,7 @@ const FORM_1040_TITLE = /\bform\s*1040(?:\s*-\s*sr)?\b|\bu\.?s\.?\s+individual i
 const WRAPPED_QBI = /\bqualified business\b|\bqualified\s*$/i;
 const WRAPPED_SCHEDULE_ONE_A = /\badditional deductions?\b|\badditional\s*$|\bschedule\s*1-?a\b/i;
 const LABEL_REFERENCES =
-  /\bschedule\s*1-?a\b(?:\s*,?\s*line\s*38\b)?|\bform\s*8995(?:-a)?\b|(?:\bform\(s\)\s*)?\bw-?2\b(?:\s*,?\s*box\s*1\b)?/gi;
+  /\bschedule\s*1-?a\b(?:\s*,?\s*line\s*38\b)?|\bform\s*8995(?:-a)?\b|(?:\bform\(s\)\s*)?\bw-?2\b(?:\s*,?\s*box\s*1\b)?|\badd\s+lines?\s+\d+[a-z]?\s+(?:and|through)\s+\d+[a-z]?\b/gi;
 
 const LINE_PATTERNS: readonly LinePattern[] = [
   { key: "line1aWagesCents", id: "1a", label: /\btotal amount from form\(s\) w-?2\b|\bw-?2 box 1 wages\b/i },
@@ -39,7 +41,13 @@ const LINE_PATTERNS: readonly LinePattern[] = [
     id: "23",
     label: /\bother taxes, including self-employment\b|\b23\b\W{0,5}other taxes\b|^\W*other taxes\s*[:|]/i,
   },
-  { key: "line24TotalTaxCents", id: "24c?", label: /\bthis is your total tax\b|\btotal tax\b/i },
+  {
+    key: "line24TotalTaxCents",
+    id: "24c?",
+    preferId: "24c",
+    preferLabel: /\badd\s+lines?\s+24a\s+and\s+24b\b/i,
+    label: /\bthis is your total tax\b|\btotal tax\b|\badd\s+lines?\s+24a\s+and\s+24b\b/i,
+  },
   { key: "line25dWithholdingCents", id: "25d", label: /add lines 25a through 25c|\bfederal (?:income )?tax withheld\b/i },
   { key: "line33TotalPaymentsCents", id: "33", label: /\bthis is your total payments\b|\btotal payments\b/i },
   { key: "line34RefundCents", id: "34", label: /\bamount you overpaid\b|\boverpaid\b|\boverpayment\b/i },
@@ -133,15 +141,18 @@ interface CompiledPattern extends LinePattern {
   anchored: RegExp;
   startsWithWord: RegExp;
   startsWithId: RegExp;
+  preferred?: CompiledPattern;
 }
 
 function compile(pattern: LinePattern): CompiledPattern {
   const lead = String.raw`^[\s|*#>_-]*`;
+  const { preferId, ...rest } = pattern;
   return {
     ...pattern,
     anchored: new RegExp(String.raw`(?:^|[^\w.])${pattern.id}[\s.|:*$]*$`, "i"),
     startsWithWord: new RegExp(String.raw`${lead}line\s*${pattern.id}\b[^\d]*$`, "i"),
     startsWithId: new RegExp(String.raw`${lead}${pattern.id}\b[^\d]*$`, "i"),
+    ...(preferId !== undefined && { preferred: compile({ ...rest, id: preferId }) }),
   };
 }
 
@@ -182,7 +193,7 @@ function labelOnlyAmount(line: string): number | undefined {
   return isCued(line, tail) ? parseFiled1040Amount(token) : undefined;
 }
 
-function findLine(lines: readonly string[], compiled: CompiledPattern): number | undefined {
+function findMatchedLine(lines: readonly string[], compiled: CompiledPattern): number | undefined {
   for (let index = 0; index < lines.length; index++) {
     const lineText = lines[index];
     if (lineText === undefined) throw new Error("Filed 1040 line is missing");
@@ -197,6 +208,23 @@ function findLine(lines: readonly string[], compiled: CompiledPattern): number |
         .replace(/\s+/g, " ")
         .trim();
       const value = amountFromLine(window, compiled.anchored);
+      if (value !== undefined) return value;
+    }
+  }
+  return undefined;
+}
+
+function findLine(lines: readonly string[], compiled: CompiledPattern): number | undefined {
+  if (compiled.preferred) {
+    const preferred = findMatchedLine(lines, compiled.preferred);
+    if (preferred !== undefined) return preferred;
+  }
+  const matched = findMatchedLine(lines, compiled);
+  if (matched !== undefined) return matched;
+  if (compiled.preferLabel) {
+    for (const line of lines) {
+      if (!compiled.preferLabel.test(line)) continue;
+      const value = labelOnlyAmount(line);
       if (value !== undefined) return value;
     }
   }

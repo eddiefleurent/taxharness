@@ -27,6 +27,7 @@ export interface ObbbDeductionsResult {
   overtimeDeductionCents: number;
   seniorDeductionCents: number;
   autoLoanInterestDeductionCents: number;
+  nonItemizerCharitableCashCents: number;
   nonItemizerCharitableDeductionCents: number;
   totalDeductionCents: number;
 }
@@ -111,6 +112,7 @@ export function calculateObbbDeductions(
   let overtimeDeductionCents = 0;
   let seniorDeductionCents = 0;
   let autoLoanInterestDeductionCents = 0;
+  let nonItemizerCharitableCashCents = 0;
   let nonItemizerCharitableDeductionCents = 0;
 
   if (cfg) {
@@ -138,8 +140,9 @@ export function calculateObbbDeductions(
     }
     autoLoanInterestDeductionCents = applyStepPhaseout(line(obbb?.qualifiedAutoLoanInterestCents ?? 0), magiCents, cfg.auto, true);
     if (deductionUsed === "standard" && cfg.charityCap > 0) {
+      nonItemizerCharitableCashCents = line(obbb?.nonItemizerCharitableCashCents || fallbackCharitableCashCents);
       nonItemizerCharitableDeductionCents = Math.min(
-        line(obbb?.nonItemizerCharitableCashCents || fallbackCharitableCashCents),
+        nonItemizerCharitableCashCents,
         cfg.charityCap,
         applyRationalRate(Math.max(0, agiCents), 3n, 5n),
       );
@@ -159,6 +162,7 @@ export function calculateObbbDeductions(
       overtimeDeductionCents,
       seniorDeductionCents,
       autoLoanInterestDeductionCents,
+      nonItemizerCharitableCashCents,
       nonItemizerCharitableDeductionCents,
       totalDeductionCents: sumSafeCents([
         tipsDeductionCents,

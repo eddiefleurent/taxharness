@@ -70,8 +70,9 @@ export function nonItemizerCharitableWorksheet(input: StatusedInput, fed: Federa
   const charityCapCents = params.federal.obbbDeductions?.[params.filingStatus]?.charityCap ?? 0;
   const { line, applyRationalRate } = makeLineMath(fed.roundingMode);
   const agiLimitCents = applyRationalRate(Math.max(0, fed.agiCents), 3n, 5n);
-  const enteredCashCents = line(input.obbbDeductions?.nonItemizerCharitableCashCents || (input.scheduleA?.charitableCashCents ?? 0));
-  const cashCharityCents = enteredCashCents > 0 ? enteredCashCents : deductionCents;
+  const cashCharityCents =
+    fed.obbbDeductions?.nonItemizerCharitableCashCents ??
+    line(input.obbbDeductions?.nonItemizerCharitableCashCents || (input.scheduleA?.charitableCashCents ?? 0));
   return { cashCharityCents, charityCapCents, agiLimitCents, deductionCents };
 }
 
