@@ -100,7 +100,7 @@ export const DE_200_02_FIELDS = {
 const pitNon2026 = deFieldsForYear(DE_200_02_FIELDS, (field) => dePitNonFieldForYear(field, 2026));
 
 export function dePitNonFieldsForYear(taxYear?: number) {
-  return taxYear === 2026 ? pitNon2026 : DE_200_02_FIELDS;
+  return (taxYear ?? 2025) >= 2026 ? pitNon2026 : DE_200_02_FIELDS;
 }
 
 export const DE_200_02_CHECKBOXES: readonly string[] = [

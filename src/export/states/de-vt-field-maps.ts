@@ -69,7 +69,7 @@ export const DE_PIT_RES_FIELDS = {
 const pitRes2026 = deFieldsForYear(DE_PIT_RES_FIELDS, (field) => dePitResFieldForYear(field, 2026));
 
 export function dePitResFieldsForYear(taxYear?: number) {
-  return taxYear === 2026 ? pitRes2026 : DE_PIT_RES_FIELDS;
+  return (taxYear ?? 2025) >= 2026 ? pitRes2026 : DE_PIT_RES_FIELDS;
 }
 
 export const VT_IN111_FIELDS = {

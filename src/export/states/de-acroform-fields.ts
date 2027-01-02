@@ -77,11 +77,11 @@ const pitRes2026Names: Readonly<Record<string, string>> = {
 };
 
 export function dePitResFieldForYear(field: string, taxYear?: number): string {
-  return taxYear === 2026 ? (pitRes2026Names[field] ?? field) : field;
+  return (taxYear ?? 2025) >= 2026 ? (pitRes2026Names[field] ?? field) : field;
 }
 
 export function dePitNonFieldForYear(field: string, taxYear?: number): string {
-  if (taxYear !== 2026) return field;
+  if ((taxYear ?? 2025) < 2026) return field;
   if (field === "filingStatus") return "PITNON_FS";
   const extraL = /^ln(?:3[1-9]|4[0-8])[ab]?ColA$/.test(field) ? "l" : "";
   return `PITNON_${extraL}${field}`;

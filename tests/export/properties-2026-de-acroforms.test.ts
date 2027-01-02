@@ -10,6 +10,7 @@ import { verifyReconciliation } from "../../src/export/amendments/state-amendmen
 import type { FormFieldValues } from "../../src/export/field-format.js";
 import { fillTemplateDocument, readFormFieldValues } from "../../src/export/pdf/pdf-merge.js";
 import { planStatePdfExports, reconcileStateReadback } from "../../src/export/states/state-acroform-registry.js";
+import { STATE_IDENTITY_TAGS, stateIdentityTagsFor } from "../../src/mcp/filer/state-tags.js";
 import { type TaxReturnInputDraft, TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../src/tax/engine.js";
 import { calculateAmendment } from "../../src/tax/index.js";
@@ -84,6 +85,43 @@ describe("Delaware TY2026 PIT-RES and PIT-NON AcroForms", () => {
     expect(current.values.text.ln01ColB).toBeUndefined();
     legacy.reconcile(legacy.values);
     current.reconcile(current.values);
+  });
+
+  it("maps 2026 Delaware filer identity tags cleanly while preserving 2025 tags", () => {
+    expect(stateIdentityTagsFor("de_pit_res", 2025)).toBe(STATE_IDENTITY_TAGS.de_pit_res);
+    expect(stateIdentityTagsFor("de_200_02", 2025)).toBe(STATE_IDENTITY_TAGS.de_200_02);
+    const expectedPitRes = {
+      PITRES_PrimaryFirstName: "first",
+      PITRES_PrimaryLastName: "last",
+      PITRES_PrimaryId: "ssn",
+      PITRES_SpouseFirstName: "spFirst",
+      PITRES_SpouseLastName: "spLast",
+      PITRES_SpouseId: "spSsn",
+      PITRES_HeaderAddress: "streetApt",
+      PITRES_HeaderCity: "city",
+      PITRES_HeaderState: "state",
+      PITRES_HeaderZip: "zip",
+      PITRES_PrimaryName: "name",
+      PITRES_PrimaryIdPg2: "ssn",
+    };
+    const expectedPitNon = {
+      PITNON_PrimaryFirstName: "first",
+      PITNON_PrimaryLastName: "last",
+      PITNON_PrimaryId: "ssn",
+      PITNON_SpouseFirstName: "spFirst",
+      PITNON_spouseLastName: "spLast",
+      PITNON_SpouseId: "spSsn",
+      PITNON_taxpayerAddress: "streetApt",
+      PITNON_taxpayerCity: "city",
+      PITNON_taxpayerState: "state",
+      PITNON_taxpayerZipCode: "zip",
+      PITNON_tpName: "name",
+      PITNON_taxpayerID: "ssn",
+    };
+    for (const year of [2026, 2027]) {
+      expect(stateIdentityTagsFor("de_pit_res", year)).toEqual(expectedPitRes);
+      expect(stateIdentityTagsFor("de_200_02", year)).toEqual(expectedPitNon);
+    }
   });
 
   it.skipIf(!existsSync(residentPdf))("fills, imports, and reconciles the official resident PDF", async () => {

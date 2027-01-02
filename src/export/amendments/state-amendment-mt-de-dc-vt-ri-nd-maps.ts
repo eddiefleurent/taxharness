@@ -229,7 +229,9 @@ export function planMtDeDcVtRiNdAmendment(args: StateAmendmentPlanArgs): Officia
           A.line62Detail,
         ],
         [A.amendedCheckbox],
-        input.taxYear === 2026 ? "0e45a8eb57215a80e543665576175468352065e8bd2f3d6897694ce888e63ead" : (RESIDENT_SHA256.de_pit_res ?? ""),
+        (input.taxYear ?? 2025) >= 2026
+          ? "0e45a8eb57215a80e543665576175468352065e8bd2f3d6897694ce888e63ead"
+          : (RESIDENT_SHA256.de_pit_res ?? ""),
         [0, 1, 2, 3],
         undefined,
         RESIDENT_AMENDMENT_LINE_SUMS.DE.map((check) => ({

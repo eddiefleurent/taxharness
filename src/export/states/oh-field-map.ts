@@ -5,7 +5,14 @@ import type { TaxCalculationResult } from "../../tax/engine.js";
 import { ohBusinessIncome, type StateReturnResult } from "../../tax/states/client.js";
 import type { FormFieldValues } from "../field-format.js";
 import { parseExportInput } from "../parse-export-input.js";
-import { OH_SCHEDULE_FIELDS, ohBusinessPairs, ohCreditPairs, ohCreditTotals, ohDeductionPairs } from "./oh-schedule-lines.js";
+import {
+  OH_SCHEDULE_FIELDS,
+  ohBusinessPairs,
+  ohCreditPairs,
+  ohCreditTotals,
+  ohDeductionPairs,
+  ohScheduleField2026,
+} from "./oh-schedule-lines.js";
 import { ohIt1040Checkboxes } from "./state-checkbox-maps.js";
 import {
   mapStandard,
@@ -131,6 +138,10 @@ export function mapOhIt1040Fields(
       [F.paymentsNet, w(totalPaymentsCents)],
     ],
   );
+  const is2026OrLater = input.taxYear >= 2026;
+  if (is2026OrLater) {
+    mapped.text = Object.fromEntries(Object.entries(mapped.text).map(([field, value]) => [ohScheduleField2026(field), value]));
+  }
   mapped.checkboxes = ohIt1040Checkboxes(input, residency);
   if (biz.business.totalCents > 0) {
     mapped.warnings.push(
@@ -139,7 +150,7 @@ export function mapOhIt1040Fields(
   }
   if (ostcCents > 0) {
     mapped.warnings.push(
-      `OH_SCHEDULE_OF_CREDITS_VERIFY: Ohio resident credit for taxes paid to another state of $${w(ostcCents)} is entered on IT 1040 Line 9 and Ohio Schedule of Credits Lines 39-40 of this PDF export; complete and attach Schedule IT RC before filing.`,
+      `OH_SCHEDULE_OF_CREDITS_VERIFY: Ohio resident credit for taxes paid to another state of $${w(ostcCents)} is entered on IT 1040 Line 9 and Ohio Schedule of Credits Lines ${is2026OrLater ? "38-39" : "39-40"} of this PDF export; complete and attach Schedule IT RC before filing.`,
     );
   }
   return mapped;
