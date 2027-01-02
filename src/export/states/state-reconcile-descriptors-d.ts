@@ -12,12 +12,13 @@ import { RI_1040NR_FIELDS, riAllocatedAmounts } from "./pynr-ri-field-map.js";
 import {
   apportionmentRatioOf,
   formatRatio4,
+  otherStateCreditCentsOf,
   ptetCreditAppliedCentsOf,
   ptetCreditTotalCentsOf,
   stateLineCents,
 } from "./state-field-map-kit.js";
 import type { StateFieldReconcileCheck, StateReconciliationDescriptor } from "./state-pdf-plan.js";
-import { prePtetPairChecks, prePtetPaymentsExpected, prePtetTaxExpected } from "./state-ptet-export.js";
+import { prePtetPairChecks, prePtetPaymentsExpected, prePtetTaxCents, prePtetTaxExpected } from "./state-ptet-export.js";
 import { std } from "./state-reconcile-ostc.js";
 import { STATE_CHECKBOX_CHECKS, STATE_RADIO_CHECKS } from "./state-reconcile-selections.js";
 
@@ -221,12 +222,18 @@ export const STATE_RECONCILE_DESCRIPTORS_D = {
     ],
   },
   ms_80205: std({
-    taxable: MS_80205_FIELDS.taxableTaxpayer19A,
     withholdingWithLocal: MS_80205_FIELDS.withholding26,
     estimated: MS_80205_FIELDS.estimatedPayments27,
     refund: MS_80205_FIELDS.refund35,
     owed: MS_80205_FIELDS.totalDue38,
-    extra: prePtetPairChecks(MS_80205_FIELDS.totalTaxDue25, MS_80205_FIELDS.totalPayments30),
+    extra: [
+      { field: MS_80205_FIELDS.taxableTaxpayer19A, expectedCents: (_i, s) => stateLineCents(s, "Taxable A") ?? s.taxableIncomeCents },
+      { field: MS_80205_FIELDS.taxableSpouse19B, expectedCents: (_i, s) => stateLineCents(s, "Taxable B") ?? 0 },
+      { field: MS_80205_FIELDS.incomeTaxDue20, expectedCents: (_i, s) => sumSafeCents([prePtetTaxCents(s), otherStateCreditCentsOf(s)]) },
+      { field: MS_80205_FIELDS.otherCredits21, expectedCents: (_i, s) => otherStateCreditCentsOf(s) },
+      { field: MS_80205_FIELDS.netIncomeTax22, expectedCents: prePtetTaxExpected },
+      ...prePtetPairChecks(MS_80205_FIELDS.totalTaxDue25, MS_80205_FIELDS.totalPayments30),
+    ],
     checkboxes: [
       { field: MS_80205_FIELDS.nonresidentCheckbox, expected: (_i, _s, _r, res) => res?.residency !== "part_year" },
       { field: MS_80205_FIELDS.partYearCheckbox, expected: (_i, _s, _r, res) => res?.residency === "part_year" },

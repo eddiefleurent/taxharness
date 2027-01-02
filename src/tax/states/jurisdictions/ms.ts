@@ -281,13 +281,51 @@ export const MS_STATE_MODULE: StateModule<"MS"> = {
         ...baseApportionment,
         calculate(entry, ratio) {
           const statutory = baseApportionment.calculate(entry, ratio);
-          if (filerCount(input) !== 2 || hasResidentSpouseWarning || hasSoleKnownEarner) return statutory;
+          if (filerCount(input) !== 2) return statutory;
           const prorate = (cents: number) => math.applyRationalRate(cents, ratio.num, ratio.den);
           const incomeCents = sourcedIncomeCents(entry, msAgiCents, prorate, math);
           const msEarned = msEarnedFor(prorate);
-          const needsSpouseAllocationReview = hasAmbiguousW2 || hasPositiveSeProfit || incomeCents !== sumSafeCents(msEarned);
-          if (!needsSpouseAllocationReview) return statutory;
-          return { ...statutory, warnings: [...(statutory.warnings ?? []), MS_SPOUSE_ALLOCATION_WARNING] };
+          const [primaryMsEarnedCents, spouseMsEarnedCents] = msEarned;
+          let splitLines: readonly { readonly line: string; readonly label: string; readonly amountCents: number }[] = [];
+          if (primaryMsEarnedCents > 0 && spouseMsEarnedCents > 0) {
+            const secondShare = Math.min(primaryMsEarnedCents, spouseMsEarnedCents, Math.floor(statutory.taxableIncomeCents / 2));
+            const firstShare = Math.max(0, sumSafeCents([statutory.taxableIncomeCents, -secondShare]));
+            let taxpayerTaxableCents = firstShare;
+            let spouseTaxableCents = secondShare;
+            let taxpayerMsAgiCents = incomeCents;
+            let spouseMsAgiCents = 0;
+            if (primaryMsEarnedCents >= spouseMsEarnedCents) {
+              spouseMsAgiCents = Math.min(
+                Math.max(spouseMsEarnedCents, secondShare),
+                Math.max(0, sumSafeCents([incomeCents, -firstShare])),
+              );
+              taxpayerMsAgiCents = Math.max(0, sumSafeCents([incomeCents, -spouseMsAgiCents]));
+            } else {
+              taxpayerTaxableCents = secondShare;
+              spouseTaxableCents = firstShare;
+              taxpayerMsAgiCents = Math.min(
+                Math.max(primaryMsEarnedCents, secondShare),
+                Math.max(0, sumSafeCents([incomeCents, -firstShare])),
+              );
+              spouseMsAgiCents = Math.max(0, sumSafeCents([incomeCents, -taxpayerMsAgiCents]));
+            }
+            splitLines = [
+              { line: "MS AGI A", label: "Mississippi-source AGI (Taxpayer)", amountCents: taxpayerMsAgiCents },
+              { line: "MS AGI B", label: "Mississippi-source AGI (Spouse)", amountCents: spouseMsAgiCents },
+              { line: "Taxable A", label: "Mississippi taxable income (Taxpayer)", amountCents: taxpayerTaxableCents },
+              { line: "Taxable B", label: "Mississippi taxable income (Spouse)", amountCents: spouseTaxableCents },
+            ];
+          }
+          const needsSpouseAllocationReview =
+            !hasResidentSpouseWarning &&
+            !hasSoleKnownEarner &&
+            (hasAmbiguousW2 || hasPositiveSeProfit || incomeCents !== sumSafeCents(msEarned));
+          if (splitLines.length === 0 && !needsSpouseAllocationReview) return statutory;
+          return {
+            ...statutory,
+            ...(splitLines.length > 0 ? { lines: [...statutory.lines, ...splitLines] } : {}),
+            ...(needsSpouseAllocationReview ? { warnings: [...(statutory.warnings ?? []), MS_SPOUSE_ALLOCATION_WARNING] } : {}),
+          };
         },
       },
     };
