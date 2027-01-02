@@ -194,7 +194,29 @@ function irsFetchList(manifest: FormManifest): string[] {
   });
 }
 
-function listBySection(manifest: FormManifest, section: string): string[] {
+export type StateFilter = "all" | "none" | ReadonlySet<string>;
+
+export function parseStateFilter(raw: string): StateFilter {
+  const trimmed = raw.trim();
+  const lower = trimmed.toLowerCase();
+  if (lower === "all" || lower === "none") return lower;
+  const codes = trimmed.split(",").map((part) => part.trim().toUpperCase());
+  if (codes.length === 0 || !codes.every((code) => /^[A-Z]{2}$/.test(code))) {
+    throw new Error("Expected all, none, or comma-separated 2-letter state codes after --state");
+  }
+  return new Set(codes);
+}
+
+function filterStateKeys(manifest: FormManifest, keys: readonly string[], stateFilter: StateFilter): string[] {
+  if (stateFilter === "all") return [...keys];
+  if (stateFilter === "none") return [];
+  return keys.filter((key) => {
+    const code = manifest.downloads[key]?.jurisdiction;
+    return code !== undefined && stateFilter.has(code);
+  });
+}
+
+export function listBySection(manifest: FormManifest, section: string, stateFilter: StateFilter = "all"): string[] {
   switch (section) {
     case "core":
       return Object.keys(manifest.federal.core);
@@ -205,9 +227,13 @@ function listBySection(manifest: FormManifest, section: string): string[] {
     case "amendment-irs":
       return Object.keys(manifest.federal.amendment);
     case "state-official":
-      return [...Object.keys(manifest.stateTemplates.official), ...Object.keys(manifest.stateTemplates.creditSchedules)];
+      return filterStateKeys(
+        manifest,
+        [...Object.keys(manifest.stateTemplates.official), ...Object.keys(manifest.stateTemplates.creditSchedules)],
+        stateFilter,
+      );
     case "state-amendment":
-      return Object.keys(manifest.stateTemplates.amendment);
+      return filterStateKeys(manifest, Object.keys(manifest.stateTemplates.amendment), stateFilter);
     default:
       throw new Error(`Unknown list section: ${section}`);
   }
@@ -215,6 +241,7 @@ function listBySection(manifest: FormManifest, section: string): string[] {
 
 function runCli(argv: readonly string[]): number {
   let year: number = SUPPORTED_ACROFORM_YEARS.at(-1) ?? 2025;
+  let stateFilter: StateFilter = "all";
   let action: string | undefined;
   let arg: string | undefined;
 
@@ -225,6 +252,13 @@ function runCli(argv: readonly string[]): number {
       if (!next || !/^\d{4}$/.test(next)) throw new Error("Expected 4-digit year after --year");
       year = Number(next);
       i += 1;
+    } else if (token === "--state") {
+      const next = argv[i + 1];
+      if (!next) throw new Error("Expected value after --state");
+      stateFilter = parseStateFilter(next);
+      i += 1;
+    } else if (token?.startsWith("--state=")) {
+      stateFilter = parseStateFilter(token.slice("--state=".length));
     } else if (token === "--list" || token === "--state-url") {
       const next = argv[i + 1];
       if (!next) throw new Error(`Expected value after ${token}`);
@@ -249,7 +283,8 @@ function runCli(argv: readonly string[]): number {
     return 0;
   }
   if (action === "--list" && arg) {
-    console.log(listBySection(manifest, arg).join("\n"));
+    const lines = listBySection(manifest, arg, stateFilter);
+    if (lines.length > 0) console.log(lines.join("\n"));
     return 0;
   }
   if (action === "--state-url" && arg) {
@@ -282,7 +317,7 @@ function runCli(argv: readonly string[]): number {
     return 0;
   }
   throw new Error(
-    "Usage: form-manifest.ts [--year YYYY] (--years | --irs-list | --list <section> | --state-url <key> | --write-sha256 | --check-sha256)",
+    "Usage: form-manifest.ts [--year YYYY] [--state all|none|CODE[,CODE...]] (--years | --irs-list | --list <section> | --state-url <key> | --write-sha256 | --check-sha256)",
   );
 }
 
