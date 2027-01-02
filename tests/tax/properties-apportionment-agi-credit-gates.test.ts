@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DE_200_02_FIELDS, mapDe20002Fields } from "../../src/export/states/pynr-de-field-map.js";
+import { dePitNonFieldsForYear, mapDe20002Fields } from "../../src/export/states/pynr-de-field-map.js";
 import { d } from "../../src/tax/core/index.js";
 import type { TaxReturnInputDraft, TaxYear } from "../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../src/tax/engine.js";
@@ -215,11 +215,12 @@ describe("DE Form PIT-NON prorated resident tax (30 Del. C. 1121)", () => {
         }
 
         const fields = mapDe20002Fields(input, row, result, entry);
-        expect(fields.text[DE_200_02_FIELDS.taxLiability43]).toBe(wholeDollars(grossApportionedTaxCents));
-        expect(fields.text[DE_200_02_FIELDS.otherNonrefCredits46]).toBe("0");
-        expect(fields.text[DE_200_02_FIELDS.totalNonrefCredits47]).toBe(wholeDollars(proratedPersonalCreditCents));
-        expect(fields.text[DE_200_02_FIELDS.balance48]).toBe(wholeDollars(expectedNetTaxCents));
-        expect(fields.text[DE_200_02_FIELDS.refundableCredits52]).toBe("0");
+        const names = dePitNonFieldsForYear(taxYear);
+        expect(fields.text[names.taxLiability43]).toBe(wholeDollars(grossApportionedTaxCents));
+        expect(fields.text[names.otherNonrefCredits46]).toBe("0");
+        expect(fields.text[names.totalNonrefCredits47]).toBe(wholeDollars(proratedPersonalCreditCents));
+        expect(fields.text[names.balance48]).toBe(wholeDollars(expectedNetTaxCents));
+        expect(fields.text[names.refundableCredits52]).toBe("0");
       },
     });
   });
@@ -236,11 +237,12 @@ describe("DE Form PIT-NON prorated resident tax (30 Del. C. 1121)", () => {
       expect(row.refundableCreditsCents ?? 0).toBe(0);
 
       const fields = mapDe20002Fields(input, row, result, entry);
-      expect(fields.text[DE_200_02_FIELDS.taxLiability43]).toBe(String(Math.floor((expectedLine43Cents + 50) / 100)));
-      expect(fields.text[DE_200_02_FIELDS.otherNonrefCredits46]).toBe("0");
-      expect(fields.text[DE_200_02_FIELDS.totalNonrefCredits47]).toBe("110");
-      expect(fields.text[DE_200_02_FIELDS.balance48]).toBe("0");
-      expect(fields.text[DE_200_02_FIELDS.refundableCredits52]).toBe("0");
+      const names = dePitNonFieldsForYear(taxYear);
+      expect(fields.text[names.taxLiability43]).toBe(String(Math.floor((expectedLine43Cents + 50) / 100)));
+      expect(fields.text[names.otherNonrefCredits46]).toBe("0");
+      expect(fields.text[names.totalNonrefCredits47]).toBe("110");
+      expect(fields.text[names.balance48]).toBe("0");
+      expect(fields.text[names.refundableCredits52]).toBe("0");
     }
   });
 });

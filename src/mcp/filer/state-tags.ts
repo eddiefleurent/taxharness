@@ -18,6 +18,34 @@ function replaceTags(base: FieldTags | undefined, remove: readonly string[], add
 }
 
 export const STATE_IDENTITY_TAGS_2026: Readonly<Record<string, FieldTags>> = {
+  de_pit_res: {
+    PITRES_PrimaryFirstName: "first",
+    PITRES_PrimaryLastName: "last",
+    PITRES_PrimaryId: "ssn",
+    PITRES_SpouseFirstName: "spFirst",
+    PITRES_SpouseLastName: "spLast",
+    PITRES_SpouseId: "spSsn",
+    PITRES_HeaderAddress: "streetApt",
+    PITRES_HeaderCity: "city",
+    PITRES_HeaderState: "state",
+    PITRES_HeaderZip: "zip",
+    PITRES_PrimaryName: "name",
+    PITRES_PrimaryIdPg2: "ssn",
+  },
+  de_200_02: {
+    PITNON_PrimaryFirstName: "first",
+    PITNON_PrimaryLastName: "last",
+    PITNON_PrimaryId: "ssn",
+    PITNON_SpouseFirstName: "spFirst",
+    PITNON_spouseLastName: "spLast",
+    PITNON_SpouseId: "spSsn",
+    PITNON_taxpayerAddress: "streetApt",
+    PITNON_taxpayerCity: "city",
+    PITNON_taxpayerState: "state",
+    PITNON_taxpayerZipCode: "zip",
+    PITNON_tpName: "name",
+    PITNON_taxpayerID: "ssn",
+  },
   mi_1040: Object.fromEntries(
     Object.entries(STATE_IDENTITY_TAGS.mi_1040 ?? {}).map(([field, tag]) => [mi1040FieldForYear(field, 2026), tag]),
   ),
