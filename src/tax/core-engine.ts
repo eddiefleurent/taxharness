@@ -347,6 +347,7 @@ export function calculateReturnWithState(
       seNetEarningsCents: sources.seNetEarningsCents,
       seTaxCents: sources.seTaxCents,
       deductibleHalfSeTaxCents: sources.deductibleHalfSeTaxCents,
+      ...(sources.k1DeductibleHalfSeTaxCents > 0 && { k1DeductibleHalfSeTaxCents: sources.k1DeductibleHalfSeTaxCents }),
       earlyWithdrawalPenaltyCents: adj.earlyWithdrawalPenaltyCents,
       otherAdjustmentsCents: adj.otherAdjustmentsCents,
       section501c18dCents: adj.section501c18dCents,

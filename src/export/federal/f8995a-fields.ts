@@ -148,10 +148,11 @@ function buildColumns(
 
   const breaks = individualBreakAmounts(federal.individualBreaks);
   const farmProfitCents = federal.scheduleF?.line34NetFarmProfitCents ?? 0;
+  const businessHalfSeTaxCents = sumSafeCents([federal.deductibleHalfSeTaxCents, -(federal.k1DeductibleHalfSeTaxCents ?? 0)]);
   const currentBusinessQbi = sumSafeCents([
     federal.scheduleCNetProfitCents,
     farmProfitCents,
-    -federal.deductibleHalfSeTaxCents,
+    -businessHalfSeTaxCents,
     -breaks.seRetirementDeductionCents,
     -breaks.seHealthInsuranceDeductionCents,
   ]);
@@ -281,7 +282,8 @@ export function mapForm8995AWithFields(input: TaxReturnInput, result: TaxCalcula
     federal.scheduleD.netLongTermGainLossCents > 0 && federal.scheduleD.combinedCapitalGainLossCents > 0
       ? Math.min(federal.scheduleD.netLongTermGainLossCents, federal.scheduleD.combinedCapitalGainLossCents)
       : 0;
-  const line34NetCapGain = sumSafeCents([prefCapGain, federal.qualifiedDividendsCents]);
+  const electedPreferential = federal.deductionUsed === "itemized" ? (federal.form4952?.electedQualifiedDividendsAndLtcgCents ?? 0) : 0;
+  const line34NetCapGain = sumSafeCents([prefCapGain, federal.qualifiedDividendsCents, -electedPreferential]);
   const line35NetTaxable = positive(sumSafeCents([taxableIncomeBeforeQbi, -line34NetCapGain]));
   const line36IncomeLimit = applyRationalRate(line35NetTaxable, 1n, 5n);
   const line37QbiBeforeDpad = Math.min(line32Combined, line36IncomeLimit);

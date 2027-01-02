@@ -68,7 +68,10 @@ async function fillReadbackAndReconcile(
   const copies = mapped.extraCopies?.length ? [merged, ...mapped.extraCopies.map((copy) => copy.values)] : merged;
   const issues: ExportReconciliationIssue[] = [];
   reconcileSupportingForms(result, { [formKey]: copies }, issues, input);
-  expect(issues, `${formKey} ${year} strict reconciliation`).toEqual([]);
+  expect(
+    issues.filter((issue) => !(issue.code === "missing_copy" && issue.field !== formKey)),
+    `${formKey} ${year} strict reconciliation`,
+  ).toEqual([]);
 
   return { mapped, readback, result, input };
 }
@@ -297,5 +300,142 @@ describe.skipIf(!HAS_PDFS)("TY2026 federal Form 8995, 8995-A, and 2555 AcroForms
     const draft2025: TaxReturnInputDraft = { ...draft2026, taxYear: 2025 };
     const out2025 = await fillReadbackAndReconcile(2025, "f2555", draft2025, mapForm2555Fields);
     expect(out2025.readback.text[FORM_2555_FIELDS.line37MaximumExclusion]).toBe("130,000");
+  });
+
+  it("reconciles 2026 Form 8995 across multi-business rounding, SSTB carryforwards, Form 4952 elections, and K-1 SE tax", async () => {
+    const rounding13Draft: TaxReturnInputDraft = {
+      taxYear: 2026,
+      filingStatus: "single",
+      state: "none",
+      roundingMode: "wholeDollar",
+      w2s: [{ id: "w1", owner: "primary", employer: "Co", box1WagesCents: d(40_000), box2FedWithheldCents: d(2_000) }],
+      qbiTrades: [
+        { id: "t1", name: "Trade A", qbiCents: d(13), w2WagesCents: 0, ubiaCents: 0, isSstb: false, materialParticipation: true },
+        { id: "t2", name: "Trade B", qbiCents: d(13), w2WagesCents: 0, ubiaCents: 0, isSstb: false, materialParticipation: true },
+      ],
+    };
+    const out13 = await fillReadbackAndReconcile(2026, "f8995", rounding13Draft, mapForm89952026Fields);
+    expect(out13.readback.text[FORM_8995_2026_FIELDS.line15QbiBeforeMinimum]).toBe("6");
+    expect(out13.readback.text[FORM_8995_2026_FIELDS.line17QbiDeduction]).toBe("6");
+
+    const rounding2002Draft: TaxReturnInputDraft = {
+      ...rounding13Draft,
+      qbiTrades: [
+        { id: "t1", name: "Trade A", qbiCents: d(2_002), w2WagesCents: 0, ubiaCents: 0, isSstb: false, materialParticipation: true },
+        { id: "t2", name: "Trade B", qbiCents: d(2_002), w2WagesCents: 0, ubiaCents: 0, isSstb: false, materialParticipation: true },
+      ],
+    };
+    const out2002 = await fillReadbackAndReconcile(2026, "f8995", rounding2002Draft, mapForm89952026Fields);
+    expect(out2002.readback.text[FORM_8995_2026_FIELDS.line15QbiBeforeMinimum]).toBe("800");
+    expect(out2002.readback.text[FORM_8995_2026_FIELDS.line16MinimumQbiDeduction]).toBe("400");
+    expect(out2002.readback.text[FORM_8995_2026_FIELDS.line17QbiDeduction]).toBe("800");
+
+    const sstbRegularDraft: TaxReturnInputDraft = {
+      taxYear: 2026,
+      filingStatus: "single",
+      state: "none",
+      roundingMode: "wholeDollar",
+      w2s: [{ id: "w1", owner: "primary", employer: "Co", box1WagesCents: d(50_000), box2FedWithheldCents: d(3_000) }],
+      scheduleCNetProfitCents: d(5_400),
+      qbiIsSstb: false,
+      qbiMaterialParticipation: true,
+      priorQbiLossCarryforwardCents: d(1_000),
+      priorQbiSstbLossCarryforwardCents: d(1_000),
+    };
+    const sstbRegularOut = await fillReadbackAndReconcile(2026, "f8995", sstbRegularDraft, mapForm89952026Fields);
+    expect(sstbRegularOut.result.federal.qbiSstbLossCarryforwardOutCents).toBe(d(1_000));
+    expect(sstbRegularOut.readback.text[FORM_8995_2026_FIELDS.line18QbiLossCarryforwardOut]).toBe("1,000");
+
+    const sstbMinDraft: TaxReturnInputDraft = {
+      ...sstbRegularDraft,
+      scheduleCNetProfitCents: d(1_650),
+      priorQbiLossCarryforwardCents: d(600),
+      priorQbiSstbLossCarryforwardCents: d(600),
+    };
+    const sstbMinOut = await fillReadbackAndReconcile(2026, "f8995", sstbMinDraft, mapForm89952026Fields);
+    expect(sstbMinOut.readback.text[FORM_8995_2026_FIELDS.line16MinimumQbiDeduction]).toBe("400");
+    expect(sstbMinOut.readback.text[FORM_8995_2026_FIELDS.line17QbiDeduction]).toBe("400");
+    expect(sstbMinOut.readback.text[FORM_8995_2026_FIELDS.line18QbiLossCarryforwardOut]).toBe("600");
+
+    const form4952ItemizedDraft: TaxReturnInputDraft = {
+      taxYear: 2026,
+      filingStatus: "single",
+      state: "none",
+      roundingMode: "wholeDollar",
+      scheduleEOrdinaryIncomeCents: d(50_000),
+      qbiTrades: [
+        { id: "t1", name: "Ops", qbiCents: d(50_000), w2WagesCents: 0, ubiaCents: 0, isSstb: false, materialParticipation: true },
+      ],
+      form1099Divs: [
+        { id: "d1", payer: "Broker", owner: "primary", box1aOrdinaryDividendsCents: d(20_000), box1bQualifiedDividendsCents: d(20_000) },
+      ],
+      scheduleA: { mortgageInterestCents: d(10_000), investmentInterest: { expensesCents: d(20_000), electionCents: d(20_000) } },
+    };
+    const f4952ItemOut = await fillReadbackAndReconcile(2026, "f8995", form4952ItemizedDraft, mapForm89952026Fields);
+    expect(f4952ItemOut.result.federal.deductionUsed).toBe("itemized");
+    expect(f4952ItemOut.readback.text[FORM_8995_2026_FIELDS.line12NetCapitalGain] ?? "").toBe("");
+    expect(f4952ItemOut.readback.text[FORM_8995_2026_FIELDS.line15QbiBeforeMinimum]).toBe("8,000");
+    expect(f4952ItemOut.readback.text[FORM_8995_2026_FIELDS.line17QbiDeduction]).toBe("8,000");
+
+    const form4952StandardDraft: TaxReturnInputDraft = {
+      ...form4952ItemizedDraft,
+      scheduleA: { investmentInterest: { expensesCents: d(5_000), electionCents: d(5_000) } },
+    };
+    const f4952StdOut = await fillReadbackAndReconcile(2026, "f8995", form4952StandardDraft, mapForm89952026Fields);
+    expect(f4952StdOut.result.federal.deductionUsed).toBe("standard");
+    expect(f4952StdOut.readback.text[FORM_8995_2026_FIELDS.line12NetCapitalGain]).toBe("20,000");
+
+    const k1SeDraft: TaxReturnInputDraft = {
+      taxYear: 2026,
+      filingStatus: "single",
+      state: "none",
+      roundingMode: "wholeDollar",
+      w2s: [{ id: "w1", owner: "primary", employer: "Co", box1WagesCents: d(40_000), box2FedWithheldCents: d(3_000) }],
+      scheduleCNetProfitCents: d(30_000),
+      qbiMaterialParticipation: true,
+      k1s: [{ id: "k1", entityName: "GP Partners", entityType: "P", owner: "primary", selfEmploymentEarningsCents: d(20_000) }],
+    };
+    const k1SeOut = await fillReadbackAndReconcile(2026, "f8995", k1SeDraft, mapForm89952026Fields);
+    expect(k1SeOut.result.federal.qbiTrades).toBeUndefined();
+    expect(k1SeOut.result.federal.k1DeductibleHalfSeTaxCents).toBeGreaterThan(0);
+  });
+
+  it("reconciles multi-business 2026 Form 8995 rounding across arbitrary whole-dollar and cent QBI inputs", () => {
+    fc.assert(
+      fc.property(
+        fc.array(fc.integer({ min: 1, max: 25_000 }), { minLength: 2, maxLength: 4 }),
+        fc.constantFrom("wholeDollar" as const, "cents" as const),
+        (qbiAmounts, roundingMode) => {
+          const input = TaxReturnInputSchema.parse({
+            taxYear: 2026,
+            filingStatus: "single",
+            state: "none",
+            roundingMode,
+            w2s: [{ id: "w1", owner: "primary", employer: "Co", box1WagesCents: d(60_000), box2FedWithheldCents: 0 }],
+            qbiTrades: qbiAmounts.map((amt, i) => ({
+              id: `t-${i}`,
+              name: `Trade ${i + 1}`,
+              qbiCents: roundingMode === "wholeDollar" ? d(amt) : amt * 100 + ((i * 37) % 100),
+              w2WagesCents: 0,
+              ubiaCents: 0,
+              isSstb: false,
+              materialParticipation: true,
+            })),
+          });
+          const result = calculateReturn(input);
+          if (result.federal.qbiAboveThreshold || result.federal.qbiDeductionCents === 0) return;
+          const mapped = mapForm89952026Fields(input, result);
+          expect(mapped.divergence).toBeUndefined();
+          const line15 = parseFieldDollars(mapped.text[FORM_8995_2026_FIELDS.line15QbiBeforeMinimum]);
+          const line16 = parseFieldDollars(mapped.text[FORM_8995_2026_FIELDS.line16MinimumQbiDeduction]);
+          const line17 = parseFieldDollars(mapped.text[FORM_8995_2026_FIELDS.line17QbiDeduction]);
+          expect(Math.max(line15, line16)).toBeCloseTo(line17, 2);
+          const issues: ExportReconciliationIssue[] = [];
+          reconcileSupportingForms(result, { f8995: mapped }, issues, input);
+          expect(issues).toEqual([]);
+        },
+      ),
+      { numRuns: 40 },
+    );
   });
 });

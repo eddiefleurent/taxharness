@@ -112,6 +112,7 @@ export function mapForm8995WithFields(
       : farmProfitCents !== 0
         ? `${scheduleCTradeName(input, result)} and Schedule F`
         : scheduleCTradeName(input, result);
+  const businessHalfSeTaxCents = sumSafeCents([federal.deductibleHalfSeTaxCents, -(federal.k1DeductibleHalfSeTaxCents ?? 0)]);
   const trades: Array<{ name: string; qbiCents: number }> =
     federal.qbiTrades && federal.qbiTrades.length > 0
       ? federal.qbiTrades.map((trade, index) => ({ name: trade.name ?? `Trade or business ${index + 1}`, qbiCents: trade.scaledQbiCents }))
@@ -121,7 +122,7 @@ export function mapForm8995WithFields(
             qbiCents: sumSafeCents([
               federal.scheduleCNetProfitCents,
               farmProfitCents,
-              -federal.deductibleHalfSeTaxCents,
+              -businessHalfSeTaxCents,
               -breaks.seRetirementDeductionCents,
               -breaks.seHealthInsuranceDeductionCents,
             ]),
@@ -171,9 +172,12 @@ export function mapForm8995WithFields(
       }),
     );
   }
-  const line3PriorLoss = positive(line(input.priorQbiLossCarryforwardCents));
+  const line3PriorLoss = positive(sumSafeCents([line(input.priorQbiLossCarryforwardCents), -federal.qbiSstbLossCarryforwardOutCents]));
   const line4NetQbi = positive(sumSafeCents([line2TotalQbi, -line3PriorLoss]));
-  const line5Component = applyRationalRate(line4NetQbi, 1n, 5n);
+  const line5Component =
+    federal.qbiTrades && federal.qbiTrades.length > 0
+      ? sumSafeCents(federal.qbiTrades.map((trade) => trade.componentCents))
+      : applyRationalRate(line4NetQbi, 1n, 5n);
 
   const includedDivs = params.includesSpouseWages ? input.form1099Divs : input.form1099Divs.filter((d) => d.owner !== "spouse");
   const includedK1s = params.includesSpouseWages ? (input.k1s ?? []) : (input.k1s ?? []).filter((k1) => k1.owner !== "spouse");
@@ -187,7 +191,8 @@ export function mapForm8995WithFields(
     federal.scheduleD.netLongTermGainLossCents > 0 && federal.scheduleD.combinedCapitalGainLossCents > 0
       ? Math.min(federal.scheduleD.netLongTermGainLossCents, federal.scheduleD.combinedCapitalGainLossCents)
       : 0;
-  const line12NetCapGain = sumSafeCents([prefCapGain, federal.qualifiedDividendsCents]);
+  const electedPreferential = federal.deductionUsed === "itemized" ? (federal.form4952?.electedQualifiedDividendsAndLtcgCents ?? 0) : 0;
+  const line12NetCapGain = sumSafeCents([prefCapGain, federal.qualifiedDividendsCents, -electedPreferential]);
   const line13NetTaxable = positive(sumSafeCents([taxableIncomeBeforeQbi, -line12NetCapGain]));
   const line14IncomeLimit = applyRationalRate(line13NetTaxable, 1n, 5n);
 
