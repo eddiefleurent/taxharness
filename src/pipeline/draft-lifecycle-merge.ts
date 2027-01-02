@@ -61,6 +61,7 @@ interface CrossBatchReconcileResult<T> {
 const DEDUP_IGNORED_FIELDS = new Set(["id", "accountId", "accountLast4", "recipientName", "ownerHint", "corrected"]);
 
 const MASKED_TOKEN_PREFIX = /^\*+(?=[<[])/;
+const PLACEHOLDER_ACCOUNT_LABELS = new Set(["unknown", "n/a", "na", "none", "redacted", "missing", "unassigned", "-"]);
 
 function dedupSignature(record: object): string {
   return JSON.stringify(
@@ -78,7 +79,8 @@ function strProp(record: object, key: string): string | undefined {
 
 export function normalizePersistedAccountLast4(raw: string | null | undefined): string | undefined {
   const trimmed = raw?.trim().replace(MASKED_TOKEN_PREFIX, "");
-  if (!trimmed || /^\[PII:/i.test(trimmed) || isTokenizedAccountId(trimmed)) return undefined;
+  if (!trimmed || PLACEHOLDER_ACCOUNT_LABELS.has(trimmed.toLowerCase()) || /^\[PII:/i.test(trimmed) || isTokenizedAccountId(trimmed))
+    return undefined;
   const digits = trimmed.replace(/\D/g, "");
   if (digits.length >= 4) return digits.slice(-4);
   return trimmed.length <= 4 ? trimmed : trimmed.slice(-4);
@@ -115,6 +117,27 @@ export function isCorrectedDraftRecord(record: unknown): boolean {
 
 export function withCorrectedDedupKey<T>(keyOf: (record: T) => string): (record: T) => string {
   return (record) => (isCorrectedDraftRecord(record) ? JSON.stringify([keyOf(record), "corrected"]) : keyOf(record));
+}
+
+function normalizedAccountIdentity(record: unknown): string | undefined {
+  if (!isRecord(record)) return undefined;
+  return normalizePersistedAccountLast4(strProp(record, "accountLast4"))?.toLowerCase();
+}
+
+function normalizedRecipientIdentity(record: unknown): string | undefined {
+  if (!isRecord(record)) return undefined;
+  return strProp(record, "recipientName")?.replace(/\s+/g, " ").toLowerCase();
+}
+
+export function withIdentityDedupKey<T>(keyOf: (record: T) => string): (record: T) => string {
+  return (record) => {
+    const base = keyOf(record);
+    const accountLast4 = normalizedAccountIdentity(record);
+    const recipientName = normalizedRecipientIdentity(record);
+    const corrected = isCorrectedDraftRecord(record);
+    if (!accountLast4 && !recipientName && !corrected) return base;
+    return JSON.stringify([base, accountLast4 ?? "", recipientName ?? "", corrected]);
+  };
 }
 
 function accountOfDraftRecord(record: object, kind: LifecycleDraftKind): string | null {

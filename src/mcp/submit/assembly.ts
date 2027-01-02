@@ -1,7 +1,7 @@
 import { crossFormatDuplicateWarnings } from "../../pipeline/cross-format-warnings.js";
 import { form1099MiscDedupKey } from "../../pipeline/dedupe.js";
 import { hasRetainedForm1095As } from "../../pipeline/dedupe-form1095a.js";
-import { isCorrectedDraftRecord, reconcileCrossBatchKind, withCorrectedDedupKey } from "../../pipeline/draft-lifecycle-merge.js";
+import { isCorrectedDraftRecord, reconcileCrossBatchKind, withIdentityDedupKey } from "../../pipeline/draft-lifecycle-merge.js";
 import type { assembleEducationHealth } from "../../pipeline/native-pdf/native-education-health.js";
 import type { PostExtractionAssemblyResult } from "../../pipeline/post-extract-assembly.js";
 import { mergePriorReturnSummaries, priorReturnConflictWarnings } from "../../pipeline/prior-return.js";
@@ -111,7 +111,7 @@ export function mergeReconciledWithDraft(
     "form1099Miscs",
     draft.form1099Miscs,
     reconciled.form1099Miscs,
-    withCorrectedDedupKey((record) => form1099MiscDedupKey(record, scheduleCOwner)),
+    withIdentityDedupKey((record) => form1099MiscDedupKey(record, scheduleCOwner)),
   );
   const form1099Gs = mergeWithLifecycle("form1099Gs", draft.form1099Gs, reconciled.form1099Gs);
   const form1099Ks = mergeWithLifecycle("form1099Ks", draft.form1099Ks, reconciled.form1099Ks);

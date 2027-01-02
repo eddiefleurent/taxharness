@@ -41,7 +41,7 @@ import {
 } from "./dedupe.js";
 import { mergeDraftForm1095AsAndForm8962, reconcilePatchedForm1095As } from "./dedupe-form1095a.js";
 import { type KindMergeResult, mergeRecordsWithUniqueIds, uniqueId } from "./dedupe-record-merge.js";
-import { reconcileCrossBatchKind, withCorrectedDedupKey } from "./draft-lifecycle-merge.js";
+import { reconcileCrossBatchKind, withCorrectedDedupKey, withIdentityDedupKey } from "./draft-lifecycle-merge.js";
 import { mergeCarryforwardFields, mergeDraftIso, mergeFileKeys, mergeSpecialFormFields } from "./return-merge-schedule-a.js";
 import { mergeBatchScheduleA } from "./schedule-a-merge.js";
 import { mergeScheduleK1Records } from "./schedule-k1-merge.js";
@@ -144,20 +144,20 @@ function keyed<S extends z.ZodType>(schema: S, key: (record: z.output<S>) => str
   };
 }
 export const RECORD_KEYS: Record<RecordKind, (record: unknown) => string> = {
-  w2s: withCorrectedDedupKey(keyed(W2Schema, (record) => w2DedupKey(record.ownerUncertain ? { ...record, owner: "primary" } : record))),
-  form1099Ints: withCorrectedDedupKey(keyed(Form1099IntSchema, form1099IntDedupKey)),
-  form1099Divs: withCorrectedDedupKey(keyed(Form1099DivSchema, form1099DivDedupKey)),
-  form1099Rs: withCorrectedDedupKey(keyed(Form1099RSchema, form1099RDedupKey)),
-  form1099Necs: withCorrectedDedupKey(keyed(Form1099NecSchema, form1099NecDedupKey)),
-  form1099Miscs: withCorrectedDedupKey(keyed(Form1099MiscSchema, form1099MiscDedupKey)),
+  w2s: withIdentityDedupKey(keyed(W2Schema, (record) => w2DedupKey(record.ownerUncertain ? { ...record, owner: "primary" } : record))),
+  form1099Ints: withIdentityDedupKey(keyed(Form1099IntSchema, form1099IntDedupKey)),
+  form1099Divs: withIdentityDedupKey(keyed(Form1099DivSchema, form1099DivDedupKey)),
+  form1099Rs: withIdentityDedupKey(keyed(Form1099RSchema, form1099RDedupKey)),
+  form1099Necs: withIdentityDedupKey(keyed(Form1099NecSchema, form1099NecDedupKey)),
+  form1099Miscs: withIdentityDedupKey(keyed(Form1099MiscSchema, form1099MiscDedupKey)),
   capitalLots: withCorrectedDedupKey(keyed(CapitalLotSchema, structuredLotKey)),
-  form1099Gs: withCorrectedDedupKey(keyed(Form1099GSchema, form1099GDedupKey)),
-  form1099Ks: withCorrectedDedupKey(keyed(Form1099KSchema, form1099KDedupKey)),
-  formW2Gs: withCorrectedDedupKey(keyed(FormW2GSchema, formW2GDedupKey)),
-  form1098Es: withCorrectedDedupKey(keyed(Form1098ESchema, form1098EDedupKey)),
-  form1099Qs: withCorrectedDedupKey(keyed(Form1099QSchema, form1099QDedupKey)),
-  form1099SAs: withCorrectedDedupKey(keyed(Form1099SaSchema, form1099SaDedupKey)),
-  ssa1099s: withCorrectedDedupKey(keyed(FormSSA1099Schema, formSsa1099DedupKey)),
+  form1099Gs: withIdentityDedupKey(keyed(Form1099GSchema, form1099GDedupKey)),
+  form1099Ks: withIdentityDedupKey(keyed(Form1099KSchema, form1099KDedupKey)),
+  formW2Gs: withIdentityDedupKey(keyed(FormW2GSchema, formW2GDedupKey)),
+  form1098Es: withIdentityDedupKey(keyed(Form1098ESchema, form1098EDedupKey)),
+  form1099Qs: withIdentityDedupKey(keyed(Form1099QSchema, form1099QDedupKey)),
+  form1099SAs: withIdentityDedupKey(keyed(Form1099SaSchema, form1099SaDedupKey)),
+  ssa1099s: withIdentityDedupKey(keyed(FormSSA1099Schema, formSsa1099DedupKey)),
   form1098s: keyed(Form1098Schema, form1098RecordKey),
 };
 export function mergeRecordKind<T>(
@@ -205,7 +205,7 @@ export function mergeDraftBatch(base: DraftMergeBase, batch: DraftMergeBatch, op
   let duplicatesSkipped = 0;
   let scheduleADuplicatesSkipped = 0;
   const scheduleCOwner = base.taxInput.scheduleCOwner ?? batch.taxInput.scheduleCOwner ?? "primary";
-  const miscKey = withCorrectedDedupKey(keyed(Form1099MiscSchema, (record) => form1099MiscDedupKey(record, scheduleCOwner)));
+  const miscKey = withIdentityDedupKey(keyed(Form1099MiscSchema, (record) => form1099MiscDedupKey(record, scheduleCOwner)));
   let supersededBaseForm1098s: DraftRecord<"form1098s">[] = [];
   let supersededIncomingForm1098s: DraftRecord<"form1098s">[] = [];
   let keptIncomingForm1098s: DraftRecord<"form1098s">[] = [];
