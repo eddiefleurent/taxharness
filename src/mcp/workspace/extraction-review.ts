@@ -3,6 +3,7 @@ import { linkSync, lstatSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
 import { parseReturnJson } from "../../security/json-guard.js";
+import { readPendingWorkspaceJournal, removeWorkspaceCommitJournal } from "../../workspace/commit-journal.js";
 import type { WorkspaceConfirmations } from "../../workspace/confirmations.js";
 import {
   appendSidecarEntries,
@@ -17,6 +18,11 @@ import {
 import { errorCode, isRecord, readFileRegularNoFollow, type StoreResult } from "../../workspace/fs-safe.js";
 import { LOCAL_STDIO_MAX_FILE_BYTES } from "../../workspace/local-limits.js";
 import { sanitizeStoreError } from "../../workspace/lock.js";
+import {
+  findUncommittedRevisionCandidates,
+  stripSweptWarningReferences,
+  sweepUncommittedRevisionsWithStatus,
+} from "../../workspace/orphan-sweep.js";
 import { appendRevisionUnlocked, readRevision } from "../../workspace/revisions.js";
 import {
   type IngestWarningEntry,
@@ -160,6 +166,26 @@ function stripConfirmationCode(confirmations: WorkspaceConfirmations | undefined
   return filtered.length > 0 ? { ...rest, reviewedWarnings: filtered } : rest;
 }
 
+function futureUncommittedRevisions(
+  entries: readonly IngestWarningEntry[],
+  head: { head: number; redo: readonly number[] },
+  orphanSet: ReadonlySet<number>,
+): Set<number> {
+  const redoSet = new Set(head.redo);
+  const swept = new Set<number>(orphanSet);
+  const addIfUncommitted = (rev: number | undefined): void => {
+    if (rev !== undefined && rev > head.head && !redoSet.has(rev)) swept.add(rev);
+  };
+  for (const entry of entries) {
+    addIfUncommitted(entry.revision);
+    addIfUncommitted(entry.resolvedAtRevision);
+    if (entry.resolvedAtRevisions) {
+      for (const rev of entry.resolvedAtRevisions) addIfUncommitted(rev);
+    }
+  }
+  return swept;
+}
+
 export function repairWorkspaceSidecar(
   ref: WorkspaceRef,
   now: () => string = () => new Date().toISOString(),
@@ -180,8 +206,17 @@ export function repairWorkspaceSidecar(
       const salvaged = salvageSidecarWarnings(path);
       const head = readHead(ref);
       const record = head.ok ? readRevision(ref, head.value.head) : null;
+      const pendingJournal = readPendingWorkspaceJournal(ref.dir);
+      const sweepOpts = pendingJournal
+        ? { uncommittedTargetHead: pendingJournal.targetHead, uncommittedTargets: pendingJournal.sweepRevisions }
+        : undefined;
+      const orphanCandidates = head.ok ? findUncommittedRevisionCandidates(ref.dir, head.value, sweepOpts) : [];
+      const orphanSet = new Set(orphanCandidates.map((candidate) => candidate.rev));
+      const sweepSet = head.ok ? futureUncommittedRevisions(salvaged.entries, head.value, orphanSet) : orphanSet;
+      const salvagedEntries =
+        sweepSet.size > 0 ? (stripSweptWarningReferences(salvaged.entries, sweepSet).entries ?? []) : salvaged.entries;
       const candidate =
-        salvaged.entries.length > 0 ? appendSidecarEntries({ schemaVersion: 1 }, salvaged.entries) : { schemaVersion: 1 as const };
+        salvagedEntries.length > 0 ? appendSidecarEntries({ schemaVersion: 1 }, salvagedEntries) : { schemaVersion: 1 as const };
       const hasActiveSalvaged =
         salvaged.complete &&
         head.ok &&
@@ -197,6 +232,7 @@ export function repairWorkspaceSidecar(
           const nextInput = stripReviewedWarning(record.value.input, EXTRACTION_REVIEW_CODE);
           const nextConfirmations = stripConfirmationCode(record.value.confirmations, EXTRACTION_REVIEW_CODE);
           const targetHead = (listRevisionNumbers(ref).at(-1) ?? 0) + 1;
+          const sweepRevisions = [...orphanSet];
           withSidecarRollback(
             ref,
             repaired,
@@ -211,12 +247,21 @@ export function repairWorkspaceSidecar(
                 createdAt: now(),
               }),
             targetHead,
+            sweepRevisions.length > 0 ? { sweepRevisions } : undefined,
           );
           const latest = readWorkspaceSidecarUnlocked(ref);
           return { ok: true, value: latest.ok ? latest.value : repaired };
         }
       }
-      return writeWorkspaceSidecarUnlocked(ref, repaired);
+      const written = writeWorkspaceSidecarUnlocked(ref, repaired);
+      if (!written.ok) return written;
+      if (head.ok) {
+        const sweep = sweepUncommittedRevisionsWithStatus(ref.dir, head.value, sweepOpts);
+        if (!sweep.deferred && pendingJournal && pendingJournal.targetHead !== head.value.head) {
+          removeWorkspaceCommitJournal(ref.dir);
+        }
+      }
+      return written;
     });
   } catch (err) {
     return { ok: false, error: sanitizeStoreError(err) };
