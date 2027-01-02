@@ -1,13 +1,7 @@
-import { isIraDistribution, isRothIraDistribution, taxableAmountFor1099R } from "../../tax/core/form-1099r-helpers.js";
-import { healthGivingParamsFor, type QcdSpouseInput } from "../../tax/core/index.js";
-import { individualBreaksParamsFor } from "../../tax/core/individual-breaks-params.js";
-import { makeLineMath } from "../../tax/core/line-math.js";
-import { formatUsd, sumSafeCents } from "../../tax/core/money.js";
-import { taxParamsFor } from "../../tax/core/params.js";
-import type { Form1099R, TaxReturnInput, TaxReturnInputDraft } from "../../tax/core/schemas.js";
+import { formatUsd } from "../../tax/core/money.js";
+import type { TaxReturnInput } from "../../tax/core/schemas.js";
+import { calculateReturnWithState } from "../../tax/index.js";
 import type { TaxCalculationResult } from "../../tax/results.js";
-
-const IRC_402L_ANNUAL_CAP_CENTS = 300_000;
 
 interface TxfCoverageModifiers {
   hasForm8606: boolean;
@@ -22,168 +16,49 @@ interface TxfCoverageModifiers {
   hasPassiveLossDisallowance: boolean;
 }
 
-function safePositiveCents(value: unknown): number {
-  return typeof value === "number" && Number.isSafeInteger(value) && value > 0 ? value : 0;
-}
+const EMPTY_TXF_COVERAGE_MODIFIERS: TxfCoverageModifiers = {
+  hasForm8606: false,
+  qcdExcludedCents: 0,
+  hasQcdModifier: false,
+  publicSafety402lExcludedCents: 0,
+  hasPublicSafety402lModifier: false,
+  disasterDeferredCents: 0,
+  hasDisasterDeferralModifier: false,
+  has1099RModifier: false,
+  passiveLossDisallowedCents: 0,
+  hasPassiveLossDisallowance: false,
+};
 
-function estimateOwnerQcdCents(
-  entry: Partial<QcdSpouseInput> | undefined,
-  ownerAge: number | undefined,
-  ownerForms: readonly Form1099R[],
-  annualCapCents: number,
-  splitInterestCapCents: number,
-  line: (cents: number) => number,
-): number {
-  if (!entry) return 0;
-  const ageEligible = entry.age70HalfOrOlder !== undefined ? entry.age70HalfOrOlder : ownerAge !== undefined && ownerAge >= 71;
-  if (!ageEligible) return 0;
-  const regularClaimed = line(safePositiveCents(entry.distributionCents));
-  const splitClaimed = line(safePositiveCents(entry.splitInterestDistributionCents));
-  const splitAllowed =
-    Boolean(entry.splitInterestElection) && !entry.priorSplitInterestElectionUsed && splitInterestCapCents > 0
-      ? Math.min(splitClaimed, splitInterestCapCents)
-      : 0;
-  const claimed = sumSafeCents([regularClaimed, splitAllowed]);
-  if (claimed <= 0) return 0;
-  const eligibleIraTaxable = line(
-    sumSafeCents(
-      ownerForms
-        .filter((form) => isIraDistribution(form) && !form.isRothConversion && !isRothIraDistribution(form))
-        .map((form) => taxableAmountFor1099R(form)),
-    ),
-  );
-  const tentative = Math.min(claimed, annualCapCents, Math.max(0, eligibleIraTaxable));
-  const antiAbusePool = Math.max(
-    0,
-    sumSafeCents([line(safePositiveCents(entry.postAge70HalfDeductibleIraCents)), -line(safePositiveCents(entry.priorReducedQcdCents))]),
-  );
-  return Math.max(0, sumSafeCents([tentative, -Math.min(tentative, antiAbusePool)]));
-}
-
-function estimateDraftQcdCents(
-  input: TaxReturnInputDraft,
-  expandedInput: TaxReturnInput,
-  includesSpouse: boolean,
-  line: (cents: number) => number,
-): number {
-  if (!input.qcd) return 0;
-  const annualCapCents = individualBreaksParamsFor(expandedInput.taxYear).qcdAnnualCapCents;
-  const splitInterestCapCents = healthGivingParamsFor(expandedInput.taxYear).qcdSplitInterestCapCents;
-  const primaryForms = expandedInput.form1099Rs.filter((form) => form.owner !== "spouse");
-  const spouseForms = includesSpouse ? expandedInput.form1099Rs.filter((form) => form.owner === "spouse") : [];
-  const primary = estimateOwnerQcdCents(input.qcd.primary, input.primaryAge, primaryForms, annualCapCents, splitInterestCapCents, line);
-  const spouse = includesSpouse
-    ? estimateOwnerQcdCents(input.qcd.spouse, input.spouseAge, spouseForms, annualCapCents, splitInterestCapCents, line)
-    : 0;
-  return sumSafeCents([primary, spouse]);
-}
-
-function estimateDraftPublicSafety402lCents(activeForms: readonly Form1099R[], line: (cents: number) => number): number {
-  const remaining: Record<"primary" | "spouse", number> = { primary: IRC_402L_ANNUAL_CAP_CENTS, spouse: IRC_402L_ANNUAL_CAP_CENTS };
-  let total = 0;
-  for (const form of activeForms) {
-    if (form.retiredPublicSafetyOfficer !== true || isIraDistribution(form)) continue;
-    const premiums = line(safePositiveCents(form.publicSafetyHealthInsurancePremiumsCents));
-    if (premiums <= 0) continue;
-    const owner: "primary" | "spouse" = form.owner === "spouse" ? "spouse" : "primary";
-    const baseTaxable = line(taxableAmountFor1099R(form));
-    const excluded = Math.min(remaining[owner], premiums, baseTaxable);
-    if (excluded <= 0) continue;
-    remaining[owner] = sumSafeCents([remaining[owner], -excluded]);
-    total = sumSafeCents([total, excluded]);
+function hasModifierTrigger(expandedInput: TaxReturnInput, includesSpouse: boolean): boolean {
+  if (expandedInput.form8606 || (includesSpouse && expandedInput.spouseForm8606) || expandedInput.iraDeduction) return true;
+  if (expandedInput.qcd) return true;
+  if (
+    expandedInput.form1099Rs.some(
+      (form) =>
+        (includesSpouse || form.owner !== "spouse") &&
+        (form.retiredPublicSafetyOfficer === true || form.qualifiedDisasterRecoveryDistribution === true),
+    )
+  ) {
+    return true;
   }
-  return total;
-}
-
-function estimateOwnerDisasterDeferredCents(
-  ownerForms: readonly Form1099R[],
-  perEventCapCents: number,
-  line: (cents: number) => number,
-  applyRationalRate: (cents: number, num: bigint, den: bigint) => number,
-): number {
-  const disasterForms = ownerForms.filter((form) => !form.isRothConversion && form.qualifiedDisasterRecoveryDistribution === true);
-  if (disasterForms.length === 0) return 0;
-  if (disasterForms.some((form) => form.electOutOfThreeYearDisasterSpread === true)) return 0;
-  const usedByKey = new Map<string, number>();
-  let deferred = 0;
-  for (const form of disasterForms) {
-    const key = form.disasterId ?? "default";
-    const usedSoFar = usedByKey.get(key) ?? 0;
-    const priorUsed = line(safePositiveCents(form.priorDisasterExclusionUsedCents));
-    const remainingCap = Math.max(0, sumSafeCents([perEventCapCents, -priorUsed, -usedSoFar]));
-    const taxable = Math.min(line(taxableAmountFor1099R(form)), remainingCap);
-    if (taxable <= 0) continue;
-    usedByKey.set(key, sumSafeCents([usedSoFar, taxable]));
-    const currentYearTaxable = applyRationalRate(taxable, 1n, 3n);
-    deferred = sumSafeCents([deferred, taxable, -currentYearTaxable]);
-  }
-  return deferred;
-}
-
-function estimateDraftDisasterDeferredCents(
-  expandedInput: TaxReturnInput,
-  includesSpouse: boolean,
-  perEventCapCents: number,
-  line: (cents: number) => number,
-  applyRationalRate: (cents: number, num: bigint, den: bigint) => number,
-): number {
-  const primaryForms = expandedInput.form1099Rs.filter((form) => form.owner !== "spouse");
-  const spouseForms = includesSpouse ? expandedInput.form1099Rs.filter((form) => form.owner === "spouse") : [];
-  return sumSafeCents([
-    estimateOwnerDisasterDeferredCents(primaryForms, perEventCapCents, line, applyRationalRate),
-    estimateOwnerDisasterDeferredCents(spouseForms, perEventCapCents, line, applyRationalRate),
-  ]);
-}
-
-export function detectTxfCoverageModifiers(
-  input: TaxReturnInputDraft,
-  expandedInput: TaxReturnInput,
-  includesSpouse: boolean,
-  result?: TaxCalculationResult,
-): TxfCoverageModifiers {
-  if (result) {
-    const f = result.federal;
-    const hasForm8606 = Boolean(f.form8606 || (includesSpouse && f.spouseForm8606));
-    const qcdExcludedCents = Math.max(0, f.individualBreaks?.qcd?.excludedQcdCents ?? 0);
-    const publicSafety402lExcludedCents = Math.max(0, f.publicSafety402l?.totalExcludedCents ?? 0);
-    const disasterDeferredCents = Math.max(0, f.form5329?.totalDisasterDeferredIncomeCents ?? 0);
-    const passiveLossDisallowedCents = Math.max(0, f.passiveLossDisallowedCents);
-    const hasQcdModifier = qcdExcludedCents > 0;
-    const hasPublicSafety402lModifier = publicSafety402lExcludedCents > 0;
-    const hasDisasterDeferralModifier = disasterDeferredCents > 0;
-    const has1099RModifier = hasForm8606 || hasQcdModifier || hasPublicSafety402lModifier || hasDisasterDeferralModifier;
-    const hasPassiveLossDisallowance = passiveLossDisallowedCents > 0;
-    return {
-      hasForm8606,
-      qcdExcludedCents,
-      hasQcdModifier,
-      publicSafety402lExcludedCents,
-      hasPublicSafety402lModifier,
-      disasterDeferredCents,
-      hasDisasterDeferralModifier,
-      has1099RModifier,
-      passiveLossDisallowedCents,
-      hasPassiveLossDisallowance,
-    };
-  }
-
-  const params = taxParamsFor(expandedInput.taxYear, expandedInput.filingStatus, expandedInput.qualifyingSurvivingSpouse === true);
-  const { line, applyRationalRate } = makeLineMath(expandedInput.roundingMode);
-  const activeForms = includesSpouse ? expandedInput.form1099Rs : expandedInput.form1099Rs.filter((form) => form.owner !== "spouse");
-  const hasForm8606 = Boolean(input.form8606 || (includesSpouse && input.spouseForm8606));
-  const qcdExcludedCents = estimateDraftQcdCents(input, expandedInput, includesSpouse, line);
-  const publicSafety402lExcludedCents = estimateDraftPublicSafety402lCents(activeForms, line);
-  const disasterDeferredCents = estimateDraftDisasterDeferredCents(
-    expandedInput,
-    includesSpouse,
-    params.federal.form5329.disasterPerEventCapCents,
-    line,
-    applyRationalRate,
+  return (
+    (expandedInput.scheduleEProperties?.length ?? 0) > 0 ||
+    (expandedInput.k1s?.length ?? 0) > 0 ||
+    (expandedInput.passiveActivities?.length ?? 0) > 0
   );
+}
+
+function modifiersFromFederal(federal: TaxCalculationResult["federal"], includesSpouse: boolean): TxfCoverageModifiers {
+  const hasForm8606 = Boolean(federal.form8606 || (includesSpouse && federal.spouseForm8606));
+  const qcdExcludedCents = Math.max(0, federal.individualBreaks?.qcd?.excludedQcdCents ?? 0);
+  const publicSafety402lExcludedCents = Math.max(0, federal.publicSafety402l?.totalExcludedCents ?? 0);
+  const disasterDeferredCents = Math.max(0, federal.form5329?.totalDisasterDeferredIncomeCents ?? 0);
+  const passiveLossDisallowedCents = Math.max(0, federal.passiveLossDisallowedCents);
   const hasQcdModifier = qcdExcludedCents > 0;
   const hasPublicSafety402lModifier = publicSafety402lExcludedCents > 0;
   const hasDisasterDeferralModifier = disasterDeferredCents > 0;
   const has1099RModifier = hasForm8606 || hasQcdModifier || hasPublicSafety402lModifier || hasDisasterDeferralModifier;
+  const hasPassiveLossDisallowance = passiveLossDisallowedCents > 0;
   return {
     hasForm8606,
     qcdExcludedCents,
@@ -193,9 +68,22 @@ export function detectTxfCoverageModifiers(
     disasterDeferredCents,
     hasDisasterDeferralModifier,
     has1099RModifier,
-    passiveLossDisallowedCents: 0,
-    hasPassiveLossDisallowance: false,
+    passiveLossDisallowedCents,
+    hasPassiveLossDisallowance,
   };
+}
+
+export function detectTxfCoverageModifiers(
+  calcInput: TaxReturnInput,
+  expandedInput: TaxReturnInput,
+  includesSpouse: boolean,
+  result?: TaxCalculationResult,
+): TxfCoverageModifiers {
+  if (result) return modifiersFromFederal(result.federal, includesSpouse);
+  if (!hasModifierTrigger(expandedInput, includesSpouse)) return EMPTY_TXF_COVERAGE_MODIFIERS;
+  const { partYearStates: _partYearStates, ...federalOnlyInput } = calcInput;
+  const computed = calculateReturnWithState({ ...federalOnlyInput, state: "none" });
+  return modifiersFromFederal(computed.federal, includesSpouse);
 }
 
 export function txfModifierManualEntryNotices(

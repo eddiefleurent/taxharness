@@ -525,9 +525,61 @@ describe("dynamic state labels and e-file guide", () => {
         } else {
           expect(manualMatch).not.toBeNull();
           const text = manualMatch![1]!.replaceAll("&amp;", "&");
-          for (const step of manualSteps) expect(text).toContain(step.title);
+          for (const step of manualSteps) {
+            expect(text).toContain(step.title);
+            expect(text).toContain(step.body);
+          }
+          if (qcdCents > 0) expect(text).toContain(oracleUsd(qcdCents));
+          if (psoCents > 0) expect(text).toContain(oracleUsd(psoCents));
+          if (disasterDeferredCents > 0) expect(text).toContain(oracleUsd(disasterDeferredCents));
+          if (palDisallowedCents > 0) expect(text).toContain(oracleUsd(palDisallowedCents));
         }
       },
     });
+  });
+
+  it("surfaces Form 8582 step and disallowed amount in EFileGuide for structured K-1-only passive loss", () => {
+    const draft: TaxReturnInputDraft = {
+      taxYear: 2025,
+      filingStatus: "single",
+      state: "none",
+      federalDependentCredits: { dependents: [] },
+      w2s: [
+        {
+          id: "w2-k1-pal",
+          owner: "primary",
+          employer: "Acme Corp",
+          box1WagesCents: 20_000_000,
+          box2FedWithheldCents: 3_000_000,
+          box3SsWagesCents: 17_610_000,
+        },
+      ],
+      scheduleK1s: [
+        {
+          id: "k1-pal-1",
+          entityName: "Passive LP",
+          form: "1065",
+          owner: "primary",
+          limitedPartner: true,
+          materialParticipation: false,
+          ordinaryBusinessCents: -800_000,
+        },
+      ],
+    };
+    const result = calculateReturn(draft);
+    expect(result.federal.passiveLossDisallowedCents).toBe(800_000);
+    const coverage = describeTxfCoverage(draft, result);
+    expect(coverage.categories).toContain("k1");
+    expect(coverage.coveredFormStepKeys).not.toContain("schedule-e");
+    const manualSteps = txfManualSteps(draft, result, coverage);
+    const form8582Steps = manualSteps.filter((s) => s.key === "form-8582");
+    expect(form8582Steps).toHaveLength(1);
+    expect(form8582Steps[0]?.body).toContain("$8,000.00");
+    const markup = renderToStaticMarkup(createElement(EFileGuide, { input: draft, result }));
+    const manualMatch = /data-testid="txf-manual-step">([\s\S]*?)<\/li>/.exec(markup);
+    expect(manualMatch).not.toBeNull();
+    const text = manualMatch![1]!.replaceAll("&amp;", "&");
+    expect(text).toContain("Passive activities (Form 8582)");
+    expect(text).toContain("$8,000.00");
   });
 });

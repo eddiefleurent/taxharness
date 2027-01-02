@@ -9,6 +9,14 @@ export interface GuideStep {
   body: string;
 }
 
+function buildForm8582ManualStep(passiveActivityCount: number, disallowedCents: number): GuideStep {
+  const body =
+    passiveActivityCount > 0
+      ? `Enter ${passiveActivityCount} passive ${passiveActivityCount === 1 ? "activity" : "activities"} on Form 8582.${disallowedCents > 0 ? ` Disallowed passive loss carried forward: ${formatUsd(disallowedCents)}.` : ""}`
+      : `Confirm Schedule E or K-1 passive activity status and Form 8582 loss limitation in desktop tax software. Disallowed passive loss carried forward: ${formatUsd(disallowedCents)}.`;
+  return { key: "form-8582", title: "Passive activities (Form 8582)", body };
+}
+
 export function buildTxfManualSteps(
   steps: GuideStep[],
   input: TaxReturnInputDraft,
@@ -59,21 +67,31 @@ export function buildTxfManualSteps(
       }
       continue;
     }
+    if (step.key === "schedule-a" && categories.has("schedule_a") && (coverage.uncoveredScheduleAItems?.length ?? 0) > 0) {
+      const itemsList = (coverage.uncoveredScheduleAItems ?? []).map((item) => item.label).join("; ");
+      manual.push({
+        key: "schedule-a-manual",
+        title: "Remaining itemized deductions (Schedule A)",
+        body: `TXF imported core Schedule A deductions. Enter the remaining Schedule A items manually: ${itemsList}. TaxHarness itemized total: ${formatUsd(f.deductionCents)}.`,
+      });
+      continue;
+    }
     if (
       step.key === "schedule-e" &&
       (categories.has("schedule_e") || categories.has("k1")) &&
       ((input.passiveActivities?.length ?? 0) > 0 || f.passiveLossDisallowedCents > 0)
     ) {
-      const count = input.passiveActivities?.length ?? 0;
-      const disallowed = f.passiveLossDisallowedCents;
-      const body =
-        count > 0
-          ? `Enter ${count} passive ${count === 1 ? "activity" : "activities"} on Form 8582.${disallowed > 0 ? ` Disallowed passive loss carried forward: ${formatUsd(disallowed)}.` : ""}`
-          : `Confirm Schedule E rental passive activity status and Form 8582 loss limitation in desktop tax software. Disallowed passive loss carried forward: ${formatUsd(disallowed)}.`;
-      manual.push({ key: "form-8582", title: "Passive activities (Form 8582)", body });
+      manual.push(buildForm8582ManualStep(input.passiveActivities?.length ?? 0, f.passiveLossDisallowedCents));
       continue;
     }
     manual.push(step);
+  }
+  if (
+    (categories.has("schedule_e") || categories.has("k1")) &&
+    f.passiveLossDisallowedCents > 0 &&
+    !manual.some((s) => s.key === "form-8582")
+  ) {
+    manual.push(buildForm8582ManualStep(input.passiveActivities?.length ?? 0, f.passiveLossDisallowedCents));
   }
   const includesSpouse = (input.filingStatus === undefined || input.filingStatus === "mfj") && input.qualifyingSurvivingSpouse !== true;
   const includedScheduleK1s = (input.scheduleK1s ?? []).filter((k1) => includesSpouse || k1.owner !== "spouse");
