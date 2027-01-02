@@ -300,7 +300,7 @@ describe("CI workflow invariants: concurrency, dead plumbing removed, and formal
     const mutationStep = mutationSteps.find((step) => step.run?.includes(FIDELITY));
     expect(mutationStep?.env?.EVENT_NAME).toBe("$" + "{{ github.event_name }}");
     expect(needsList(ci["formal-mutation"]!)).toEqual(["last-passed", "formal-mutation-oracles"]);
-    expect(needsList(ci["formal-mutation-oracles"]!)).toEqual(["last-passed"]);
+    expect(needsList(ci["formal-mutation-oracles"]!)).toEqual(["last-passed", "formal-verify"]);
     expect(mutationStep?.env?.LAST_PASSED_SHA).toBe("$" + "{{ needs.last-passed.outputs.sha }}");
     expect(mutationStep?.env?.TAXHARNESS_MAIN_JUDGE).toBe("$" + "{{ github.workspace }}");
     expect(mutationStep?.env?.TAXHARNESS_ORACLE_CAPTURE_DIR).toContain("mutation-oracles");
