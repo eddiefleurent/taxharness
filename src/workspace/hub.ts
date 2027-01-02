@@ -21,7 +21,8 @@ import {
   validHubIndex,
 } from "./hub-index.js";
 import { assertValidHubReturnInput, HubInputInvalidError } from "./hub-input.js";
-import { WorkspaceConflictError, withFileLockIf } from "./lock.js";
+import { WorkspaceConflictError } from "./lock.js";
+import { withSnapshotRecovery } from "./read-snapshot.js";
 import { inputAfterEdit } from "./return-edits.js";
 import { appendWorkspaceEditUnlocked, readRevision } from "./revisions.js";
 import { readEffectiveRevisionInputUnlocked } from "./sidecar-store.js";
@@ -106,7 +107,7 @@ function withExistingHubLock<T>(root: string, fn: (root: string) => T, shouldAcq
     });
     return fn(root);
   };
-  return withFileLockIf(join(root, HUB_LOCK_FILE), shouldAcquire, recoverAndRead, () => fn(root));
+  return withSnapshotRecovery(root, HUB_LOCK_FILE, [HUB_INDEX_FILE], shouldAcquire, recoverAndRead, () => fn(root));
 }
 
 const withHubLock = <T>(rawRoot: string, fn: (root: string) => T): T => withExistingHubLock(hubRoot(rawRoot, true), fn);
