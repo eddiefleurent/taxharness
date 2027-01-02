@@ -84,6 +84,7 @@ export function normalizePersistedAccountLast4(raw: string | null | undefined): 
     return undefined;
   const digits = trimmed.replace(/\D/g, "");
   if (digits.length >= 4) return digits.slice(-4);
+  if (/^[*• -]*x[a-wy-z0-9][a-z0-9]{2}$/i.test(trimmed)) return trimmed.slice(-4);
   const unmasked = trimmed.replace(/[*•\s\p{P}]+/gu, "").replace(/^[xX]+/, "");
   if (!unmasked) return undefined;
   return unmasked.length <= 4 ? unmasked : unmasked.slice(-4);
@@ -153,14 +154,15 @@ export function confirmMergedW2Owner<T>(existing: T, incoming: T): T {
 }
 
 function accountOfDraftRecord(record: object, kind: LifecycleDraftKind): string | null {
+  const rawSuffix = strProp(record, "accountLast4");
+  const suffix = normalizePersistedAccountLast4(rawSuffix) ?? rawSuffix;
   if (kind === "scheduleK1s") {
     const ein = strProp(record, "ein");
-    return (ein ? ein.replace(/\D/g, "").slice(-4) || ein : undefined) ?? strProp(record, "accountLast4") ?? null;
+    return (ein ? ein.replace(/\D/g, "").slice(-4) || ein : undefined) ?? suffix ?? null;
   }
-  if (kind === "capitalLots")
-    return (strProp(record, "accountLast4") ?? strProp(record, "accountId"))?.replace(MASKED_TOKEN_PREFIX, "") ?? null;
-  if (kind === "form1095As") return strProp(record, "policyNumber") ?? strProp(record, "accountLast4") ?? null;
-  return strProp(record, "accountLast4") ?? null;
+  if (kind === "capitalLots") return (suffix ?? strProp(record, "accountId"))?.replace(MASKED_TOKEN_PREFIX, "") ?? null;
+  if (kind === "form1095As") return strProp(record, "policyNumber") ?? suffix ?? null;
+  return suffix ?? null;
 }
 
 function ownerHintOfDraftRecord(record: object): "primary" | "spouse" | "joint" | null {

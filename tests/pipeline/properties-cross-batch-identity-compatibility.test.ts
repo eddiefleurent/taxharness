@@ -429,6 +429,47 @@ describe("Cross-batch compatible identity matching and short mask normalization"
     });
   });
 
+  it("supersedes enriched short-account statements without dropping a distinct account", () => {
+    runProperty({
+      name: "masked alphanumeric evidence survives replay and identifies the corrected account",
+      runs: 16,
+      baseSeed: 0xca11_0110,
+      generate: (rng) => ({ amount: rng.int(100, 30_000), suffix: `X${rng.int(200, 999)}` }),
+      check: ({ amount, suffix }) => {
+        const row = { payer: "Synthetic Bank", box1InterestCents: amount };
+        for (const last4 of ["X123", suffix]) {
+          for (const mask of [`A${last4}`, `****A${last4}`, `****${last4}`]) {
+            const unidentified = Form1099IntSchema.parse({ ...row, id: "unidentified" });
+            const distinct = Form1099IntSchema.parse({
+              ...row,
+              id: "distinct",
+              accountLast4: last4.slice(1),
+              box1InterestCents: amount + 1,
+            });
+            const identified = Form1099IntSchema.parse({ ...row, id: "identified", accountLast4: mask });
+            const correction = Form1099IntSchema.parse({
+              ...row,
+              id: "corrected",
+              accountLast4: last4,
+              corrected: true,
+              box1InterestCents: amount + 2,
+            });
+            const meta = { taxYear: 2025, filingStatus: "mfj", state: "none" } as const;
+            const merge = (draft: TaxReturnInput, rows: TaxReturnInput["form1099Ints"]) =>
+              TaxReturnInputSchema.parse(mergeStructuredIngest(draft, makeIntSink(rows), [], meta).merged);
+            const enriched = merge(draftOf({ form1099Ints: [unidentified, distinct] }), [identified]);
+            const corrected = merge(enriched, [correction]);
+            expect(corrected.form1099Ints.map(({ box1InterestCents }) => box1InterestCents).sort((a, b) => a - b)).toEqual([
+              amount + 1,
+              amount + 2,
+            ]);
+            expect(merge(corrected, [identified])).toEqual(corrected);
+          }
+        }
+      },
+    });
+  });
+
   it("never lets an unidentified 1099-INT absorb two distinct same-payer accounts", () => {
     runProperty({
       name: "compatible replay preserves known account identity for a later distinct account",
