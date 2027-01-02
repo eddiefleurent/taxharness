@@ -192,22 +192,34 @@ function collectNodeLeaves(
   return out;
 }
 
-const PITFALL_ORACLE_PHRASES = [
-  /\bnot both\b/i,
-  /\bnever both\b/i,
-  /double-count/i,
-  /do not include/i,
-  /EXCLUD(?:ING|ED) (?:Box 3|from Box 1)/i,
-  /replaces full-year/i,
-  /Qualifying Surviving Spouse/i,
-  /withheld \(\$0\)/i,
-  /not automatically deducted/i,
-  /excluded from (?:taxable income|the 2% capital gains surtax)/i,
-  /excludes real estate\/property taxes/i,
-  /not counted in both/i,
-  /avoid counting them in both/i,
-  /Auto-summed from/i,
-];
+const REQUIRED_PITFALL_PATHS = [
+  ".employerDependentCareBenefitsCents",
+  ".federalDependentCredits.specialSituations",
+  ".filingStatus",
+  ".foreignPassiveIncomeCents",
+  ".foreignQualifiedDividendsAndLtcgCents",
+  ".form1098Es",
+  ".form1099Divs[].foreignPassiveIncomeCents",
+  ".form1099Divs[].foreignQualifiedDividendsAndLtcgCents",
+  ".form1099Ints[].box1InterestCents",
+  ".form1099Ints[].box3UsTreasuryInterestCents",
+  ".form1099Rs[].rolloverCents",
+  ".form1099Rs[].isRothConversion",
+  ".form8606.rothConversionCents",
+  ".isoBargainElementCents",
+  ".mdExemptCapitalGainsCents",
+  ".partYearStates",
+  ".qualifyingSurvivingSpouse",
+  ".scheduleA.stateAndLocalTaxesCents",
+  ".scheduleA.mortgageAverageBalanceCents",
+  ".scheduleA.mortgagePreDec2017AverageBalanceCents",
+  ".scheduleA.mortgagePostDec2017AverageBalanceCents",
+  ".spouseForm8606.rothConversionCents",
+  ".studentLoanInterest",
+  ".studentLoanInterest.interestPaidCents",
+  ".w2s[].box10DependentCareBenefitsCents",
+  ".w2s[].qualifiedOvertimeCents",
+] as const;
 
 describe("pitfall warnings and compact regex patterns in default compact mode", () => {
   it("retains every raw pattern constraint including leap-year calendar validation for ISO date fields", () => {
@@ -224,7 +236,45 @@ describe("pitfall warnings and compact regex patterns in default compact mode", 
     const patternPaths = [...rawLeaves.entries()].filter(([, leaf]) => typeof leaf.pattern === "string");
     expect(patternPaths.length).toBeGreaterThanOrEqual(16);
 
-    const normalizedPaths = new Set([".obbbDeductions.qualifyingVehicleVin", ".capitalLots[].adjustmentCode"]);
+    const baseInput = {
+      taxYear: 2025,
+      filingStatus: "single" as const,
+      state: "none" as const,
+      roundingMode: "wholeDollar" as const,
+      federalDependentCredits: { dependents: [] },
+    };
+
+    const normalizationProbes = new Map<string, { sample: string; accepts: (value: string) => boolean }>([
+      [
+        ".obbbDeductions.qualifyingVehicleVin",
+        {
+          sample: "  1ftfw1e50mfa00001  ",
+          accepts: (vin) => TaxReturnInputSchema.safeParse({ ...baseInput, obbbDeductions: { qualifyingVehicleVin: vin } }).success,
+        },
+      ],
+      [
+        ".capitalLots[].adjustmentCode",
+        {
+          sample: "  w, b  ",
+          accepts: (code) =>
+            TaxReturnInputSchema.safeParse({
+              ...baseInput,
+              capitalLots: [
+                {
+                  id: "lot-1",
+                  source: "1099-b",
+                  broker: "Broker",
+                  description: "Lot",
+                  term: "short",
+                  proceedsCents: 1000,
+                  costBasisCents: 1000,
+                  adjustmentCode: code,
+                },
+              ],
+            }).success,
+        },
+      ],
+    ]);
 
     fc.assert(
       fc.property(fc.constantFrom(...patternPaths), ([path, rawLeaf]) => {
@@ -233,8 +283,12 @@ describe("pitfall warnings and compact regex patterns in default compact mode", 
         const fullPattern = fullLeaves.get(path)?.pattern;
         expect(fullPattern, `${path} full pattern`).toBe(rawPattern);
         expect(compactPattern, `${path} compact pattern`).toBeTypeOf("string");
-        if (!normalizedPaths.has(path)) {
-          expect(compactPattern, `${path} exact pattern`).toBe(rawPattern);
+        if (compactPattern !== rawPattern) {
+          const probe = normalizationProbes.get(path);
+          if (!probe) throw new Error(`${path} differs from raw pattern without schema normalization proof`);
+          expect(probe.accepts(probe.sample), `${path} schema accepts normalized sample`).toBe(true);
+          expect(new RegExp(rawPattern).test(probe.sample), `${path} raw pattern rejects normalized sample`).toBe(false);
+          expect(new RegExp(compactPattern as string).test(probe.sample), `${path} compact pattern accepts normalized sample`).toBe(true);
         }
       }),
       { numRuns: patternPaths.length * 2 },
@@ -253,13 +307,6 @@ describe("pitfall warnings and compact regex patterns in default compact mode", 
       "2025-13-01",
       "2025-00-10",
     ];
-    const baseInput = {
-      taxYear: 2025,
-      filingStatus: "single" as const,
-      state: "none" as const,
-      roundingMode: "wholeDollar" as const,
-      federalDependentCredits: { dependents: [] },
-    };
     const datePatternOf = (fields: string[], extract: (schemas: Json) => unknown): RegExp => {
       const node = record(extract(record(payload({ fields }).fieldSchemas)));
       expect(typeof node.pattern).toBe("string");
@@ -425,18 +472,17 @@ describe("pitfall warnings and compact regex patterns in default compact mode", 
       collectNodeLeaves(payload({ fields: batch, detail: "full" }).fieldSchemas, "", fullLeaves);
     }
 
-    const pitfallPaths = [...rawLeaves.entries()].filter(
-      ([, leaf]) => typeof leaf.description === "string" && PITFALL_ORACLE_PHRASES.some((re) => re.test(leaf.description as string)),
-    );
-    expect(pitfallPaths.length).toBeGreaterThanOrEqual(24);
-
     fc.assert(
-      fc.property(fc.constantFrom(...pitfallPaths), ([path, rawLeaf]) => {
-        expect(compactLeaves.get(path)?.description, `${path} compact warning`).toBe(rawLeaf.description);
-        expect(fullLeaves.get(path)?.description, `${path} full warning`).toBe(rawLeaf.description);
+      fc.property(fc.constantFrom(...REQUIRED_PITFALL_PATHS), (path) => {
+        const rawDescription = rawLeaves.get(path)?.description;
+        expect(rawDescription, `${path} raw warning`).toBeTypeOf("string");
+        expect(compactLeaves.get(path)?.description, `${path} compact warning`).toBe(rawDescription);
+        expect(fullLeaves.get(path)?.description, `${path} full warning`).toBe(rawDescription);
       }),
-      { numRuns: pitfallPaths.length * 2 },
+      { numRuns: REQUIRED_PITFALL_PATHS.length * 2 },
     );
+
+    expect(compactLeaves.get(".mdExemptCapitalGainsCents")?.description).toMatch(/excluded from the 2% capital gains surtax/i);
 
     for (const boilerplatePath of [".w2s", ".form1099Ints", ".form1099Divs", ".hsa"]) {
       expect(rawLeaves.get(boilerplatePath)?.description).toBeTypeOf("string");
