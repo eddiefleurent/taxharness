@@ -39,6 +39,7 @@ export function treasuryInterestCents(federal: StateFederalContext, math: LineMa
 }
 
 function ceilDiv(numerator: number, denominator: number): number {
+  if (numerator <= 0) return 0;
   return Number((BigInt(numerator) + BigInt(denominator) - 1n) / BigInt(denominator));
 }
 
