@@ -348,20 +348,24 @@ export function deleteHubReturn(rawRoot: string, id: string, expectedRevision: n
       writeIndex(root, nextIndex);
       return;
     }
-    withWorkspaceLock(ref, () => {
-      const trash = join(root, `.trash-${process.pid}-${randomUUID()}.${id}`);
-      renameSync(ref.dir, trash);
-      syncDir(root);
-      try {
-        writeIndex(root, nextIndex);
-      } catch (err) {
-        renameSync(trash, ref.dir);
+    withWorkspaceLock(
+      ref,
+      () => {
+        const trash = join(root, `.trash-${process.pid}-${randomUUID()}.${id}`);
+        renameSync(ref.dir, trash);
         syncDir(root);
-        throw err;
-      }
-      rmSync(trash, { recursive: true, force: true });
-      syncDir(root);
-    });
+        try {
+          writeIndex(root, nextIndex);
+        } catch (err) {
+          renameSync(trash, ref.dir);
+          syncDir(root);
+          throw err;
+        }
+        rmSync(trash, { recursive: true, force: true });
+        syncDir(root);
+      },
+      { recover: false },
+    );
   });
 }
 

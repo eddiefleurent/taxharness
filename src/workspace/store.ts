@@ -261,9 +261,9 @@ function recoverThen<T>(ref: WorkspaceRef, fn: () => T): () => T {
   };
 }
 
-export function withWorkspaceLock<T>(ref: WorkspaceRef, fn: () => T): T {
+export function withWorkspaceLock<T>(ref: WorkspaceRef, fn: () => T, options: { recover?: boolean } = {}): T {
   assertNonSymlinkDir(ref.dir, "workspace");
-  return withFileLock(join(ref.dir, LOCK_FILE), recoverThen(ref, fn));
+  return withFileLock(join(ref.dir, LOCK_FILE), options.recover === false ? fn : recoverThen(ref, fn));
 }
 
 export function withWorkspaceReadRecovery<T>(ref: WorkspaceRef, fn: () => T): T {
