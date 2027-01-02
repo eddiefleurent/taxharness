@@ -84,7 +84,6 @@ export function normalizePersistedAccountLast4(raw: string | null | undefined): 
     return undefined;
   const digits = trimmed.replace(/\D/g, "");
   if (digits.length >= 4) return digits.slice(-4);
-  if (/^[*• -]*x[a-wy-z0-9][a-z0-9]{2}$/i.test(trimmed)) return trimmed.slice(-4);
   const unmasked = trimmed.replace(/[*•\s\p{P}]+/gu, "").replace(/^[xX]+/, "");
   if (!unmasked) return undefined;
   return unmasked.length <= 4 ? unmasked : unmasked.slice(-4);

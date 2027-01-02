@@ -438,19 +438,23 @@ describe("Cross-batch compatible identity matching and short mask normalization"
       check: ({ amount, suffix }) => {
         const row = { payer: "Synthetic Bank", box1InterestCents: amount };
         for (const last4 of ["X123", suffix]) {
-          for (const mask of [`A${last4}`, `****A${last4}`, `****${last4}`]) {
+          for (const [mask, correctedAccount, distinctAccount] of [
+            [`A${last4}`, `****A${last4}`, last4.slice(1)],
+            [`****A${last4}`, `A${last4}`, last4.slice(1)],
+            [`****${last4}`, last4.slice(1), "124"],
+          ]) {
             const unidentified = Form1099IntSchema.parse({ ...row, id: "unidentified" });
             const distinct = Form1099IntSchema.parse({
               ...row,
               id: "distinct",
-              accountLast4: last4.slice(1),
+              accountLast4: distinctAccount,
               box1InterestCents: amount + 1,
             });
             const identified = Form1099IntSchema.parse({ ...row, id: "identified", accountLast4: mask });
             const correction = Form1099IntSchema.parse({
               ...row,
               id: "corrected",
-              accountLast4: last4,
+              accountLast4: correctedAccount,
               corrected: true,
               box1InterestCents: amount + 2,
             });

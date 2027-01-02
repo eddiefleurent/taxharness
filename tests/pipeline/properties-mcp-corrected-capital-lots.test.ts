@@ -157,6 +157,40 @@ function runStructuredIngest(baseLots: readonly CapitalLot[], incomingLots: read
   };
 }
 
+it("supersedes a legacy short broker account when the correction includes a mask", () => {
+  runProperty({
+    name: "masked short broker corrections replace the legacy account",
+    runs: 16,
+    baseSeed: 0xca11_0111,
+    generate: (rng) => rng.int(100, 30_000),
+    check: (proceedsCents) => {
+      const fields = {
+        source: "1099-b",
+        broker: "Synthetic Brokerage",
+        description: "Synthetic security",
+        costBasisCents: 25,
+        term: "long",
+      };
+      const original = CapitalLotSchema.parse({ ...fields, id: "original", accountLast4: "123", proceedsCents });
+      const distinct = CapitalLotSchema.parse({ ...fields, id: "distinct", accountLast4: "456", proceedsCents: proceedsCents + 1 });
+      for (const accountLast4 of ["X123", "****X123"]) {
+        const correction = CapitalLotSchema.parse({
+          ...fields,
+          id: "correction",
+          accountLast4,
+          proceedsCents: proceedsCents + 2,
+          corrected: true,
+        });
+        const { lots } = runStructuredIngest([original, distinct], [correction]);
+        expect(lots.map(({ id, proceedsCents }) => [id, proceedsCents])).toEqual([
+          ["distinct", proceedsCents + 1],
+          ["correction", proceedsCents + 2],
+        ]);
+      }
+    },
+  });
+});
+
 function runSubmitLots(baseLots: readonly CapitalLot[], incomingLots: readonly CapitalLot[], docPath = "c2-digest") {
   const clonedIncoming = incomingLots.map((lot) => CapitalLotSchema.parse({ ...lot }));
   const warnings: Array<{ code: string; message: string }> = [];
