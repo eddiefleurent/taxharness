@@ -212,9 +212,6 @@ function isJointUpgradeMatch(original: ScopeKey, corrected: ScopeKey): boolean {
     original.account !== null &&
     corrected.account !== null &&
     accountsCompatible(original.account, corrected.account) &&
-    original.recipient !== null &&
-    corrected.recipient !== null &&
-    tokenKind(original.recipient) === tokenKind(corrected.recipient) &&
     recipientsCompatible(original.recipient, corrected.recipient)
   );
 }
