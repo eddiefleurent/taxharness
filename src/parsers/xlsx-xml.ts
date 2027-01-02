@@ -1,4 +1,4 @@
-import { MAX_CELL_CHARS, WorkbookError } from "./workbook-core.js";
+import { WorkbookError } from "./workbook-core.js";
 
 const XML_ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
 
@@ -30,7 +30,7 @@ function localName(rawName: string): string {
   return rawName.slice(colon + 1);
 }
 
-export function attr(attrs: string, name: string): string | undefined {
+export function forEachAttr(attrs: string, visit: (name: string, value: string) => unknown): void {
   let i = 0;
   const len = attrs.length;
   while (i < len) {
@@ -50,10 +50,19 @@ export function attr(attrs: string, name: string): string | undefined {
     const valStart = i;
     const valEnd = attrs.indexOf(quote === 34 ? '"' : "'", i);
     if (valEnd === -1) break;
-    if (attrName === name) return decodeXmlText(attrs.slice(valStart, valEnd));
+    if (visit(attrName, decodeXmlText(attrs.slice(valStart, valEnd))) === false) return;
     i = valEnd + 1;
   }
-  return undefined;
+}
+
+export function attr(attrs: string, name: string): string | undefined {
+  let found: string | undefined;
+  forEachAttr(attrs, (attrName, value) => {
+    if (attrName !== name) return;
+    found = value;
+    return false;
+  });
+  return found;
 }
 
 interface XmlHandlers {
@@ -318,47 +327,6 @@ export function scanXml(xml: string, handlers: XmlHandlers): void {
   const scanner = createXmlScanner(handlers);
   scanner.write(xml);
   scanner.finish();
-}
-
-export class RichTextCollector {
-  active = false;
-  rPhDepth = 0;
-  inT = false;
-  text = "";
-  constructor(private readonly maxChars = MAX_CELL_CHARS) {}
-  start(): void {
-    this.active = true;
-    this.rPhDepth = 0;
-    this.inT = false;
-    this.text = "";
-  }
-  stop(): void {
-    this.active = false;
-    this.rPhDepth = 0;
-    this.inT = false;
-  }
-  reset(): void {
-    this.stop();
-    this.text = "";
-  }
-  onOpen(local: string, selfClosing: boolean): void {
-    if (!this.active || selfClosing) return;
-    if (local === "rPh") this.rPhDepth++;
-    else if (local === "t" && this.rPhDepth === 0) this.inT = true;
-  }
-  onText(chunk: string, isCdata: boolean): void {
-    if (!this.inT) return;
-    const decoded = isCdata ? chunk : decodeXmlText(chunk);
-    if (this.text.length + decoded.length > this.maxChars) {
-      throw new WorkbookError("Spreadsheet cell exceeds the character limit");
-    }
-    this.text += decoded;
-  }
-  onClose(local: string): void {
-    if (!this.active) return;
-    if (local === "t") this.inT = false;
-    else if (local === "rPh" && this.rPhDepth > 0) this.rPhDepth--;
-  }
 }
 
 export function createXmlDecoder() {

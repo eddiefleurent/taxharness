@@ -9,8 +9,8 @@ import {
   type WorkbookBudget,
   WorkbookError,
 } from "./workbook-core.js";
-import { parseRelsPart, parseSharedStringsPart, parseStylesPart, parseWorkbookPart } from "./xlsx-parts.js";
-import { attr, cellRef, createXmlDecoder, createXmlScanner, decodeXmlText, RichTextCollector } from "./xlsx-xml.js";
+import { parseRelsPart, parseSharedStringsPart, parseStylesPart, parseWorkbookPart, RichTextCollector } from "./xlsx-parts.js";
+import { attr, cellRef, createXmlDecoder, createXmlScanner, decodeXmlText } from "./xlsx-xml.js";
 import { openZipReader, type ZipArchiveReader, type ZipBudget, ZipSafetyError } from "./zip.js";
 
 export { decodeXmlText } from "./xlsx-xml.js";
@@ -252,19 +252,19 @@ export async function streamXlsx(
   const { date1904, sheetEntries, seenSheetRids } = parseWorkbookPart(workbookXml);
 
   const relsXml = await readText("xl/_rels/workbook.xml.rels");
-  const rels = relsXml ? parseRelsPart(relsXml, seenSheetRids, reader) : new Map<string, string>();
+  const rels = relsXml ? parseRelsPart(relsXml, seenSheetRids, reader) : { sheets: new Map<string, string>() };
 
-  const sharedXml = await readText("xl/sharedStrings.xml");
+  const sharedXml = await readText(rels.sharedStringsPath ?? "xl/sharedStrings.xml");
   const shared = sharedXml ? parseSharedStringsPart(sharedXml, workbookBudget.maxCellChars) : [];
 
-  const stylesXml = await readText("xl/styles.xml");
+  const stylesXml = await readText(rels.stylesPath ?? "xl/styles.xml");
   const isDate = stylesXml ? parseStylesPart(stylesXml) : () => false;
 
   const seenTargets = new Set<string>();
   for (let sheetIndex = 0; sheetIndex < sheetEntries.length; sheetIndex++) {
     const entry = sheetEntries[sheetIndex];
     if (!entry) continue;
-    const path = entry.rid ? rels.get(entry.rid) : undefined;
+    const path = entry.rid ? rels.sheets.get(entry.rid) : undefined;
     if (!path) throw new WorkbookError("Missing worksheet relationship");
     const normalizedTarget = path.toLowerCase();
     if (seenTargets.has(normalizedTarget)) throw new WorkbookError("Workbook contains duplicate worksheet targets");
