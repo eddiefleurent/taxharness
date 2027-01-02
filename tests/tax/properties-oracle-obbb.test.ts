@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { obbbDivergenceReason } from "../../scripts/oracles/divergences-obbb.js";
 import { normalizeTaxHarnessObbb } from "../../scripts/oracles/obbb-fields.js";
@@ -35,14 +35,7 @@ function fakeOutputRows(overrideYear?: number) {
   return generateObbbVectors().map(({ taxsimid, draft }) => {
     const result = calculateReturn(draft);
     const normalized = normalizeTaxHarnessObbb(result);
-    return {
-      taxsimid,
-      year: overrideYear ?? draft.taxYear,
-      state: 0,
-      siitax: 0,
-      ...normalized,
-      additionalMedicareTax: result.federal.additionalMedicareTaxCents / 100,
-    };
+    return { taxsimid, year: overrideYear ?? draft.taxYear, state: 0, siitax: 0, ...normalized };
   });
 }
 
@@ -170,5 +163,42 @@ describe("federal oracle depth inputs", () => {
     const suspended = federal("rental_loss_suspended_with_niit");
     expect(suspended.form8582?.passiveLossDisallowedCents).toBe(2_200_000);
     expect(suspended.niitCents).toBe(57_000);
+  });
+
+  it("strips amt_non_agi_income before instantiating Simulation so ISO adjustment cannot double-count", () => {
+    withTempDir((dir) => {
+      mkdirSync(join(dir, "policyengine_us"));
+      writeFileSync(
+        join(dir, "policyengine_us", "__init__.py"),
+        [
+          "class Simulation:",
+          "    def __init__(self, situation):",
+          "        filer = situation['tax_units']['filer']",
+          "        self.leaked = filer.get('amt_non_agi_income', {}).get('2025', 0)",
+          "        self.amti = 100000 + self.leaked",
+          "    def calculate(self, name, year):",
+          "        if name == 'amt_income_before_separate_addition':",
+          "            return self.amti",
+          "        if name == 'amt_exemption':",
+          "            return [self.amti]",
+          "        return [0]",
+          "    def set_input(self, name, year, value):",
+          "        if name == 'amt_income_before_separate_addition':",
+          "            self.amti = value",
+        ].join("\n"),
+      );
+      const inputPath = join(dir, "input.json");
+      writeFileSync(
+        inputPath,
+        JSON.stringify([{ taxsimid: 1, year: 2025, situation: { tax_units: { filer: { amt_non_agi_income: { "2025": 50000 } } } } }]),
+      );
+      const child = spawnSync("python3", [resolve("scripts/oracles/run_policyengine_obbb.py"), inputPath], {
+        encoding: "utf8",
+        env: { ...process.env, PYTHONPATH: dir, PYTHONDONTWRITEBYTECODE: "1" },
+      });
+      expect(child.status, child.stderr).toBe(0);
+      const [row] = JSON.parse(child.stdout);
+      expect(row.amtExemption).toBe(150000);
+    });
   });
 });

@@ -33,8 +33,14 @@ def calculate(vectors):
         year = vector["year"]
         situation = vector["situation"]
         try:
+            filer = dict(situation["tax_units"]["filer"])
+            iso = filer.pop("amt_non_agi_income", None)
+            if iso is not None:
+                situation = {
+                    **situation,
+                    "tax_units": {**situation["tax_units"], "filer": filer},
+                }
             sim = Simulation(situation=situation)
-            iso = situation["tax_units"]["filer"].get("amt_non_agi_income")
             if iso:
                 amti = sim.calculate("amt_income_before_separate_addition", year)
                 sim.set_input(

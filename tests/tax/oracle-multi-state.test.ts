@@ -12,7 +12,7 @@ import {
   summarizeTaxHarness,
   type TaxHarnessMultiState,
 } from "../../scripts/oracles/multi-state.js";
-import { methodFor } from "../../scripts/oracles/multi-state-methods.js";
+import { methodFor, pairedCommuterMethods } from "../../scripts/oracles/multi-state-methods.js";
 import { calculateReturn } from "../../src/tax/engine.js";
 import { CALCULATED_STATES } from "../../src/tax/states/registry.js";
 
@@ -174,6 +174,9 @@ describe("multi-state oracle vectors", () => {
         expect(oracleCasesFor(exempt)).toEqual([]);
       }
       expect(vector(`${year}:WI:single:paired_commuter:MN>WI:work`).exempt).toBe(false);
+      const mnWiWork = pairedCommuterMethods("MN", "WI").work;
+      expect(mnWiWork.method).toMatchObject({ kind: "ratio_of_tax", ratioDecimals: 4 });
+      expect(mnWiWork.citation).toContain("Form 1NPR");
       for (const pair of ["NJ>NY", "CA>OR", "PA>NJ", "VA>MD", "IL>WI", "MA>NH"]) {
         for (const [kind, ratio] of [
           ["investment", 0.3],

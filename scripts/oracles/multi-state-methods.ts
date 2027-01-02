@@ -317,7 +317,7 @@ export function pairedCommuterMethods(
     };
   }
   if (home === "MN" && work === "WI") {
-    return { home: minnesotaWisconsinCredit, work: methodFor(work, "nonresident"), credit: "home" };
+    return { home: minnesotaWisconsinCredit, work: borderMethodFor(work, "nonresident") ?? methodFor(work, "nonresident"), credit: "home" };
   }
   const workMethod = borderMethodFor(work, "nonresident") ?? methodFor(work, "nonresident");
   return { home: residentCreditMethodFor(home), work: workMethod, ...(workMethod.method.kind === "scope_gap" ? {} : { credit: "home" }) };
