@@ -311,6 +311,64 @@ STATE_OWN_REFUND_ANCHORS: dict[str, list[str]] = {
         "return totalCents > 0 ? math.applyRationalRate(taxableCents, BigInt(refundsOf(fromOtherStates)), BigInt(totalCents)) : 0;",
     ],
 }
+STATE_RECIPROCITY_ANCHORS: dict[str, list[str]] = {
+    "src/tax/states/reciprocity.ts": [
+        'const STATE_ONLY_RECIPROCITY_STATES: ReadonlySet<FilingStateCode> = new Set(["IN"]);',
+        "(singleRes && (entry.doubleTaxedIncomeCents !== undefined || entry.actualOtherStateTaxPaidCents !== undefined))",
+        "if (residents.length === 0 || hasExplicitOstcInputs(entry, entries)) return false;",
+        "return residents.every((res) => !isReverseCreditPair(res.state, entry.state) && hasWageReciprocity(res.state, entry.state));",
+        ".filter((w2) => w2.state.trim().toUpperCase() === code)",
+        ".map((w2) => (w2.box16StateWagesCents > 0 ? w2.box16StateWagesCents : w2.box1WagesCents))",
+        "const scale = rawRatio.den < 1_000n ? 1_000n : rawRatio.den;",
+        "if (sourceCents <= workWages) return sourceCents;",
+        "if (sumSafeCents([unroundedSource, -rawWorkWages]) <= 50) return workWages;",
+        "const exclusionCents = Math.max(0, math.line(sourcedWages));",
+        "const exclusionCents = Math.min(sourceCents, workWages);",
+        "const remaining = Math.max(0, sumSafeCents([sourceCents, -exclusionCents]));",
+        "const totalWagesCents = sumSafeCents([federal.wagesCents, -math.line(rawBox1Cents), rawBox1Cents]);",
+        "if (entry.stateSourceIncomeCents !== wages) return undefined;",
+    ],
+}
+STATE_NORTHEAST_HELPERS_ANCHORS: dict[str, list[str]] = {
+    "src/tax/states/northeast-helpers.ts": [
+        "if (!isJointSpouseReturn(input)) return null;",
+        '...input.w2s.filter((w2) => w2.owner === "spouse").map((w2) => w2.box1WagesCents),',
+        "const clampedSpouseCents = Math.max(0, Math.min(Math.max(0, totalCents), spouseCents));",
+        "return math.line(sumSafeCents([federal.usTreasuryInterestCents, federal.usTreasuryDividendCents]));",
+        "return Math.max(0, sumSafeCents([federal.agiCents, -treasuryInterestCents(federal, math)]));",
+        "return Math.min(maxCents, ceilDiv(amountCents - startCents, widthCents) * stepCents);",
+        "dropPerStepCents: stepCents",
+        "if (agiCents <= upToDollars * 100) {",
+        "return Math.min(taxCents, math.applyRationalRate(taxCents, BigInt(percent), 100n));",
+        "return math.applyRationalRate(amountCents, BigInt(remainingFifths), 5n);",
+    ],
+}
+STATE_SCHEDULE_HELPERS_ANCHORS: dict[str, list[str]] = {
+    "src/tax/states/schedule-e-structured.ts": [
+        "line(k1.nonpassiveIncomeCents),",
+        "-line(k1.nonpassiveLossCents),",
+        "-line(k1.section179Cents),",
+        "line(k1.passiveIncomeCents),",
+        "-line(k1.passiveLossCents),",
+        'k1s.filter((k1) => k1.entityType === "P").map(k1NetCents)',
+        'k1s.filter((k1) => k1.entityType === "S").map(k1NetCents)',
+        "computeScheduleEPropertyNetCents(property, line)",
+    ],
+    "src/tax/states/mfs-deduction.ts": [
+        'return input.filingStatus === "mfs" && input.spouseItemizes === true;',
+        "return { standardDeductionCents: 0, deductionCents: itemizedDeductionCents, usedItemized: true };",
+        "const usedItemized = itemizedDeductionCents > standardDeductionCents;",
+        "deductionCents: usedItemized ? itemizedDeductionCents : standardDeductionCents, usedItemized",
+    ],
+    "src/tax/states/dispositions.ts": [
+        "form8949GainLossCents(lot.proceedsCents, lot.costBasisCents, form8949AdjustmentCents(lot))",
+        "Math.max(",
+        "input.form4797Section1231GainCents,",
+        "input.k1ShortTermCapitalGainCents,",
+        "input.k1LongTermCapitalGainCents,",
+        "...input.form1099Divs.map((form) => form.box2aCapitalGainDistCents),",
+    ],
+}
 STATE_CASUALTY_LOSS_ANCHORS: dict[str, list[str]] = {
     "src/tax/states/casualty-loss.ts": [
         "const EVENT_FLOOR_CENTS = d(100);",

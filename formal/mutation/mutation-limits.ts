@@ -164,6 +164,11 @@ export const AST_CHECK_KILL_CEILINGS: Readonly<Record<string, number>> = {
   "src/tax/states/dependent-care-benefits.ts": 0,
   "src/tax/states/itemized-deductions.ts": 0,
   "src/tax/states/own-state-refund.ts": 0,
+  "src/tax/states/reciprocity.ts": 0,
+  "src/tax/states/northeast-helpers.ts": 0,
+  "src/tax/states/schedule-e-structured.ts": 0,
+  "src/tax/states/mfs-deduction.ts": 0,
+  "src/tax/states/dispositions.ts": 0,
   "src/tax/states/treasury-dividends.ts": 0,
   "src/tax/states/ptet-settlement.ts": 0,
 };

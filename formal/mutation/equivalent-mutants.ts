@@ -13,6 +13,7 @@ import { EQUIVALENT_MUTANTS_FEDERAL_FORMS } from "./equivalent-mutants-federal-f
 import { EQUIVALENT_MUTANTS_BUSINESS_PROPERTY } from "./equivalent-mutants-business-property.ts";
 import { EQUIVALENT_MUTANTS_EXPANDED } from "./equivalent-mutants-expanded.ts";
 import { EQUIVALENT_MUTANTS_INDIVIDUAL_RETURN } from "./equivalent-mutants-individual-return.ts";
+import { EQUIVALENT_MUTANTS_STATE_HELPERS } from "./equivalent-mutants-state-helpers.ts";
 
 export type { EquivalenceCategory, EquivalenceEntry };
 
@@ -386,6 +387,7 @@ export const EQUIVALENT_MUTANT_ENTRIES: Readonly<Record<string, EquivalenceEntry
   ...EQUIVALENT_MUTANTS_INDIVIDUAL_RETURN,
   ...EQUIVALENT_MUTANTS_SOURCES,
   ...EQUIVALENT_MUTANTS_INTAKE,
+  ...EQUIVALENT_MUTANTS_STATE_HELPERS,
 };
 
 export const EQUIVALENT_MUTANTS: Readonly<Record<string, string>> = Object.fromEntries(

@@ -15,6 +15,11 @@ export const GRADUATED_STATE_TARGETS: readonly { readonly rel: string; readonly 
   { rel: "src/tax/states/dependent-care-benefits.ts", slice: ["extraForms.stateDependentCareBenefits"] },
   { rel: "src/tax/states/itemized-deductions.ts", slice: ["extraForms.stateItemizedDeductions"] },
   { rel: "src/tax/states/own-state-refund.ts", slice: ["extraForms.stateOwnRefund"] },
+  { rel: "src/tax/states/reciprocity.ts", slice: ["extraForms.stateReciprocity"] },
+  { rel: "src/tax/states/northeast-helpers.ts", slice: ["extraForms.stateNortheastHelpers"] },
+  { rel: "src/tax/states/schedule-e-structured.ts", slice: ["extraForms.stateScheduleHelpers"] },
+  { rel: "src/tax/states/mfs-deduction.ts", slice: ["extraForms.stateScheduleHelpers"] },
+  { rel: "src/tax/states/dispositions.ts", slice: ["extraForms.stateScheduleHelpers"] },
   { rel: "src/tax/states/treasury-dividends.ts", slice: ["extraForms.stateTreasuryDividends"] },
 ];
 
