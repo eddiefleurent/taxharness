@@ -90,7 +90,7 @@ function otherStateCreditDraft(code: "CA" | "NY"): TaxReturnInputDraft {
 }
 
 const BLOCKING_PARAMS_BY_STATE = {
-  OR: ["OR_KIDS_CREDIT_2026_ESTIMATE", "OR_TAX_TABLES_2026_ESTIMATE", "OR_WFHDC_2026_ESTIMATE"],
+  OR: [],
   AR: [],
   CA: [],
   ID: ["ID_ZERO_TAX_THRESHOLD_2026_ESTIMATE"],
