@@ -4,6 +4,7 @@ import { parseReturnJson } from "../security/json-guard.js";
 import { assertNonSymlinkDir, assertWorkspaceRevisionsDir } from "./dir-guard.js";
 import { errorCode, isPidDead, isRecord, readFileRegularNoFollow, readJson, syncDir, writeAtomicReplace } from "./fs-safe.js";
 import { LOCAL_STDIO_MAX_FILE_BYTES } from "./local-limits.js";
+import { reconcileWorkspaceSidecarForPrune } from "./sidecar-io.js";
 
 export const WORKSPACE_COMMIT_JOURNAL_FILE = ".commit-journal.json";
 export const HUB_COMMIT_JOURNAL_FILE = ".hub-commit-journal.json";
@@ -174,12 +175,22 @@ function removeUncommittedRevisionsAboveHead(dir: string, currentHead: { head: n
     return;
   }
   const redoSet = new Set(currentHead.redo);
-  let removed = false;
+  const existing = new Set<number>();
+  const keep = new Set<number>();
+  const toRemove: string[] = [];
   for (const name of entries) {
     const match = REVISION_FILE_PATTERN.exec(name);
     if (!match?.[1]) continue;
     const rev = Number(match[1]);
-    if (rev <= currentHead.head || redoSet.has(rev)) continue;
+    existing.add(rev);
+    if (rev <= currentHead.head || redoSet.has(rev)) keep.add(rev);
+    else toRemove.push(name);
+  }
+  if (toRemove.length === 0) return;
+  const reconciled = reconcileWorkspaceSidecarForPrune({ dir }, { activeAncestors: new Set(), keep, existing });
+  if (!reconciled.ok) return;
+  let removed = false;
+  for (const name of toRemove) {
     if (unlinkIfPresent(join(revisionsDir, name))) removed = true;
   }
   if (removed) syncDir(revisionsDir);
