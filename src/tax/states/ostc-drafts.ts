@@ -1,10 +1,9 @@
 import type { LineMath } from "../core/line-math.js";
 import { type Rational, sumSafeCents } from "../core/money.js";
 import type { TaxReturnInput } from "../core/schemas.js";
-import { clampUnit, ONE, ZERO } from "./apportionment-ratio.js";
+import { clampUnit } from "./apportionment-ratio.js";
 import { runPostOstcAdjustment } from "./apportionment-summary.js";
 import { computeStatePtetSummary } from "./ptet-settlement.js";
-import type { StateFederalContext } from "./types.js";
 
 type SettledDraft = Parameters<typeof runPostOstcAdjustment>[0] & {
   worldwideIncomeCents?: number;
@@ -17,53 +16,36 @@ interface PreExclusionOstcFields {
   ostcPreExclusionSourceIncomeCents: number;
 }
 
-function preExclusionOstcFields(
-  row: SettledDraft,
-  input: TaxReturnInput,
-  math: LineMath,
-  federal?: StateFederalContext,
-): PreExclusionOstcFields | undefined {
+function preExclusionOstcFields(row: SettledDraft, input: TaxReturnInput, math: LineMath): PreExclusionOstcFields | undefined {
   if (
     row.entry.residency === "full_year" ||
     row.entry.apportionmentRatio !== undefined ||
     row.reciprocity?.exempt === true ||
-    row.entry.stateSourceIncomeCents === undefined
+    row.entry.stateSourceIncomeCents === undefined ||
+    row.worldwideIncomeCents === undefined
   ) {
     return undefined;
   }
   const summary = computeStatePtetSummary(input, row.entry.state, math);
-  if (summary.addbackTreatment !== "exclusion" || summary.exclusionCents <= 0 || summary.entityPtetPaidCents <= 0) {
+  if (summary.exclusionCents <= 0 || summary.entityPtetPaidCents <= 0) {
     return undefined;
   }
-  const worldwideIncomeCents = row.worldwideIncomeCents ?? federal?.agiCents;
-  if (worldwideIncomeCents === undefined) return undefined;
   const preExclusionSourceCents = sumSafeCents([row.entry.stateSourceIncomeCents, summary.exclusionCents]);
-  const preExclusionWorldwideCents = sumSafeCents([worldwideIncomeCents, summary.exclusionCents]);
-  const ostcPreExclusionRatio =
-    preExclusionSourceCents <= 0
-      ? ZERO
-      : preExclusionWorldwideCents <= 0
-        ? ONE
-        : clampUnit({ num: BigInt(preExclusionSourceCents), den: BigInt(preExclusionWorldwideCents) });
+  const preExclusionWorldwideCents = sumSafeCents([row.worldwideIncomeCents, summary.exclusionCents]);
   return {
     ostcPtetExclusionCents: summary.exclusionCents,
-    ostcPreExclusionRatio,
+    ostcPreExclusionRatio: clampUnit({ num: BigInt(preExclusionSourceCents), den: BigInt(preExclusionWorldwideCents) }),
     ostcPreExclusionSourceIncomeCents: Math.max(0, preExclusionSourceCents),
   };
 }
 
-export function ostcDraftRows<T extends SettledDraft>(
-  drafts: readonly T[],
-  input: TaxReturnInput,
-  math: LineMath,
-  federal?: StateFederalContext,
-) {
+export function ostcDraftRows<T extends SettledDraft>(drafts: readonly T[], input: TaxReturnInput, math: LineMath) {
   return drafts.map((row) => {
     const { deltaCents } = runPostOstcAdjustment(row, input, row.ostcEligibleTaxCents, math);
-    const preExclusion = preExclusionOstcFields(row, input, math, federal);
+    const preExclusion = preExclusionOstcFields(row, input, math);
     return {
       ...row,
-      ...(preExclusion ?? {}),
+      ...preExclusion,
       apportionedTaxBeforeCreditsCents: row.ostcEligibleTaxCents,
       taxPaidCents: Math.max(0, sumSafeCents([row.ostcEligibleTaxCents, Math.min(0, deltaCents)])),
     };

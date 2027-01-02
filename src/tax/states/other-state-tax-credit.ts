@@ -211,20 +211,15 @@ export function computeOtherStateTaxCredits(
   const incomeNonresidents = nonresidents.filter((row) => !EXCISE_ONLY_OSTC_EXCLUDED_SOURCES.has(row.entry.state));
   const singleNr = incomeNonresidents.length === 1;
   const singleRes = incomeResidents.length === 1;
-  const computeResNrOverlap = (res: OstcDraftRow, nr: OstcDraftRow, reverseCredit: boolean): Rational => {
+  const computeResNrOverlap = (res: OstcDraftRow, nr: OstcDraftRow): Rational => {
     if (EXCISE_ONLY_OSTC_EXCLUDED_SOURCES.has(res.entry.state)) return ZERO;
-    const claimingState = reverseCredit ? nr.entry.state : res.entry.state;
-    const allowPtet = ptetOstcCreditabilityFor(claimingState) !== "disallowed";
-    const resRatioOf = (row: OstcDraftRow) => (allowPtet && reverseCredit ? (row.ostcPreExclusionRatio ?? row.ratio) : row.ratio);
-    const nrRatioOf = (row: OstcDraftRow) => (allowPtet && !reverseCredit ? (row.ostcPreExclusionRatio ?? row.ratio) : row.ratio);
-    const resRatio = resRatioOf(res);
-    const nrRatio = nrRatioOf(nr);
-    if (resRatio.num <= 0n || nrRatio.num <= 0n) return ZERO;
-    const totalRes = incomeResidents.reduce((total, row) => addR(total, resRatioOf(row)), ZERO);
+    const allowPtet = ptetOstcCreditabilityFor(res.entry.state) !== "disallowed";
+    const nrRatioOf = (row: OstcDraftRow) => (allowPtet ? (row.ostcPreExclusionRatio ?? row.ratio) : row.ratio);
+    const totalRes = incomeResidents.reduce((total, row) => addR(total, row.ratio), ZERO);
     const totalNr = incomeNonresidents.reduce((total, row) => (row.reciprocity?.exempt ? total : addR(total, nrRatioOf(row))), ZERO);
     const excess = subR(addR(totalRes, totalNr), ONE);
     const totalOverlap = minR(maxR(excess, ZERO), minR(totalRes, totalNr));
-    return totalOverlap.num > 0n ? mulR(totalOverlap, mulR(divR(resRatio, totalRes), divR(nrRatio, totalNr))) : ZERO;
+    return totalOverlap.num > 0n ? mulR(totalOverlap, mulR(divR(res.ratio, totalRes), divR(nrRatioOf(nr), totalNr))) : ZERO;
   };
 
   for (const res of residents) {
@@ -246,7 +241,7 @@ export function computeOtherStateTaxCredits(
         explicit.entityLevelPtetPaidCents !== undefined;
       if (!reverseCredit && !hasExplicit && (wageOnly || nr.reciprocity?.exempt) && hasWageReciprocity(res.entry.state, nr.entry.state))
         continue;
-      const overlap = computeResNrOverlap(res, nr, reverseCredit);
+      const overlap = computeResNrOverlap(res, nr);
       if (aggregateCandidates !== undefined && resRule) {
         const candidate = buildAggregateOstcCandidate({
           res,

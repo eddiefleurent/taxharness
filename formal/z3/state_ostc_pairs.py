@@ -142,27 +142,20 @@ def _taxes_income(rows: list[dict]) -> list[dict]:
     return [row for row in rows if row["state"] not in EXCISE_ONLY]
 
 
-def _res_nr_overlap(residents: list[dict], nonresidents: list[dict], res: dict, nr: dict, reverse: bool) -> Fraction:
+def _res_nr_overlap(residents: list[dict], nonresidents: list[dict], res: dict, nr: dict) -> Fraction:
     if res["state"] in EXCISE_ONLY:
         return Fraction(0)
-    claiming_state = nr["state"] if reverse else res["state"]
-    allow_ptet = claiming_state not in kernel.PTET_BARRED
-
-    def res_ratio(row: dict) -> Fraction:
-        return Fraction(*row["preExclusionRatio"]) if allow_ptet and reverse and "preExclusionRatio" in row else ratio_of(row)
+    allow_ptet = res["state"] not in kernel.PTET_BARRED
 
     def nr_ratio(row: dict) -> Fraction:
-        return Fraction(*row["preExclusionRatio"]) if allow_ptet and not reverse and "preExclusionRatio" in row else ratio_of(row)
+        return Fraction(*row["preExclusionRatio"]) if allow_ptet and "preExclusionRatio" in row else ratio_of(row)
 
-    r_val, n_val = res_ratio(res), nr_ratio(nr)
-    if r_val <= 0 or n_val <= 0:
-        return Fraction(0)
-    resident_share = sum(map(res_ratio, _taxes_income(residents)), Fraction(0))
+    resident_share = sum(map(ratio_of, _taxes_income(residents)), Fraction(0))
     other_share = sum((nr_ratio(row) for row in _taxes_income(nonresidents) if not row.get("exempt")), Fraction(0))
     counted_twice = min(max(resident_share + other_share - 1, Fraction(0)), resident_share, other_share)
     if counted_twice <= 0:
         return Fraction(0)
-    return counted_twice * r_val / resident_share * n_val / other_share
+    return counted_twice * ratio_of(res) / resident_share * nr_ratio(nr) / other_share
 
 
 def _nonresident_pairs(ledger: Ledger, residents: list[dict], nonresidents: list[dict], wage_only: bool) -> None:
@@ -179,7 +172,7 @@ def _nonresident_pairs(ledger: Ledger, residents: list[dict], nonresidents: list
             agreement = frozenset((res["state"], nr["state"])) in WAGE_AGREEMENTS or nr["state"] == "DC"
             if agreement and (wage_only or nr.get("exempt")) and all(value is None for value in explicit.values()):
                 continue
-            overlap = _res_nr_overlap(residents, nonresidents, res, nr, reverse)
+            overlap = _res_nr_overlap(residents, nonresidents, res, nr)
             if together:
                 item = kernel.candidate(res, nr, explicit, overlap, ledger.nonresident_tax, facts, form, ledger.warnings)
                 found += [item] if item else []
@@ -222,13 +215,42 @@ def _part_year_pairs(ledger: Ledger, part_years: list[dict], wage_shares: dict) 
                 ledger.pair(claimant, other, tax, tax, {}, reverse, min(excess, ratio_of(claimant), other_ratio))
 
 
+PTET_EXCLUSION_STATES = {"AR", "GA", "LA", "NC", "NM", "OK", "SC", "WI"}
+
+
+def _pre_exclusion_draft(row: dict, facts: dict) -> dict:
+    if row["residency"] == "full_year" or "enteredRatio" in row or row.get("exempt") or "source" not in row or "worldwide" not in row:
+        return {}
+    if row["state"] not in PTET_EXCLUSION_STATES:
+        return {}
+    mode = facts["mode"]
+    elections = [item for item in facts.get("elections", ()) if item[0] == row["state"]]
+    entity = sum(line(item[1], mode) for item in elections)
+    exclusion = sum(line(item[3], mode) for item in elections if len(item) > 3 and item[3] is not None)
+    if exclusion <= 0 or entity <= 0:
+        return {}
+    pre_source = row["source"] + exclusion
+    pre_worldwide = row["worldwide"] + exclusion
+    ratio = Fraction(0) if pre_source <= 0 else Fraction(1) if pre_source >= pre_worldwide else Fraction(pre_source, pre_worldwide)
+    return {
+        "ostcPtetExclusionCents": exclusion,
+        "ostcPreExclusionRatio": [ratio.numerator, ratio.denominator],
+        "ostcPreExclusionSourceIncomeCents": floor0(pre_source),
+    }
+
+
 def drafts_expected(facts: dict) -> list[dict]:
     """The credit base is tax after refundable credits; a negative local adjustment lowers tax paid."""
     out = []
     for row in facts["drafts"]:
         eligible = row["eligible"]
         delta = row.get("delta", 0) if row["residency"] != "nonresident" and eligible > 0 else 0
-        out.append({"state": row["state"], "apportionedTaxBeforeCreditsCents": eligible, "taxPaidCents": floor0(eligible + least(0, delta))})
+        out.append({
+            "state": row["state"],
+            "apportionedTaxBeforeCreditsCents": eligible,
+            "taxPaidCents": floor0(eligible + least(0, delta)),
+            **_pre_exclusion_draft(row, facts),
+        })
     return out
 
 

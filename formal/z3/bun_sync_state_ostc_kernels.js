@@ -86,7 +86,12 @@ function returnInput(c) {
       c.elections && [
         {
           owner: "primary",
-          ptetElections: c.elections.map(([state, entityPtetPaidCents, ownerCreditCents]) => ({ state, entityPtetPaidCents, ownerCreditCents })),
+          ptetElections: c.elections.map(([state, entityPtetPaidCents, ownerCreditCents, excludedPassThroughIncomeCents]) => ({
+            state,
+            entityPtetPaidCents,
+            ownerCreditCents,
+            ...optional("excludedPassThroughIncomeCents", excludedPassThroughIncomeCents),
+          })),
         },
       ],
     ),
@@ -195,15 +200,25 @@ export function evalStateOstcCreditsRow(c) {
 
 export function evalStateOstcDraftsRow(c) {
   const drafts = c.drafts.map((d) => ({
-    entry: { state: d.state, residency: d.residency },
+    entry: {
+      state: d.state,
+      residency: d.residency,
+      ...optional("stateSourceIncomeCents", d.source),
+      ...optional("apportionmentRatio", d.enteredRatio),
+    },
     state: { code: d.state },
     ostcEligibleTaxCents: d.eligible,
+    ...optional("worldwideIncomeCents", d.worldwide),
+    ...optional("reciprocity", d.exempt === undefined ? undefined : { exempt: d.exempt }),
     ...optional("stateModule", d.delta === undefined ? undefined : { adjustAfterOtherStateCredit: () => ({ deltaCents: d.delta }) }),
   }));
   return ostcDraftRows(drafts, returnInput(c), makeLineMath(c.mode)).map((row) => ({
     state: row.entry.state,
     apportionedTaxBeforeCreditsCents: row.apportionedTaxBeforeCreditsCents,
     taxPaidCents: row.taxPaidCents,
+    ...optional("ostcPtetExclusionCents", row.ostcPtetExclusionCents),
+    ...optional("ostcPreExclusionRatio", row.ostcPreExclusionRatio && [Number(row.ostcPreExclusionRatio.num), Number(row.ostcPreExclusionRatio.den)]),
+    ...optional("ostcPreExclusionSourceIncomeCents", row.ostcPreExclusionSourceIncomeCents),
   }));
 }
 
