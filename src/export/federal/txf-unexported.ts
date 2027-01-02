@@ -5,6 +5,7 @@ import type { Form1099Sa, TaxReturnInput } from "../../tax/core/schemas.js";
 import type { TaxCalculationResult } from "../../tax/results.js";
 import { buildUnexportedAdjustmentsAndWithholding } from "./txf-unexported-adjustments.js";
 import { buildObbbUnexported, buildScheduleFUnexported, buildTraderMtmUnexported } from "./txf-unexported-extra.js";
+import { collectUnexportedStateWithholding } from "./txf-unexported-state-withholding.js";
 import { type TxfUnexportedDescriptor, type TxfUnexportedManifest, withholdingDetail } from "./txf-unexported-types.js";
 
 export type { TxfUnexportedDescriptor } from "./txf-unexported-types.js";
@@ -142,8 +143,11 @@ export function buildTxfUnexportedManifest(input: TaxReturnInput, result?: TaxCa
   const obbb = buildObbbUnexported(input, includesSpouse, math, result);
   items.push(...scheduleF.items, ...traderMtm.items, ...obbb.items, ...adj.items);
 
+  const stateWithholding = collectUnexportedStateWithholding(input, includesSpouse);
+  items.push(...stateWithholding.items);
+
   const totalUnexportedFedWithheldCents = sumSafeCents([w2gFed, kFed, adj.capitalLotBackupWithholding.fedWithheldCents]);
-  const totalUnexportedStateWithheldCents = sumSafeCents([w2gState, kState, adj.form1099NecStateWithholding.stateWithheldCents]);
+  const totalUnexportedStateWithheldCents = sumSafeCents([w2gState, kState, stateWithholding.totalStateWithheldCents]);
 
   return {
     includesSpouse,
@@ -179,7 +183,7 @@ export function buildTxfUnexportedManifest(input: TaxReturnInput, result?: TaxCa
     educatorExpenses: adj.educatorExpenses,
     manualStudentLoanInterest: adj.manualStudentLoanInterest,
     capitalLotBackupWithholding: adj.capitalLotBackupWithholding,
-    form1099NecStateWithholding: adj.form1099NecStateWithholding,
+    form1099NecStateWithholding: stateWithholding.form1099NecStateWithholding,
     totalUnexportedFedWithheldCents,
     totalUnexportedStateWithheldCents,
     totalUnexportedAdjustmentsDeductionCents: adj.totalUnexportedAdjustmentsDeductionCents,

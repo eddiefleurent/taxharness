@@ -1,6 +1,8 @@
+import { lotStateWithheldCents } from "../../tax/core/capital-lot-withholding.js";
 import { form1099KBusinessCentsForOwner } from "../../tax/core/info-return-totals.js";
 import { makeLineMath } from "../../tax/core/line-math.js";
 import { sumSafeCents } from "../../tax/core/money.js";
+import { miscOwner } from "../../tax/core/params.js";
 import type { TaxReturnInput } from "../../tax/core/schemas.js";
 import type { TaxCalculationResult } from "../../tax/engine.js";
 import { scheduleOneADeductionsCents } from "../../tax/index.js";
@@ -10,10 +12,36 @@ import { checkEqual, type ExportReconciliationIssue, roundCents } from "./runtim
 
 const EMITTED_W2_FED_WITHHELD_CODES = [461, 507] as const;
 const EMITTED_NON_W2_FED_WITHHELD_CODES = [615, 616, 529, 532, 625, 558, 606, 611, 612] as const;
+const EMITTED_STATE_WITHHELD_CODES = [464, 511, 530, 533, 626, 563] as const;
 const EMITTED_SCHEDULE_A_CODES = [273, 275, 276, 535, 283, 280, 485] as const;
 
 function sumCodeNeg(codeTotals: ReadonlyMap<number, bigint>, codes: readonly number[]): bigint {
   return codes.reduce((sum, code) => sum - (codeTotals.get(code) ?? 0n), 0n);
+}
+
+function sumFormStateWithheld<T extends { additionalStates?: readonly { withheldCents: number }[] }>(
+  forms: readonly T[],
+  primaryCents: (form: T) => number,
+): number {
+  return sumSafeCents(forms.flatMap((form) => [primaryCents(form), ...(form.additionalStates ?? []).map((row) => row.withheldCents)]));
+}
+
+function totalIncludedInputStateWithheldCents(input: TaxReturnInput, includesSpouse: boolean): number {
+  const byOwner = <T extends { owner?: string }>(forms: readonly T[] | undefined): T[] =>
+    includesSpouse ? [...(forms ?? [])] : (forms ?? []).filter((f) => f.owner !== "spouse");
+  const includedMiscs = includesSpouse ? input.form1099Miscs : input.form1099Miscs.filter((f) => miscOwner(f, input) !== "spouse");
+  return sumSafeCents([
+    sumFormStateWithheld(byOwner(input.w2s), (w) => w.box17StateWithheldCents),
+    sumFormStateWithheld(byOwner(input.form1099Rs), (f) => f.stateWithheldCents ?? 0),
+    sumFormStateWithheld(byOwner(input.form1099Necs), (f) => f.stateWithheldCents ?? 0),
+    sumFormStateWithheld(includedMiscs, (f) => f.stateWithheldCents ?? 0),
+    sumFormStateWithheld(byOwner(input.form1099Ints), (f) => f.box17StateWithholdingCents ?? 0),
+    sumFormStateWithheld(byOwner(input.form1099Divs), (f) => f.box16StateWithholdingCents ?? 0),
+    sumFormStateWithheld(byOwner(input.form1099Gs), (f) => f.box11StateWithholdingCents),
+    sumFormStateWithheld(byOwner(input.form1099Ks), (f) => f.box8StateWithholdingCents),
+    sumFormStateWithheld(byOwner(input.formW2Gs), (f) => f.box15StateWithholdingCents),
+    lotStateWithheldCents(byOwner(input.capitalLots)),
+  ]);
 }
 
 export function reconcileTxfManifestTotals(
@@ -34,6 +62,11 @@ export function reconcileTxfManifestTotals(
     roundCents(emittedNonW2FedWithheld + BigInt(manifest.totalUnexportedFedWithheldCents), wholeDollar) +
     BigInt(f.additionalMedicareWithheldCents);
   checkEqual(issues, "txf", "total_fed_withheld_mismatch", reconciledFedWithheld, BigInt(f.totalWithheldCents), "total_fed_withheld");
+
+  const emittedStateWithheld = sumCodeNeg(codeTotals, EMITTED_STATE_WITHHELD_CODES);
+  const reconciledStateWithheld = emittedStateWithheld + BigInt(manifest.totalUnexportedStateWithheldCents);
+  const expectedStateWithheld = BigInt(totalIncludedInputStateWithheldCents(input, includesSpouse));
+  checkEqual(issues, "txf", "total_state_withheld_mismatch", reconciledStateWithheld, expectedStateWithheld, "total_state_withheld");
 
   const emittedEarlyWithdrawalPenalty = roundCents(-(codeTotals.get(265) ?? 0n), wholeDollar);
   const emitted1098EInterest = roundCents(-(codeTotals.get(636) ?? 0n), wholeDollar);

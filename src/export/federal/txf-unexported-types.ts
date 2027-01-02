@@ -1,4 +1,5 @@
 import { formatUsd } from "../../tax/core/money.js";
+import type { TxfUnexportedStateWithholdingItemKey } from "./txf-unexported-state-withholding.js";
 
 type TxfUnexportedItemKey =
   | "form-w2g"
@@ -17,7 +18,7 @@ type TxfUnexportedItemKey =
   | "educator-expenses"
   | "manual-student-loan-interest"
   | "form-1099-b-backup-withholding"
-  | "form-1099-nec-state-withholding";
+  | TxfUnexportedStateWithholdingItemKey;
 
 export interface TxfUnexportedDescriptor {
   key: TxfUnexportedItemKey;
