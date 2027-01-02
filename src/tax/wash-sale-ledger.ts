@@ -339,6 +339,7 @@ export function matchParsedCrossAccountGroup(
   for (const entry of acquisitions) {
     if (entry.acquiredDay === undefined) continue;
     const { acquisition } = entry;
+    if (acquisition.source === "crypto") continue;
     replacements.push({
       id: acquisition.id,
       source: "acquisition",
