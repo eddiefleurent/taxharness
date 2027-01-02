@@ -335,12 +335,28 @@ export function buildExtraFilingPlanSections(
   const scheduleFItems: FilingPlanField[] = [];
   const scheduleFNotes: string[] = [];
   if (sf) {
-    pushPositive(scheduleFItems, "Schedule F livestock/items bought for resale sales (Line 1a)", sf.line1aResaleSalesCents);
-    pushPositive(scheduleFItems, "Schedule F cost of livestock/items bought for resale (Line 1b)", sf.line1bResaleCostCents);
-    pushPositive(scheduleFItems, "Schedule F sales of raised livestock/produce (Line 2)", sf.line2RaisedSalesCents);
-    pushPositive(scheduleFItems, "Schedule F taxable cooperative distributions (Line 3b)", sf.line3bCooperativeCents);
-    pushPositive(scheduleFItems, "Schedule F taxable agricultural program payments (Line 4b)", sf.line4bAgProgramsCents);
-    pushPositive(scheduleFItems, "Schedule F other farm income (Line 8)", sf.line8OtherIncomeCents);
+    if (sf.partIII) {
+      const p = sf.partIII;
+      pushPositive(scheduleFItems, "Schedule F Part III sales (Line 37)", p.line37SalesCents);
+      pushPositive(scheduleFItems, "Schedule F Part III taxable cooperative distributions (Line 38b)", p.line38bCooperativeTaxableCents);
+      pushPositive(scheduleFItems, "Schedule F Part III taxable agricultural program payments (Line 39b)", p.line39bAgProgramsTaxableCents);
+      pushPositive(scheduleFItems, "Schedule F Part III CCC loans reported under election (Line 40a)", p.line40aCccLoansElectionCents);
+      pushPositive(scheduleFItems, "Schedule F Part III taxable CCC loans forfeited (Line 40c)", p.line40cCccLoansForfeitedTaxableCents);
+      pushPositive(scheduleFItems, "Schedule F Part III crop insurance proceeds (Line 41)", p.line41CropInsuranceCents);
+      pushPositive(scheduleFItems, "Schedule F Part III custom hire income (Line 42)", p.line42CustomHireCents);
+      pushPositive(scheduleFItems, "Schedule F Part III other farm income (Line 43)", p.line43OtherIncomeCents);
+      pushPositive(scheduleFItems, "Schedule F Part III beginning inventory (Line 45)", p.line45BeginningInventoryCents);
+      pushPositive(scheduleFItems, "Schedule F Part III cost of livestock/products purchased (Line 46)", p.line46CostOfPurchasesCents);
+      pushPositive(scheduleFItems, "Schedule F Part III ending inventory (Line 48)", p.line48EndingInventoryCents);
+      pushMoney(scheduleFItems, "Schedule F Part III cost of products sold (Line 49)", p.line49CostOfProductsSoldCents);
+    } else {
+      pushPositive(scheduleFItems, "Schedule F livestock/items bought for resale sales (Line 1a)", sf.line1aResaleSalesCents);
+      pushPositive(scheduleFItems, "Schedule F cost of livestock/items bought for resale (Line 1b)", sf.line1bResaleCostCents);
+      pushPositive(scheduleFItems, "Schedule F sales of raised livestock/produce (Line 2)", sf.line2RaisedSalesCents);
+      pushPositive(scheduleFItems, "Schedule F taxable cooperative distributions (Line 3b)", sf.line3bCooperativeCents);
+      pushPositive(scheduleFItems, "Schedule F taxable agricultural program payments (Line 4b)", sf.line4bAgProgramsCents);
+      pushPositive(scheduleFItems, "Schedule F other farm income (Line 8)", sf.line8OtherIncomeCents);
+    }
     scheduleFItems.push(moneyField("Schedule F gross farm income (Line 9)", sf.line9GrossIncomeCents));
     pushPositive(scheduleFItems, "Schedule F conservation expenses deduction (Line 12)", sf.line12ConservationDeductionCents);
     scheduleFItems.push(moneyField("Schedule F total farm expenses (Line 33)", sf.line33TotalExpensesCents));

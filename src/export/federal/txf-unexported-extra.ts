@@ -2,8 +2,14 @@ import { countTaxpayersAtLeastAge, resolvedObbbOvertimeCents } from "../../tax/c
 import type { LineMath } from "../../tax/core/line-math.js";
 import { formatUsd, sumSafeCents } from "../../tax/core/money.js";
 import { taxParamsFor } from "../../tax/core/params.js";
-import type { CapitalLot, TaxReturnInput } from "../../tax/core/schemas.js";
-import { calculateScheduleF, evaluateTraderMtm, form1040LineLabels } from "../../tax/index.js";
+import type { TaxReturnInput } from "../../tax/core/schemas.js";
+import {
+  calculateReturnWithState,
+  calculateScheduleF,
+  chainedCapitalLots,
+  evaluateTraderMtm,
+  form1040LineLabels,
+} from "../../tax/index.js";
 import type { TaxCalculationResult } from "../../tax/results.js";
 import type {
   TxfUnexportedDescriptor,
@@ -46,10 +52,12 @@ export function buildScheduleFUnexported(
 }
 
 export function buildTraderMtmUnexported(
-  includedLots: readonly CapitalLot[],
   input: TaxReturnInput,
+  includesSpouse: boolean,
   math: LineMath,
 ): { summary: TxfUnexportedTraderMtmSummary; items: TxfUnexportedDescriptor[] } {
+  const chainedLots = chainedCapitalLots(input);
+  const includedLots = includesSpouse ? chainedLots : chainedLots.filter((lot) => lot.owner !== "spouse");
   const mtm = evaluateTraderMtm(includedLots, input.traderMtm, math).result;
   const active =
     mtm !== undefined &&
@@ -85,6 +93,13 @@ export function buildTraderMtmUnexported(
   };
 }
 
+function scheduleOneAPartText(label: string, qualifiedLabel: string, qualifiedCents: number, deductionCents: number): string {
+  if (qualifiedCents > 0 && qualifiedCents !== deductionCents) {
+    return `${label} expected deduction ${formatUsd(deductionCents)} (from ${formatUsd(qualifiedCents)} ${qualifiedLabel})`;
+  }
+  return `${label} expected deduction ${formatUsd(deductionCents)}`;
+}
+
 export function buildObbbUnexported(
   input: TaxReturnInput,
   includesSpouse: boolean,
@@ -101,26 +116,30 @@ export function buildObbbUnexported(
   let seniorDeductionCents = 0;
   let nonItemizerCharitableDeductionCents = 0;
 
-  if (result) {
-    const o = result.federal.obbbDeductions;
-    tipsDeductionCents = o?.tipsDeductionCents ?? 0;
-    overtimeDeductionCents = o?.overtimeDeductionCents ?? 0;
-    autoLoanInterestDeductionCents = o?.autoLoanInterestDeductionCents ?? 0;
-    seniorDeductionCents = o?.seniorDeductionCents ?? 0;
-    nonItemizerCharitableDeductionCents = o?.nonItemizerCharitableDeductionCents ?? 0;
-  } else if (cfg) {
-    tipsDeductionCents = cfg.tips.ok ? Math.min(line(input.obbbDeductions?.qualifiedTipsCents ?? 0), cfg.tips.max) : 0;
-    overtimeDeductionCents = cfg.overtime.ok
-      ? Math.min(line(resolvedObbbOvertimeCents(input.obbbDeductions, includesSpouse)), cfg.overtime.max)
-      : 0;
-    autoLoanInterestDeductionCents = cfg.auto.ok
-      ? Math.min(line(input.obbbDeductions?.qualifiedAutoLoanInterestCents ?? 0), cfg.auto.max)
-      : 0;
-    const seniorCount = cfg.senior.ok ? Math.min(countTaxpayersAtLeastAge(input, 65, includesSpouse), cfg.senior.maxN) : 0;
-    seniorDeductionCents = seniorCount * cfg.senior.per;
-    nonItemizerCharitableDeductionCents =
-      cfg.charityCap > 0 ? Math.min(line(input.obbbDeductions?.nonItemizerCharitableCashCents ?? 0), cfg.charityCap) : 0;
+  let resolvedObbb = result?.federal.obbbDeductions;
+  if (!result && cfg) {
+    const hasPotentialObbb =
+      input.obbbDeductions !== undefined ||
+      (cfg.senior.ok && countTaxpayersAtLeastAge(input, 65, includesSpouse) > 0) ||
+      (cfg.charityCap > 0 &&
+        ((input.scheduleA?.charitableCashCents ?? 0) > 0 || (input.k1s?.length ?? 0) > 0 || (input.scheduleK1s?.length ?? 0) > 0));
+    if (hasPotentialObbb) {
+      const { partYearStates: _partYearStates, ...federalOnlyInput } = input;
+      resolvedObbb = calculateReturnWithState({ ...federalOnlyInput, state: "none" }).federal.obbbDeductions;
+    }
   }
+
+  if (resolvedObbb) {
+    tipsDeductionCents = resolvedObbb.tipsDeductionCents;
+    overtimeDeductionCents = resolvedObbb.overtimeDeductionCents;
+    autoLoanInterestDeductionCents = resolvedObbb.autoLoanInterestDeductionCents;
+    seniorDeductionCents = resolvedObbb.seniorDeductionCents;
+    nonItemizerCharitableDeductionCents = resolvedObbb.nonItemizerCharitableDeductionCents;
+  }
+
+  const qualifiedTipsCents = cfg?.tips.ok ? line(input.obbbDeductions?.qualifiedTipsCents ?? 0) : 0;
+  const qualifiedOvertimeCents = cfg?.overtime.ok ? line(resolvedObbbOvertimeCents(input.obbbDeductions, includesSpouse)) : 0;
+  const qualifiedAutoLoanInterestCents = cfg?.auto.ok ? line(input.obbbDeductions?.qualifiedAutoLoanInterestCents ?? 0) : 0;
 
   const scheduleOneATotalCents = sumSafeCents([
     tipsDeductionCents,
@@ -133,15 +152,28 @@ export function buildObbbUnexported(
 
   if (scheduleOneATotalCents > 0) {
     const parts: string[] = [];
-    if (tipsDeductionCents > 0) parts.push(`Part II qualified tips ${formatUsd(tipsDeductionCents)}`);
-    if (overtimeDeductionCents > 0) parts.push(`Part III qualified overtime ${formatUsd(overtimeDeductionCents)}`);
-    if (autoLoanInterestDeductionCents > 0) parts.push(`Part IV qualified auto loan interest ${formatUsd(autoLoanInterestDeductionCents)}`);
-    if (seniorDeductionCents > 0) parts.push(`Part V senior deduction ${formatUsd(seniorDeductionCents)}`);
+    if (tipsDeductionCents > 0) {
+      parts.push(scheduleOneAPartText("Part II tips", "qualified tips", qualifiedTipsCents, tipsDeductionCents));
+    }
+    if (overtimeDeductionCents > 0) {
+      parts.push(scheduleOneAPartText("Part III overtime", "qualified overtime", qualifiedOvertimeCents, overtimeDeductionCents));
+    }
+    if (autoLoanInterestDeductionCents > 0) {
+      parts.push(
+        scheduleOneAPartText(
+          "Part IV auto loan interest",
+          "qualified auto loan interest",
+          qualifiedAutoLoanInterestCents,
+          autoLoanInterestDeductionCents,
+        ),
+      );
+    }
+    if (seniorDeductionCents > 0) parts.push(`Part V senior expected deduction ${formatUsd(seniorDeductionCents)}`);
     items.push({
       key: "schedule-1-a",
       title: `OBBBA additional deductions (Schedule 1-A: ${formatUsd(scheduleOneATotalCents)})`,
-      notice: `Schedule 1-A additional deductions (${formatUsd(scheduleOneATotalCents)}: ${parts.join(", ")}) are not supported by TXF V042; enter each active Schedule 1-A part manually in desktop tax software.`,
-      stepBody: `Enter Schedule 1-A deductions manually (${formatUsd(scheduleOneATotalCents)} total): ${parts.join("; ")}.`,
+      notice: `Schedule 1-A additional deductions (${formatUsd(scheduleOneATotalCents)} expected total: ${parts.join(", ")}) are not supported by TXF V042; enter the qualifying amounts from your records (not the post-phaseout deductions) in desktop tax software so caps and phaseouts are not applied twice.`,
+      stepBody: `Enter qualifying amounts from your records for Schedule 1-A (${formatUsd(scheduleOneATotalCents)} expected deduction total): ${parts.join("; ")}.`,
       amountCents: scheduleOneATotalCents,
       fedWithheldCents: 0,
       stateWithheldCents: 0,

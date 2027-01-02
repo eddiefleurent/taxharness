@@ -71,6 +71,8 @@ const TXF_FALLBACK_KEYS: readonly (keyof TaxReturnInputDraft)[] = [
   "form1099Ints",
   "form1099Divs",
   "capitalLots",
+  "capitalAcquisitions",
+  "carryoverLedger",
   "form1099Rs",
   "form1099Necs",
   "scheduleCOwner",

@@ -403,7 +403,7 @@ describe("TXF unexported manifest, reconciliation, and Filing Plan for Schedule 
 
         const partialDraftWithInvalidW2: TaxReturnInputDraft = {
           ...draft,
-          w2s: [{ id: "", owner: "primary", employer: "", box1WagesCents: -1, box2FedWithheldCents: 0 }],
+          w2s: [...(draft.w2s ?? []), { id: "", owner: "primary", employer: "", box1WagesCents: -1, box2FedWithheldCents: 0 }],
         };
         const fallbackCoverage = describeTxfCoverage(partialDraftWithInvalidW2);
         expect(fallbackCoverage.unexportedItems?.find((i) => i.key === "schedule-1-a")?.amountCents ?? 0).toBe(oracleS1a);

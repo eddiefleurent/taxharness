@@ -138,7 +138,7 @@ export function buildTxfUnexportedManifest(input: TaxReturnInput, result?: TaxCa
 
   const adj = buildUnexportedAdjustmentsAndWithholding(input, includesSpouse, result);
   const scheduleF = buildScheduleFUnexported(input, includesSpouse, math);
-  const traderMtm = buildTraderMtmUnexported(adj.includedLots, input, math);
+  const traderMtm = buildTraderMtmUnexported(input, includesSpouse, math);
   const obbb = buildObbbUnexported(input, includesSpouse, math, result);
   items.push(...scheduleF.items, ...traderMtm.items, ...obbb.items, ...adj.items);
 
