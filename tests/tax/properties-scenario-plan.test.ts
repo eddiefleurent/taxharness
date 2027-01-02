@@ -196,7 +196,11 @@ describe("deterministic scenario planner properties", () => {
             expect(sc.agiDeltaCents).toBe(0);
             expect(sc.taxableIncomeDeltaCents).toBe(0);
             expect(sc.refundOrOwedDeltaCents).toBe(0);
-            expect(sc.marginalEffectiveRateBps).toBe(0);
+            if (sc.kind === "filing_status_compare" || (sc.kind === "custom_patch" && sc.agiDeltaCents === 0)) {
+              expect(sc.marginalEffectiveRateBps).toBeNull();
+            } else {
+              expect(sc.marginalEffectiveRateBps).toBe(0);
+            }
             expect(sc.cliffsTriggered).toEqual([]);
             expect(sc.cliffsResolved).toEqual([]);
             expect(sc.warningsAdded).toEqual([]);
@@ -262,7 +266,12 @@ describe("deterministic scenario planner properties", () => {
             const netDelta = sumSafeCents([expected.netTaxCents, -baseOracle.netTaxCents]);
             const agiDelta = sumSafeCents([expected.res.federal.agiCents, -baseOracle.res.federal.agiCents]);
             const taxableDelta = sumSafeCents([expected.res.federal.taxableIncomeCents, -baseOracle.res.federal.taxableIncomeCents]);
-            assertHalfUpBps(sc.marginalEffectiveRateBps, netDelta, expectedDenomForSpec(spec, agiDelta, taxableDelta));
+            if (spec.kind === "filing_status_compare" || (spec.kind === "custom_patch" && agiDelta === 0)) {
+              expect(sc.marginalEffectiveRateBps).toBeNull();
+            } else {
+              expect(sc.marginalEffectiveRateBps).not.toBeNull();
+              assertHalfUpBps(sc.marginalEffectiveRateBps ?? 0, netDelta, expectedDenomForSpec(spec, agiDelta, taxableDelta));
+            }
           });
         },
       ),

@@ -259,6 +259,12 @@ export function applyScenarioToInput(baseInput: TaxReturnInput, spec: ScenarioSp
     const params = taxParamsFor(baseInput.taxYear, baseInput.filingStatus, baseInput.qualifyingSurvivingSpouse === true);
     const existingHsa = baseInput.hsa;
     const fallbackCoverage = params.includesSpouseWages ? "family" : "self";
+    const resolvedExistingCoverage = owner === "spouse" ? (existingHsa?.spouseCoverage ?? existingHsa?.coverage) : existingHsa?.coverage;
+    if (spec.coverage === undefined && resolvedExistingCoverage === undefined && fallbackCoverage === "family") {
+      notes.push(
+        'Assumed "family" HDHP coverage because coverage was omitted on a joint return; specify coverage: "self" if only self-only HDHP coverage applies.',
+      );
+    }
     const nextHsa =
       owner === "spouse"
         ? {
@@ -296,6 +302,37 @@ export function applyScenarioToInput(baseInput: TaxReturnInput, spec: ScenarioSp
         computeMfsHousehold: false,
       };
     }
+    if (
+      !existingA &&
+      baseInput.itemizedDeductionsCents === 0 &&
+      (baseInput.form1098s?.length ?? 0) === 0 &&
+      baseInput.electItemized !== true &&
+      baseInput.spouseItemizes !== true &&
+      baseInput.primaryClaimable !== true
+    ) {
+      const params = taxParamsFor(baseInput.taxYear, baseInput.filingStatus, baseInput.qualifyingSurvivingSpouse === true);
+      const charityCap = params.federal.obbbDeductions?.[params.filingStatus]?.charityCap ?? 0;
+      if (charityCap > 0) {
+        const totalGiftCents = sumSafeCents([baseInput.obbbDeductions?.nonItemizerCharitableCashCents ?? 0, spec.amountCents]);
+        if (totalGiftCents <= params.federal.standardDeductionCents) {
+          return {
+            input: TaxReturnInputSchema.parse({
+              ...baseInput,
+              obbbDeductions: { ...baseInput.obbbDeductions, nonItemizerCharitableCashCents: totalGiftCents },
+            }),
+            actionIncomeDeltaCents: -spec.amountCents,
+            notes,
+            computeMfsHousehold: false,
+          };
+        }
+        return {
+          input: TaxReturnInputSchema.parse({ ...baseInput, scheduleA: { charitableCashCents: totalGiftCents } }),
+          actionIncomeDeltaCents: -spec.amountCents,
+          notes,
+          computeMfsHousehold: false,
+        };
+      }
+    }
     return {
       input: TaxReturnInputSchema.parse({
         ...baseInput,
@@ -309,11 +346,16 @@ export function applyScenarioToInput(baseInput: TaxReturnInput, spec: ScenarioSp
 
   if (spec.kind === "filing_status_compare") {
     const baseStatus = baseInput.filingStatus;
+    if (!MARRIED_COUNTERPART[baseStatus] || baseInput.qualifyingSurvivingSpouse === true) {
+      const statusLabel = baseInput.qualifyingSurvivingSpouse === true ? "QSS" : baseStatus.toUpperCase();
+      const requested = spec.targetFilingStatus ? ` to ${spec.targetFilingStatus.toUpperCase()}` : "";
+      notes.push(
+        `Filing status comparison${requested} is not applicable on a ${statusLabel} return (MFJ vs MFS comparison applies only to married returns); base return left unchanged with zero tax delta.`,
+      );
+      return { input: baseInput, actionIncomeDeltaCents: null, notes, computeMfsHousehold: false };
+    }
     const target = spec.targetFilingStatus ?? MARRIED_COUNTERPART[baseStatus];
     if (!target || target === baseStatus) {
-      if (!MARRIED_COUNTERPART[baseStatus]) {
-        notes.push("Filing status comparison defaults to MFJ vs MFS for married returns; base return left unchanged.");
-      }
       return { input: baseInput, actionIncomeDeltaCents: null, notes, computeMfsHousehold: false };
     }
     if (baseStatus === "mfj" && target === "mfs") {

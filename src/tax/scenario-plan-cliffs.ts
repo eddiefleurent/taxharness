@@ -8,26 +8,12 @@ import {
 import { makeLineMath } from "./core/line-math.js";
 import { sumSafeCents } from "./core/money.js";
 import { nonJointFilingStatus, type ReturnTaxParams, taxParamsFor } from "./core/params.js";
-import type { FilingStatus, TaxReturnInput, TaxYear } from "./core/schemas.js";
+import type { TaxReturnInput } from "./core/schemas.js";
 import { calculateReturnWithState } from "./core-engine.js";
 import type { TaxCalculationResult } from "./results.js";
+import { irmaaTiersFor, ORDINARY_BRACKET_CLIFFS, type ScenarioCliffId } from "./scenario-plan-cliff-tables.js";
 
-export type ScenarioCliffId =
-  | "ltcg_15_bracket"
-  | "ltcg_20_bracket"
-  | "niit_threshold"
-  | "irmaa_tier1"
-  | "salt_phaseout"
-  | "ctc_phaseout"
-  | "qbi_threshold"
-  | "eitc_phaseout"
-  | "eitc_complete_phaseout"
-  | "eitc_investment_cliff"
-  | "obbb_senior_phaseout"
-  | "obbb_tips_phaseout"
-  | "obbb_overtime_phaseout"
-  | "obbb_auto_loan_phaseout"
-  | "amt_exemption_phaseout";
+export type { ScenarioCliffId };
 
 type CliffProbeKind = "ordinary_income" | "investment_income";
 
@@ -44,14 +30,6 @@ export interface ScenarioCliffEvaluation {
   triggeredByScenario?: boolean;
   resolvedByScenario?: boolean;
 }
-
-const IRMAA_TIER1_CENTS: Record<TaxYear, Record<FilingStatus, number>> = {
-  2022: { single: 9_100_000, hoh: 9_100_000, mfj: 18_200_000, mfs: 9_100_000 },
-  2023: { single: 9_700_000, hoh: 9_700_000, mfj: 19_400_000, mfs: 9_700_000 },
-  2024: { single: 10_300_000, hoh: 10_300_000, mfj: 20_600_000, mfs: 10_300_000 },
-  2025: { single: 10_600_000, hoh: 10_600_000, mfj: 21_200_000, mfs: 10_600_000 },
-  2026: { single: 10_900_000, hoh: 10_900_000, mfj: 21_800_000, mfs: 10_900_000 },
-};
 
 const MAX_BINARY_SEARCH_CENTS = 1_000_000_000;
 
@@ -169,6 +147,16 @@ const amtiFor = (res: TaxCalculationResult): number =>
     res.federal.taxableIncomeCents,
     res.federal.deductionUsed === "standard" ? res.federal.deductionCents : (res.federal.scheduleA?.saltCappedCents ?? 0),
   ]);
+const ordinaryTaxableIncomeFor = (result: TaxCalculationResult): number => {
+  const f = result.federal;
+  const prefCapGain =
+    f.scheduleD.netLongTermGainLossCents > 0 && f.scheduleD.combinedCapitalGainLossCents > 0
+      ? Math.min(f.scheduleD.netLongTermGainLossCents, f.scheduleD.combinedCapitalGainLossCents)
+      : 0;
+  const electedPref = f.form4952?.electedQualifiedDividendsAndLtcgCents ?? 0;
+  const preferential = Math.max(0, sumSafeCents([f.qualifiedDividendsCents, prefCapGain, -electedPref]));
+  return Math.max(0, sumSafeCents([f.taxableIncomeCents, -Math.min(f.taxableIncomeCents, preferential)]));
+};
 
 function buildCliffSpecs(
   input: TaxReturnInput,
@@ -176,30 +164,66 @@ function buildCliffSpecs(
   params: ReturnTaxParams,
   includeAllCliffs: boolean,
 ): CliffSpec[] {
-  const specs: CliffSpec[] = [
-    gtCliff(
-      "ltcg_15_bracket",
-      "LTCG 0% to 15% bracket jump",
-      "taxable_income",
-      params.federal.ltcgBrackets[0]?.upToCents ?? 0,
-      (r) => r.federal.taxableIncomeCents,
-    ),
-    gtCliff(
-      "ltcg_20_bracket",
-      "LTCG 15% to 20% bracket jump",
-      "taxable_income",
-      params.federal.ltcgBrackets[1]?.upToCents ?? 0,
-      (r) => r.federal.taxableIncomeCents,
-    ),
+  const specs: CliffSpec[] = [];
+  const currentOrdinaryTaxableCents = ordinaryTaxableIncomeFor(result);
+  let includedNextOrdinary = false;
+  for (const meta of ORDINARY_BRACKET_CLIFFS) {
+    const thresholdCents = params.federal.ordinaryBrackets[meta.index]?.upToCents;
+    if (thresholdCents === undefined || !Number.isFinite(thresholdCents)) continue;
+    const isActive = currentOrdinaryTaxableCents > thresholdCents;
+    if (includeAllCliffs || isActive || !includedNextOrdinary) {
+      specs.push(gtCliff(meta.id, meta.label, "ordinary_taxable_income", thresholdCents, ordinaryTaxableIncomeFor));
+      if (!isActive) includedNextOrdinary = true;
+    }
+  }
+
+  const hasLtcgOrQdiv =
+    result.federal.qualifiedDividendsCents > 0 ||
+    result.federal.scheduleD.netLongTermGainLossCents > 0 ||
+    result.federal.scheduleD.combinedCapitalGainLossCents > 0;
+  if (includeAllCliffs || hasLtcgOrQdiv) {
+    specs.push(
+      gtCliff(
+        "ltcg_15_bracket",
+        "LTCG 0% to 15% bracket jump",
+        "taxable_income",
+        params.federal.ltcgBrackets[0]?.upToCents ?? 0,
+        (r) => r.federal.taxableIncomeCents,
+      ),
+      gtCliff(
+        "ltcg_20_bracket",
+        "LTCG 15% to 20% bracket jump",
+        "taxable_income",
+        params.federal.ltcgBrackets[1]?.upToCents ?? 0,
+        (r) => r.federal.taxableIncomeCents,
+      ),
+    );
+  }
+
+  specs.push(
     gtCliff("niit_threshold", "NIIT 3.8% surtax threshold", "niit_magi", params.federal.niitThresholdCents, (r) => r.federal.niitMagiCents),
-    gtCliff(
-      "irmaa_tier1",
-      "Medicare IRMAA Tier 1 cliff",
-      "irmaa_magi",
-      IRMAA_TIER1_CENTS[params.taxYear][nonJointFilingStatus(params)],
-      irmaaMagiFor,
-    ),
-  ];
+  );
+
+  const hasMedicareAge =
+    countTaxpayersAtLeastAge(input, 63, params.includesSpouseWages) > 0 ||
+    countTaxpayersAtLeastAge(input, 65, params.includesSpouseWages) > 0;
+  if (includeAllCliffs || hasMedicareAge) {
+    for (const tier of irmaaTiersFor(params.taxYear, nonJointFilingStatus(params), input.mfsLivedApartAllYear === true)) {
+      specs.push(
+        tier.inclusive
+          ? {
+              id: tier.id,
+              label: tier.label,
+              metric: "irmaa_magi",
+              probeKind: "ordinary_income",
+              thresholdCents: tier.thresholdCents,
+              measure: irmaaMagiFor,
+              isTriggered: (res) => irmaaMagiFor(res) >= tier.thresholdCents,
+            }
+          : gtCliff(tier.id, tier.label, "irmaa_magi", tier.thresholdCents, irmaaMagiFor),
+      );
+    }
+  }
 
   const saltPhaseDown = params.federal.salt[params.filingStatus].phaseDown;
   if (saltPhaseDown) {
@@ -218,11 +242,13 @@ function buildCliffSpecs(
 
   const hasQbi =
     result.federal.qbiDeductionCents > 0 ||
-    result.federal.qbiAboveThreshold === true ||
     result.federal.scheduleCNetProfitCents > 0 ||
+    (result.federal.scheduleF?.line34NetFarmProfitCents ?? 0) > 0 ||
     (result.federal.qbiTrades?.length ?? 0) > 0 ||
     (input.qbiTrades?.length ?? 0) > 0 ||
-    (input.scheduleK1s?.length ?? 0) > 0;
+    (input.scheduleK1s?.length ?? 0) > 0 ||
+    (input.k1s?.length ?? 0) > 0 ||
+    input.form1099Divs.some((d) => (d.section199aDividendsCents ?? 0) > 0);
   if (includeAllCliffs || hasQbi) {
     specs.push(
       gtCliff(
