@@ -7,6 +7,7 @@ from state_apportionment_summary_amounts import MISSING, optional
 
 SURTAX = "IA_LOCAL_SURTAX_NOT_INCLUDED"
 W2_MISMATCH = "STATE_W2_STATE_MISMATCH"
+OSTC_ESTIMATE = "STATE_OTHER_STATE_TAX_CREDIT_ESTIMATE"
 NC_PAYMENT_LINES = frozenset(("18", "20", "27", "28", "29", "30", "31", "32", "33", "34"))
 CONDITIONAL_STATES = frozenset(("IA", "CO"))
 
@@ -40,6 +41,10 @@ def _keep_warning(ia, full, eligible, is_surtax, base, mismatch, excluded):
     )
 
 
+def _append_ostc_estimate(credit, has_estimate):
+    return And(credit > 0, Not(has_estimate))
+
+
 def _nc(balance, credit):
     return dict(refund=balance >= 0, amount=z3_abs(balance), credit=credit > 0)
 
@@ -71,10 +76,18 @@ def prove_presentation():
         local < 0, local >= -(2**53 - 1), delta == 0, override == MISSING,
         _adjust_local(local, override, delta, False, "includes_zero") != _adjust_local(local, override, delta, False),
     ])
-    ia, full, base, mismatch, excluded = Bools("summary_ia summary_full summary_base summary_mismatch summary_excluded")
+    ia, full, base, mismatch, excluded, has_estimate = Bools(
+        "summary_ia summary_full summary_base summary_mismatch summary_excluded summary_has_estimate"
+    )
     keep_surtax = _keep_warning(ia, full, tax, BoolVal(True), base, mismatch, excluded)
     prove("apportionment Iowa surtax warnings respect residency and post-credit eligibility", [
         ia, Or(tax <= 0, And(base, Not(full))), keep_surtax,
+    ])
+    prove("apportionment OSTC estimate warning is suppressed when already present", [
+        Or(tax <= 0, has_estimate), _append_ostc_estimate(tax, has_estimate),
+    ])
+    expect_counterexample("apportionment OSTC estimate mutant duplicates an existing estimate warning", [
+        tax > 0, has_estimate, BoolVal(True) != _append_ostc_estimate(tax, has_estimate),
     ])
     nc = _nc(local, tax)
     prove("apportionment NC prints nonnegative balances and treats zero as overpayment", [
@@ -170,9 +183,11 @@ def warnings_expected(v):
                               BoolVal(w["code"] in v.get("excluded", [])))
         for i, (w, base) in enumerate(items)
     }
+    has_estimate = Or(*(And(picks[str(i)], BoolVal(w["code"] == OSTC_ESTIMATE)) for i, (w, _) in enumerate(items)))
     values = concrete_values(dict(
         **picks, withholding=And(v["state"]["status"] == "no_income_tax", IntVal(v["withholding"]) > 0),
-        credit=IntVal(v["credit"]) > 0, reverse=Or(*(BoolVal(item.get("reverseCredit", False)) for item in v["credits"])),
+        credit=_append_ostc_estimate(IntVal(v["credit"]), has_estimate),
+        reverse=Or(*(BoolVal(item.get("reverseCredit", False)) for item in v["credits"])),
     ))
     warnings = [warning for i, (warning, _) in enumerate(items) if values[str(i)]]
     if values["withholding"]:
