@@ -1,0 +1,704 @@
+[
+  {
+    "id": "ia-1040-2026-single",
+    "sourceCitation": "Iowa DOR Form IA 1040 Expanded Instructions (2026), Line 5 flat rate 3.8% ($58,900 fed taxable x 0.038 = $2,238) less Line 8 personal exemption credit ($40) = $2,198 tax, $2,500 withheld -> $302 refund; https://revenue.iowa.gov/taxes/tax-guidance/individual-income-tax/1040-expanded-instructions/iowa-tax",
+    "taxYear": 2026,
+    "frozenAt": "2027-01-02",
+    "input": {
+      "taxYear": 2026,
+      "filingStatus": "single",
+      "state": "IA",
+      "roundingMode": "wholeDollar",
+      "iaSchoolDistrictSurtaxRate": 0,
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Cedar Valley Logistics",
+          "box1WagesCents": 7500000,
+          "box2FedWithheldCents": 0,
+          "state": "IA",
+          "box16StateWagesCents": 7500000,
+          "box17StateWithheldCents": 250000
+        }
+      ]
+    },
+    "expected": { "ia.taxableIncomeCents": 5890000, "ia.totalTaxCents": 219800, "ia.localTaxCents": 0, "ia.refundCents": 30200 }
+  },
+  {
+    "id": "ia-1040-2026-mfj-surtax",
+    "sourceCitation": "Iowa DOR Form IA 1040 Expanded Instructions (2026), Line 5 flat rate 3.8% ($77,800 x 0.038 = $2,956) less personal exemption credits (MFJ $80 + 1 dependent $40 = $120) = $2,836, plus Line 19 combined 6% school/EMS surtax ($170) = $3,006 tax, $3,000 withheld -> $6 owed; https://revenue.iowa.gov/taxes/tax-guidance/individual-income-tax/1040-expanded-instructions/school-district-surtaxemergency",
+    "taxYear": 2026,
+    "frozenAt": "2027-01-02",
+    "input": {
+      "taxYear": 2026,
+      "filingStatus": "mfj",
+      "state": "IA",
+      "roundingMode": "wholeDollar",
+      "iaSchoolDistrictSurtaxRate": 0.05,
+      "iaEmsSurtaxRate": 0.01,
+      "federalDependentCredits": {
+        "dependents": [
+          {
+            "age": 10,
+            "qualifyingChildUnder17": true,
+            "eicDetails": { "birthYear": 2016, "relationship": "child", "monthsInUs": 12, "youngerChild": true, "qualifyingForEic": true }
+          }
+        ]
+      },
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Des Moines Foundry",
+          "box1WagesCents": 6500000,
+          "box2FedWithheldCents": 0,
+          "state": "IA",
+          "box16StateWagesCents": 6500000,
+          "box17StateWithheldCents": 180000
+        },
+        {
+          "id": "w2",
+          "owner": "spouse",
+          "employer": "Prairie Health",
+          "box1WagesCents": 4500000,
+          "box2FedWithheldCents": 0,
+          "state": "IA",
+          "box16StateWagesCents": 4500000,
+          "box17StateWithheldCents": 120000
+        }
+      ]
+    },
+    "expected": { "ia.taxableIncomeCents": 7780000, "ia.totalTaxCents": 300600, "ia.localTaxCents": 17000, "ia.amountOwedCents": 600 }
+  },
+  {
+    "id": "ia-1040-2026-hoh-eitc",
+    "sourceCitation": "Iowa DOR Form IA 1040 Expanded Instructions (2026), HOH Line 5 ($7,850 fed taxable x 0.038 = $298) less exemption credits ($80 HOH + $40 dependent = $120) = $178, less refundable 15% IA EITC ($3,127 fed EITC x 0.15 = $469) -> $0 tax, $291 refundable credit, $400 withheld -> $691 refund; https://revenue.iowa.gov/taxes/tax-guidance/individual-income-tax/1040-expanded-instructions/iowa-earned-income-tax-credit",
+    "taxYear": 2026,
+    "frozenAt": "2027-01-02",
+    "input": {
+      "taxYear": 2026,
+      "filingStatus": "hoh",
+      "state": "IA",
+      "roundingMode": "wholeDollar",
+      "iaSchoolDistrictSurtaxRate": 0,
+      "federalDependentCredits": {
+        "dependents": [
+          {
+            "age": 6,
+            "qualifyingChildUnder17": true,
+            "eicDetails": { "birthYear": 2020, "relationship": "child", "monthsInUs": 12, "youngerChild": true, "qualifyingForEic": true }
+          }
+        ]
+      },
+      "earnedIncomeCredit": { "qualifyingChildrenCount": 1 },
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Quad Cities Retail",
+          "box1WagesCents": 3200000,
+          "box2FedWithheldCents": 0,
+          "state": "IA",
+          "box16StateWagesCents": 3200000,
+          "box17StateWithheldCents": 40000
+        }
+      ]
+    },
+    "expected": { "ia.taxableIncomeCents": 785000, "ia.totalTaxCents": 0, "ia.refundableCreditsCents": 29100, "ia.refundCents": 69100 }
+  },
+  {
+    "id": "ia-1040-2026-mfj-senior-retirement",
+    "sourceCitation": "Iowa DOR Form IA 1040 Expanded Instructions (2026), Line 1 fed taxable ($140,400 AGI - $35,500 std/aged - $12,000 OBBBA senior = $92,900) less retirement ($45,000) and taxable SS ($20,400) = $27,500 x 3.8% = $1,045 less exemption credits ($80 MFJ + 2 x $20 senior = $120) = $925 tax, $1,200 withheld -> $275 refund; https://revenue.iowa.gov/taxes/tax-guidance/individual-income-tax/1040-expanded-instructions/exemption-credits",
+    "taxYear": 2026,
+    "frozenAt": "2027-01-02",
+    "input": {
+      "taxYear": 2026,
+      "filingStatus": "mfj",
+      "state": "IA",
+      "roundingMode": "wholeDollar",
+      "iaSchoolDistrictSurtaxRate": 0,
+      "primaryAge": 66,
+      "spouseAge": 65,
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Iowa City Services",
+          "box1WagesCents": 7500000,
+          "box2FedWithheldCents": 0,
+          "state": "IA",
+          "box16StateWagesCents": 7500000,
+          "box17StateWithheldCents": 120000
+        }
+      ],
+      "form1099Rs": [
+        {
+          "id": "r1",
+          "owner": "primary",
+          "payer": "IPERS Pension",
+          "box1GrossDistributionCents": 4500000,
+          "box2aTaxableAmountCents": 4500000,
+          "box7DistributionCode": "7"
+        }
+      ],
+      "ssa1099s": [{ "recipient": "primary", "box5NetBenefitsCents": 2400000 }]
+    },
+    "expected": { "ia.taxableIncomeCents": 2750000, "ia.totalTaxCents": 92500, "ia.refundCents": 27500 }
+  },
+  {
+    "id": "mi-1040-2026-single",
+    "sourceCitation": "Michigan Treasury Form MI-1040 (2026), Line 10 AGI ($75,000) less Line 15 personal exemption ($5,900) = $69,100 taxable x 4.25% Line 17 rate = $2,937 tax, $2,800 withheld -> $137 owed; https://www.michigan.gov/taxes/-/media/Project/Websites/taxes/Forms/IIT/TY2026/MI-1040.pdf",
+    "taxYear": 2026,
+    "frozenAt": "2027-01-02",
+    "input": {
+      "taxYear": 2026,
+      "filingStatus": "single",
+      "state": "MI",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Great Lakes Precision",
+          "box1WagesCents": 7500000,
+          "box2FedWithheldCents": 0,
+          "state": "MI",
+          "box16StateWagesCents": 7500000,
+          "box17StateWithheldCents": 280000
+        }
+      ]
+    },
+    "expected": { "mi.taxableIncomeCents": 6910000, "mi.totalTaxCents": 293700, "mi.amountOwedCents": 13700 }
+  },
+  {
+    "id": "mi-1040-2026-mfj-dependents",
+    "sourceCitation": "Michigan Treasury Form MI-1040 (2026), Line 10 AGI ($120,000) less Line 9a exemptions (4 x $5,900 = $23,600) = $96,400 taxable x 4.25% Line 17 rate = $4,097 tax, $4,000 withheld -> $97 owed; https://www.michigan.gov/taxes/-/media/Project/Websites/taxes/Forms/IIT/TY2026/MI-1040.pdf",
+    "taxYear": 2026,
+    "frozenAt": "2027-01-02",
+    "input": {
+      "taxYear": 2026,
+      "filingStatus": "mfj",
+      "state": "MI",
+      "roundingMode": "wholeDollar",
+      "federalDependentCredits": {
+        "dependents": [
+          {
+            "age": 8,
+            "qualifyingChildUnder17": true,
+            "eicDetails": { "birthYear": 2018, "relationship": "child", "monthsInUs": 12, "youngerChild": true, "qualifyingForEic": true }
+          },
+          {
+            "age": 12,
+            "qualifyingChildUnder17": true,
+            "eicDetails": { "birthYear": 2014, "relationship": "child", "monthsInUs": 12, "youngerChild": true, "qualifyingForEic": true }
+          }
+        ]
+      },
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Huron Systems",
+          "box1WagesCents": 7000000,
+          "box2FedWithheldCents": 0,
+          "state": "MI",
+          "box16StateWagesCents": 7000000,
+          "box17StateWithheldCents": 230000
+        },
+        {
+          "id": "w2",
+          "owner": "spouse",
+          "employer": "Wolverine Clinic",
+          "box1WagesCents": 5000000,
+          "box2FedWithheldCents": 0,
+          "state": "MI",
+          "box16StateWagesCents": 5000000,
+          "box17StateWithheldCents": 170000
+        }
+      ]
+    },
+    "expected": { "mi.taxableIncomeCents": 9640000, "mi.totalTaxCents": 409700, "mi.amountOwedCents": 9700 }
+  },
+  {
+    "id": "mi-1040-2026-hoh-eitc",
+    "sourceCitation": "Michigan Treasury Form MI-1040 (2026), Line 10 AGI ($24,000) less Line 9a exemptions (2 x $5,900 = $11,800) = $12,200 taxable x 4.25% = $519 tax less Line 28b 30% MI EITC ($4,405 fed EITC x 0.30 = $1,322) -> $0 tax, $803 refundable credit, $500 withheld -> $1,303 refund; https://www.michigan.gov/taxes/-/media/Project/Websites/taxes/Forms/IIT/TY2026/MI-1040.pdf",
+    "taxYear": 2026,
+    "frozenAt": "2027-01-02",
+    "input": {
+      "taxYear": 2026,
+      "filingStatus": "hoh",
+      "state": "MI",
+      "roundingMode": "wholeDollar",
+      "federalDependentCredits": {
+        "dependents": [
+          {
+            "age": 5,
+            "qualifyingChildUnder17": true,
+            "eicDetails": { "birthYear": 2021, "relationship": "child", "monthsInUs": 12, "youngerChild": true, "qualifyingForEic": true }
+          }
+        ]
+      },
+      "earnedIncomeCredit": { "qualifyingChildrenCount": 1 },
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Peninsula Foods",
+          "box1WagesCents": 2400000,
+          "box2FedWithheldCents": 0,
+          "state": "MI",
+          "box16StateWagesCents": 2400000,
+          "box17StateWithheldCents": 50000
+        }
+      ]
+    },
+    "expected": { "mi.taxableIncomeCents": 1220000, "mi.totalTaxCents": 0, "mi.refundableCreditsCents": 80300, "mi.refundCents": 130300 }
+  },
+  {
+    "id": "mi-1040-2026-single-senior-pension",
+    "sourceCitation": "Michigan Treasury Form MI-1040 Schedule 1 (Form 3423, 2026), Line 31 PA 4 100% phased-in retirement subtraction (age 68 born 1958, $50,000 pension under $67,610 cap) from $74,000 AGI less $5,900 exemption = $18,100 taxable x 4.25% = $769 tax, $600 withheld -> $169 owed; https://www.michigan.gov/taxes/-/media/Project/Websites/taxes/Forms/IIT/TY2026/Schedule-1.pdf",
+    "taxYear": 2026,
+    "frozenAt": "2027-01-02",
+    "input": {
+      "taxYear": 2026,
+      "filingStatus": "single",
+      "state": "MI",
+      "roundingMode": "wholeDollar",
+      "primaryAge": 68,
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Ann Arbor Books",
+          "box1WagesCents": 2000000,
+          "box2FedWithheldCents": 0,
+          "state": "MI",
+          "box16StateWagesCents": 2000000,
+          "box17StateWithheldCents": 60000
+        }
+      ],
+      "form1099Rs": [
+        {
+          "id": "r1",
+          "owner": "primary",
+          "payer": "Michigan Public Pension",
+          "box1GrossDistributionCents": 5000000,
+          "box2aTaxableAmountCents": 5000000,
+          "box7DistributionCode": "7"
+        }
+      ],
+      "form1099Ints": [{ "id": "i1", "owner": "primary", "payer": "Lakeshore Bank", "box1InterestCents": 400000 }]
+    },
+    "expected": { "mi.taxableIncomeCents": 1810000, "mi.totalTaxCents": 76900, "mi.amountOwedCents": 16900 }
+  },
+  {
+    "id": "de-pit-res-2026-single",
+    "sourceCitation": "Delaware DOR Form PIT-RES Instructions (2026), Line 20 standard deduction ($3,250) from $75,000 AGI = $71,750 taxable; tax schedule ($2,943.50 + 6.60% over $60,000 = $3,719) less Line 27 personal credit ($110) = $3,609 tax, $3,800 withheld -> $191 refund; https://revenuefiles.delaware.gov/2026/PITForms_Instructions/Instructions/PIT-RES_Instructions_2026-01.pdf",
+    "taxYear": 2026,
+    "frozenAt": "2027-01-02",
+    "input": {
+      "taxYear": 2026,
+      "filingStatus": "single",
+      "state": "DE",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "First State Systems",
+          "box1WagesCents": 7500000,
+          "box2FedWithheldCents": 0,
+          "state": "DE",
+          "box16StateWagesCents": 7500000,
+          "box17StateWithheldCents": 380000
+        }
+      ]
+    },
+    "expected": { "de.taxableIncomeCents": 7175000, "de.totalTaxCents": 360900, "de.refundCents": 19100 }
+  },
+  {
+    "id": "de-pit-res-2026-mfj-combined-separate",
+    "sourceCitation": "Delaware DOR Form PIT-RES Instructions (2026), Line 20 standard deduction ($3,250 each) Filing Status 4 combined separate optimization ($80,000 - $3,250 = $76,750 -> $4,049; $40,000 - $3,250 = $36,750 -> $1,653; total $5,702) less Line 27 personal credits ($220) = $5,482 tax, $6,000 withheld -> $518 refund; https://revenuefiles.delaware.gov/2026/PITForms_Instructions/Instructions/PIT-RES_Instructions_2026-01.pdf",
+    "taxYear": 2026,
+    "frozenAt": "2027-01-02",
+    "input": {
+      "taxYear": 2026,
+      "filingStatus": "mfj",
+      "state": "DE",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Brandywine Lab",
+          "box1WagesCents": 8000000,
+          "box2FedWithheldCents": 0,
+          "state": "DE",
+          "box16StateWagesCents": 8000000,
+          "box17StateWithheldCents": 380000
+        },
+        {
+          "id": "w2",
+          "owner": "spouse",
+          "employer": "Dover Medical",
+          "box1WagesCents": 4000000,
+          "box2FedWithheldCents": 0,
+          "state": "DE",
+          "box16StateWagesCents": 4000000,
+          "box17StateWithheldCents": 220000
+        }
+      ]
+    },
+    "expected": { "de.taxableIncomeCents": 11350000, "de.totalTaxCents": 548200, "de.refundCents": 51800 }
+  },
+  {
+    "id": "de-pit-res-2026-hoh-cdcc",
+    "sourceCitation": "Delaware DOR Form PIT-RES Instructions (2026), HOH Line 20 ($3,250) from $48,000 = $44,750 taxable ($2,097 tax) less Line 27 personal credits (2 x $110 = $220) and Line 31 50% Child Care Credit (50% x $1,050 fed Form 2441 = $525) = $1,352 tax, $1,800 withheld -> $448 refund; https://revenuefiles.delaware.gov/2026/PITForms_Instructions/Instructions/PIT-RES_Instructions_2026-01.pdf",
+    "taxYear": 2026,
+    "frozenAt": "2027-01-02",
+    "input": {
+      "taxYear": 2026,
+      "filingStatus": "hoh",
+      "state": "DE",
+      "roundingMode": "wholeDollar",
+      "federalDependentCredits": {
+        "dependents": [
+          {
+            "age": 4,
+            "qualifyingChildUnder17": true,
+            "eicDetails": { "birthYear": 2022, "relationship": "child", "monthsInUs": 12, "youngerChild": true, "qualifyingForEic": true }
+          }
+        ]
+      },
+      "dependentCareExpensesCents": 300000,
+      "dependentCareQualifyingPersons": 1,
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Newark Design",
+          "box1WagesCents": 4800000,
+          "box2FedWithheldCents": 0,
+          "state": "DE",
+          "box16StateWagesCents": 4800000,
+          "box17StateWithheldCents": 180000
+        }
+      ]
+    },
+    "expected": { "de.taxableIncomeCents": 4475000, "de.totalTaxCents": 135200, "de.refundCents": 44800 }
+  },
+  {
+    "id": "de-pit-res-2026-single-senior-pension",
+    "sourceCitation": "Delaware DOR Form PIT-RES Instructions (2026), age-66 single Line 6 pension exclusion ($12,500) and Line 8a SS exclusion ($15,300) reduce $55,300 AGI to $27,500 DE AGI; Line 20 std/senior ($3,250 + $2,500 = $5,750) -> $21,750 taxable ($832 tax) less Line 27/27b credits (2 x $110 = $220) = $612 tax, $500 withheld -> $112 owed; https://revenuefiles.delaware.gov/2026/PITForms_Instructions/Instructions/PIT-RES_Instructions_2026-01.pdf",
+    "taxYear": 2026,
+    "frozenAt": "2027-01-02",
+    "input": {
+      "taxYear": 2026,
+      "filingStatus": "single",
+      "state": "DE",
+      "roundingMode": "wholeDollar",
+      "primaryAge": 66,
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Rehoboth Gallery",
+          "box1WagesCents": 1800000,
+          "box2FedWithheldCents": 0,
+          "state": "DE",
+          "box16StateWagesCents": 1800000,
+          "box17StateWithheldCents": 50000
+        }
+      ],
+      "form1099Rs": [
+        {
+          "id": "r1",
+          "owner": "primary",
+          "payer": "Delaware Pension Trust",
+          "box1GrossDistributionCents": 2000000,
+          "box2aTaxableAmountCents": 2000000,
+          "box7DistributionCode": "7"
+        }
+      ],
+      "form1099Ints": [{ "id": "i1", "owner": "primary", "payer": "Bayshore Bank", "box1InterestCents": 200000 }],
+      "ssa1099s": [{ "recipient": "primary", "box5NetBenefitsCents": 1800000 }]
+    },
+    "expected": { "de.taxableIncomeCents": 2175000, "de.totalTaxCents": 61200, "de.amountOwedCents": 11200 }
+  },
+  {
+    "id": "mo-1040-2026-single",
+    "sourceCitation": "Missouri DOR Form MO-1040 Instructions (2026), Line 14 std deduction ($16,100) and Line 13 federal tax deduction (15% in $50k-$100k range = $1,151) -> $57,749 taxable; page 21 Tax Chart ($263 + 4.7% over $9,436 = $2,534 tax), $2,500 withheld -> $34 owed; https://dor.mo.gov/forms/MO-1040%20Instructions_2026.pdf",
+    "taxYear": 2026,
+    "frozenAt": "2027-01-02",
+    "input": {
+      "taxYear": 2026,
+      "filingStatus": "single",
+      "state": "MO",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Show-Me Logistics",
+          "box1WagesCents": 7500000,
+          "box2FedWithheldCents": 0,
+          "state": "MO",
+          "box16StateWagesCents": 7500000,
+          "box17StateWithheldCents": 250000
+        }
+      ]
+    },
+    "expected": { "mo.taxableIncomeCents": 5774900, "mo.totalTaxCents": 253400, "mo.amountOwedCents": 3400 }
+  },
+  {
+    "id": "mo-1040-2026-mfj-capgain",
+    "sourceCitation": "Missouri DOR Form MO-1040 Instructions (2026), 100% net capital gain subtraction ($25,000 from $115,000 AGI = $90,000 MO AGI) less Line 14 std deduction ($32,200) and Line 13 federal tax deduction (15% of $6,440 = $966) = $56,834 taxable; page 21 Tax Chart ($263 + 4.7% over $9,436 = $2,491 tax), $3,000 withheld -> $509 refund; https://dor.mo.gov/forms/MO-1040%20Instructions_2026.pdf",
+    "taxYear": 2026,
+    "frozenAt": "2027-01-02",
+    "input": {
+      "taxYear": 2026,
+      "filingStatus": "mfj",
+      "state": "MO",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Ozark Engineering",
+          "box1WagesCents": 9000000,
+          "box2FedWithheldCents": 0,
+          "state": "MO",
+          "box16StateWagesCents": 9000000,
+          "box17StateWithheldCents": 300000
+        }
+      ],
+      "capitalLots": [
+        {
+          "id": "c1",
+          "source": "1099-b",
+          "broker": "Gateway Brokerage",
+          "owner": "primary",
+          "description": "Index Fund",
+          "term": "long",
+          "covered": true,
+          "dateAcquired": "2020-01-15",
+          "dateSold": "2026-06-15",
+          "proceedsCents": 5500000,
+          "costBasisCents": 3000000
+        }
+      ]
+    },
+    "expected": { "mo.taxableIncomeCents": 5683400, "mo.totalTaxCents": 249100, "mo.refundCents": 50900 }
+  },
+  {
+    "id": "mo-1040-2026-hoh-wftc",
+    "sourceCitation": "Missouri DOR Form MO-1040 Instructions (2026), HOH Line 14 ($24,150 + $1,400 = $25,550) from $28,000 AGI = $2,450 taxable; page 21 Tax Chart (2.0% over $1,348 = $22 tax) offset by nonrefundable Form MO-WFTC page 44 (20% of $3,766 fed EITC capped at $22) = $0 tax, $300 withheld -> $300 refund; https://dor.mo.gov/forms/MO-1040%20Instructions_2026.pdf",
+    "taxYear": 2026,
+    "frozenAt": "2027-01-02",
+    "input": {
+      "taxYear": 2026,
+      "filingStatus": "hoh",
+      "state": "MO",
+      "roundingMode": "wholeDollar",
+      "federalDependentCredits": {
+        "dependents": [
+          {
+            "age": 7,
+            "qualifyingChildUnder17": true,
+            "eicDetails": { "birthYear": 2019, "relationship": "child", "monthsInUs": 12, "youngerChild": true, "qualifyingForEic": true }
+          }
+        ]
+      },
+      "earnedIncomeCredit": { "qualifyingChildrenCount": 1 },
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Heartland Care",
+          "box1WagesCents": 2800000,
+          "box2FedWithheldCents": 0,
+          "state": "MO",
+          "box16StateWagesCents": 2800000,
+          "box17StateWithheldCents": 30000
+        }
+      ]
+    },
+    "expected": { "mo.taxableIncomeCents": 245000, "mo.totalTaxCents": 0, "mo.refundCents": 30000 }
+  },
+  {
+    "id": "mo-1040-2026-single-senior-ss-pension",
+    "sourceCitation": "Missouri DOR Form MO-1040 Instructions (2026), age-66 single SS exemption ($11,300) reduces $43,300 AGI to $32,000 (private pension phased out above $25,000); Line 14 std/senior ($18,150) and Line 13 fed tax deduction (25% of $2,050 = $513) = $13,337 taxable; page 21 Tax Chart ($263 + 4.7% over $9,436 = $446 tax), $100 withheld -> $346 owed; https://dor.mo.gov/forms/MO-1040%20Instructions_2026.pdf",
+    "taxYear": 2026,
+    "frozenAt": "2027-01-02",
+    "input": {
+      "taxYear": 2026,
+      "filingStatus": "single",
+      "state": "MO",
+      "roundingMode": "wholeDollar",
+      "primaryAge": 66,
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Riverfront Press",
+          "box1WagesCents": 1000000,
+          "box2FedWithheldCents": 0,
+          "state": "MO",
+          "box16StateWagesCents": 1000000,
+          "box17StateWithheldCents": 10000
+        }
+      ],
+      "form1099Rs": [
+        {
+          "id": "r1",
+          "owner": "primary",
+          "payer": "Missouri Private Pension",
+          "box1GrossDistributionCents": 2200000,
+          "box2aTaxableAmountCents": 2200000,
+          "box7DistributionCode": "7"
+        }
+      ],
+      "ssa1099s": [{ "recipient": "primary", "box5NetBenefitsCents": 2000000 }]
+    },
+    "expected": { "mo.taxableIncomeCents": 1333700, "mo.totalTaxCents": 44600, "mo.amountOwedCents": 34600 }
+  },
+  {
+    "id": "ne-1040n-2026-single",
+    "sourceCitation": "Nebraska DOR Form 1040N Booklet (2026), page 11 standard deduction ($8,850) from $75,000 = $66,150 taxable; 2026 Tax Calculation Schedule ($1,514.58 + 4.55% over $39,900 = $2,709) less Line 18 personal exemption credit ($176) = $2,533 tax, $2,600 withheld -> $67 refund; https://revenue.nebraska.gov/sites/default/files/doc/tax-forms/2026/2026_tax_calculation_schedule.pdf",
+    "taxYear": 2026,
+    "frozenAt": "2027-01-02",
+    "input": {
+      "taxYear": 2026,
+      "filingStatus": "single",
+      "state": "NE",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Cornhusker Freight",
+          "box1WagesCents": 7500000,
+          "box2FedWithheldCents": 0,
+          "state": "NE",
+          "box16StateWagesCents": 7500000,
+          "box17StateWithheldCents": 260000
+        }
+      ]
+    },
+    "expected": { "ne.taxableIncomeCents": 6615000, "ne.totalTaxCents": 253300, "ne.refundCents": 6700 }
+  },
+  {
+    "id": "ne-1040n-2026-mfj-dependents",
+    "sourceCitation": "Nebraska DOR Form 1040N Booklet (2026), page 11 MFJ standard deduction ($17,700) from $130,000 = $112,300 taxable; 2026 Tax Calculation Schedule ($3,029.16 + 4.55% over $79,800 = $4,508) less Line 18 personal exemption credits (4 x $176 = $704) = $3,804 tax, $4,500 withheld -> $696 refund; https://revenue.nebraska.gov/sites/default/files/doc/tax-forms/2026/f_individual_income_tax_booklet.pdf",
+    "taxYear": 2026,
+    "frozenAt": "2027-01-02",
+    "input": {
+      "taxYear": 2026,
+      "filingStatus": "mfj",
+      "state": "NE",
+      "roundingMode": "wholeDollar",
+      "federalDependentCredits": {
+        "dependents": [
+          {
+            "age": 9,
+            "qualifyingChildUnder17": true,
+            "eicDetails": { "birthYear": 2017, "relationship": "child", "monthsInUs": 12, "youngerChild": true, "qualifyingForEic": true }
+          },
+          {
+            "age": 13,
+            "qualifyingChildUnder17": true,
+            "eicDetails": { "birthYear": 2013, "relationship": "child", "monthsInUs": 12, "youngerChild": true, "qualifyingForEic": true }
+          }
+        ]
+      },
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Omaha Grid",
+          "box1WagesCents": 7500000,
+          "box2FedWithheldCents": 0,
+          "state": "NE",
+          "box16StateWagesCents": 7500000,
+          "box17StateWithheldCents": 250000
+        },
+        {
+          "id": "w2",
+          "owner": "spouse",
+          "employer": "Lincoln Health",
+          "box1WagesCents": 5500000,
+          "box2FedWithheldCents": 0,
+          "state": "NE",
+          "box16StateWagesCents": 5500000,
+          "box17StateWithheldCents": 200000
+        }
+      ]
+    },
+    "expected": { "ne.taxableIncomeCents": 11230000, "ne.totalTaxCents": 380400, "ne.refundCents": 69600 }
+  },
+  {
+    "id": "ne-1040n-2026-hoh-eitc",
+    "sourceCitation": "Nebraska DOR Form 1040N Booklet (2026), page 11 HOH standard deduction ($12,950) from $32,000 = $19,050 taxable; 2026 Tax Calculation Schedule ($189.42 + 3.51% over $7,700 = $588) less Line 18 credits (2 x $176 = $352) = $236, less 10% refundable NE EITC ($3,127 x 0.10 = $313) -> $0 tax, $77 refundable credit, $400 withheld -> $477 refund; https://revenue.nebraska.gov/sites/default/files/doc/tax-forms/2026/f_individual_income_tax_booklet.pdf",
+    "taxYear": 2026,
+    "frozenAt": "2027-01-02",
+    "input": {
+      "taxYear": 2026,
+      "filingStatus": "hoh",
+      "state": "NE",
+      "roundingMode": "wholeDollar",
+      "federalDependentCredits": {
+        "dependents": [
+          {
+            "age": 6,
+            "qualifyingChildUnder17": true,
+            "eicDetails": { "birthYear": 2020, "relationship": "child", "monthsInUs": 12, "youngerChild": true, "qualifyingForEic": true }
+          }
+        ]
+      },
+      "earnedIncomeCredit": { "qualifyingChildrenCount": 1 },
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Platte Valley Foods",
+          "box1WagesCents": 3200000,
+          "box2FedWithheldCents": 0,
+          "state": "NE",
+          "box16StateWagesCents": 3200000,
+          "box17StateWithheldCents": 40000
+        }
+      ]
+    },
+    "expected": { "ne.taxableIncomeCents": 1905000, "ne.totalTaxCents": 0, "ne.refundableCreditsCents": 7700, "ne.refundCents": 47700 }
+  },
+  {
+    "id": "ne-1040n-2026-mfj-senior-ss",
+    "sourceCitation": "Nebraska DOR Form 1040N Booklet (2026), page 11 MFJ 2-box senior standard deduction ($17,700 + 2 x $1,700 = $21,100) after 100% SS exemption ($29,800) from $83,800 AGI = $32,900 taxable; 2026 Tax Calculation Schedule ($202.95 + 3.51% over $8,250 = $1,068) less Line 18 credits (2 x $176 = $352) = $716 tax, $1,000 withheld -> $284 refund; https://revenue.nebraska.gov/sites/default/files/doc/tax-forms/2026/2026_tax_calculation_schedule.pdf",
+    "taxYear": 2026,
+    "frozenAt": "2027-01-02",
+    "input": {
+      "taxYear": 2026,
+      "filingStatus": "mfj",
+      "state": "NE",
+      "roundingMode": "wholeDollar",
+      "primaryAge": 67,
+      "spouseAge": 65,
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Sandhills Consulting",
+          "box1WagesCents": 4800000,
+          "box2FedWithheldCents": 0,
+          "state": "NE",
+          "box16StateWagesCents": 4800000,
+          "box17StateWithheldCents": 100000
+        }
+      ],
+      "form1099Ints": [{ "id": "i1", "owner": "primary", "payer": "Prairie First Bank", "box1InterestCents": 600000 }],
+      "ssa1099s": [{ "recipient": "primary", "box5NetBenefitsCents": 3600000 }]
+    },
+    "expected": { "ne.taxableIncomeCents": 3290000, "ne.totalTaxCents": 71600, "ne.refundCents": 28400 }
+  }
+]
