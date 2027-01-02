@@ -16,10 +16,13 @@ import {
   oracleCasesFor,
   summarizeTaxHarness,
 } from "./multi-state.js";
+import { localTaxSituation } from "./multi-state-local.js";
 import { PAIRED_STATES } from "./multi-state-pairs.js";
 
 const bridge = fileURLToPath(new URL("./run_policyengine_multi_state.py", import.meta.url));
-const oracleRows = z.array(z.object({ id: z.string(), resident: z.number().finite(), expected: z.number().finite() }));
+const oracleRows = z.array(
+  z.object({ id: z.string(), resident: z.number().finite(), expected: z.number().finite(), creditIncome: z.number().finite().optional() }),
+);
 
 function parseStateFilter(raw: string): FilingStateCode[] {
   const allowed = new Set<string>([...CALCULATED_STATES, ...PAIRED_STATES]);
@@ -33,12 +36,9 @@ function parseStateFilter(raw: string): FilingStateCode[] {
   return [...new Set(codes)].filter((code): code is FilingStateCode => allowed.has(code));
 }
 
-function bridgeInput({ draft, state, ...oracleCase }: MultiStateOracleCase) {
-  return {
-    ...oracleCase,
-    year: draft.taxYear,
-    situation: buildPolicyEngineInput(draft, 1, TAXSIM_STATE_CODES[state] ?? 0, true).situation,
-  };
+function bridgeInput({ draft, state, localProfile, ...oracleCase }: MultiStateOracleCase) {
+  const input = buildPolicyEngineInput(draft, 1, TAXSIM_STATE_CODES[state] ?? 0, true);
+  return { ...oracleCase, year: draft.taxYear, situation: localProfile ? localTaxSituation(input, localProfile) : input.situation };
 }
 
 function runBridge(inputPath: string, python: string, jobs: string): string {
@@ -92,7 +92,7 @@ function main(): number {
   const comparisons = vectors.map((vector) =>
     classifyMultiState(
       vector,
-      summarizeTaxHarness(vector.state, calculateReturn(vector.draft), calculateReturn(vector.residentDraft)),
+      summarizeTaxHarness(vector.state, calculateReturn(vector.draft), calculateReturn(vector.residentDraft), vector.localProfile),
       byId,
     ),
   );
