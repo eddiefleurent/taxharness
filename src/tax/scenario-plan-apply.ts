@@ -95,11 +95,27 @@ interface AppliedScenario {
   spouseMfsInput?: TaxReturnInput;
 }
 
+function inapplicableSpouseScenario(baseInput: TaxReturnInput, actionName: string): AppliedScenario | undefined {
+  const params = taxParamsFor(baseInput.taxYear, baseInput.filingStatus, baseInput.qualifyingSurvivingSpouse === true);
+  if (params.includesSpouseWages) return undefined;
+  const statusLabel = baseInput.qualifyingSurvivingSpouse === true ? "QSS" : baseInput.filingStatus.toUpperCase();
+  return {
+    input: baseInput,
+    actionIncomeDeltaCents: 0,
+    notes: [`Spouse ${actionName} is not applicable on a ${statusLabel} return; base return left unchanged.`],
+    computeMfsHousehold: false,
+  };
+}
+
 export function applyScenarioToInput(baseInput: TaxReturnInput, spec: ScenarioSpec, index: number): AppliedScenario {
   const notes: string[] = [];
   if (spec.kind === "roth_conversion") {
     if (spec.amountCents === 0) return { input: baseInput, actionIncomeDeltaCents: 0, notes, computeMfsHousehold: false };
     const owner = spec.owner ?? "primary";
+    if (owner === "spouse") {
+      const inapplicable = inapplicableSpouseScenario(baseInput, "Roth conversion");
+      if (inapplicable) return inapplicable;
+    }
     const existing8606 = owner === "spouse" ? baseInput.spouseForm8606 : baseInput.form8606;
     if (
       existing8606 &&
@@ -145,6 +161,10 @@ export function applyScenarioToInput(baseInput: TaxReturnInput, spec: ScenarioSp
     if (spec.amountCents === 0) return { input: baseInput, actionIncomeDeltaCents: 0, notes, computeMfsHousehold: false };
     const term = spec.term ?? "long";
     const owner = spec.owner ?? "primary";
+    if (owner === "spouse") {
+      const inapplicable = inapplicableSpouseScenario(baseInput, "capital gain harvest");
+      if (inapplicable) return inapplicable;
+    }
     const next = TaxReturnInputSchema.parse({
       ...baseInput,
       capitalLots: [
@@ -170,6 +190,10 @@ export function applyScenarioToInput(baseInput: TaxReturnInput, spec: ScenarioSp
   if (spec.kind === "traditional_401k_or_ira") {
     if (spec.amountCents === 0) return { input: baseInput, actionIncomeDeltaCents: 0, notes, computeMfsHousehold: false };
     const owner = spec.owner ?? "primary";
+    if (owner === "spouse") {
+      const inapplicable = inapplicableSpouseScenario(baseInput, "traditional 401(k)/IRA contribution");
+      if (inapplicable) return inapplicable;
+    }
     const ownerHasW2 = baseInput.w2s.some((w) => w.owner === owner && w.box1WagesCents > 0);
     const accountType = spec.accountType ?? (ownerHasW2 ? "401k" : "ira");
     if (accountType === "401k") {
@@ -228,25 +252,23 @@ export function applyScenarioToInput(baseInput: TaxReturnInput, spec: ScenarioSp
   if (spec.kind === "hsa_contribution") {
     if (spec.amountCents === 0) return { input: baseInput, actionIncomeDeltaCents: 0, notes, computeMfsHousehold: false };
     const owner = spec.owner ?? "primary";
-    const params = taxParamsFor(baseInput.taxYear, baseInput.filingStatus, baseInput.qualifyingSurvivingSpouse === true);
-    if (owner === "spouse" && !params.includesSpouseWages) {
-      notes.push(
-        `Spouse HSA contribution is not applicable on a ${baseInput.filingStatus.toUpperCase()} return; base return left unchanged.`,
-      );
-      return { input: baseInput, actionIncomeDeltaCents: 0, notes, computeMfsHousehold: false };
+    if (owner === "spouse") {
+      const inapplicable = inapplicableSpouseScenario(baseInput, "HSA contribution");
+      if (inapplicable) return inapplicable;
     }
+    const params = taxParamsFor(baseInput.taxYear, baseInput.filingStatus, baseInput.qualifyingSurvivingSpouse === true);
     const existingHsa = baseInput.hsa;
-    const defaultCoverage = spec.coverage ?? (params.includesSpouseWages ? "family" : "self");
+    const fallbackCoverage = params.includesSpouseWages ? "family" : "self";
     const nextHsa =
       owner === "spouse"
         ? {
             ...existingHsa,
-            spouseCoverage: existingHsa?.spouseCoverage ?? existingHsa?.coverage ?? defaultCoverage,
+            spouseCoverage: spec.coverage ?? existingHsa?.spouseCoverage ?? existingHsa?.coverage ?? fallbackCoverage,
             spouseDirectContributionsCents: sumSafeCents([existingHsa?.spouseDirectContributionsCents ?? 0, spec.amountCents]),
           }
         : {
             ...existingHsa,
-            coverage: existingHsa?.coverage ?? defaultCoverage,
+            coverage: spec.coverage ?? existingHsa?.coverage ?? fallbackCoverage,
             directContributionsCents: sumSafeCents([existingHsa?.directContributionsCents ?? 0, spec.amountCents]),
           };
     return {

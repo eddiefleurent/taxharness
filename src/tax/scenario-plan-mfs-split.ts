@@ -1,5 +1,5 @@
 import { sumSafeCents } from "./core/money.js";
-import type { CapitalLot, Form1098, Form1099Div, Form1099Int, ScheduleAInput, TaxReturnInput } from "./core/schemas.js";
+import type { CapitalLot, EquityCompFact, Form1098, Form1099Div, Form1099Int, ScheduleAInput, TaxReturnInput } from "./core/schemas.js";
 
 export function splitCents(cents: number): [number, number] {
   const spouse = Math.trunc(cents / 2);
@@ -210,9 +210,107 @@ const LOT_SPLIT_KEYS = [
   "washBasisAdjustmentCents",
   "basisReductionCents",
   "adjustmentCents",
+  "qofDeferredGainCents",
+  "section1045RolloverCostCents",
+  "qsbsAggregateBasisCents",
+  "qsbsPriorEligibleGainCents",
+  "qsbsPriorExcludedCents",
   "box4FedWithheldCents",
   "box16StateWithholdingCents",
 ] as const;
+
+const EQUITY_FACT_SPLIT_KEYS = ["actualCostCents", "acquisitionFmvCents", "grantFmvCents", "grantDateOptionPriceCents"] as const;
+
+export function partitionEquityCompFacts(
+  facts: readonly EquityCompFact[],
+  lots: readonly CapitalLot[],
+): [EquityCompFact[], EquityCompFact[]] {
+  if (facts.length === 0) return [[], []];
+  const ownerByLotId = new Map(lots.map((lot) => [lot.id, lot.owner ?? "primary"]));
+  const primary: EquityCompFact[] = [];
+  const spouse: EquityCompFact[] = [];
+  for (const fact of facts) {
+    const owner = ownerByLotId.get(fact.lotId);
+    if (owner === "spouse") {
+      spouse.push(fact);
+    } else if (owner === "joint") {
+      const [p, s] = splitRequiredFields(fact, EQUITY_FACT_SPLIT_KEYS);
+      primary.push(p);
+      spouse.push(s);
+    } else {
+      primary.push(fact);
+    }
+  }
+  return [primary, spouse];
+}
+
+export function partitionForm5329(form: TaxReturnInput["form5329"]): [TaxReturnInput["form5329"], TaxReturnInput["form5329"]] {
+  if (!form) return [undefined, undefined];
+  const primaryHas =
+    form.primaryRmd !== undefined || form.primaryTraditionalIraExcess !== undefined || form.primaryRothIraExcess !== undefined;
+  const spouseHas = form.spouseRmd !== undefined || form.spouseTraditionalIraExcess !== undefined || form.spouseRothIraExcess !== undefined;
+  return [
+    primaryHas
+      ? {
+          primaryRmd: form.primaryRmd,
+          primaryTraditionalIraExcess: form.primaryTraditionalIraExcess,
+          primaryRothIraExcess: form.primaryRothIraExcess,
+        }
+      : undefined,
+    spouseHas
+      ? {
+          primaryRmd: form.spouseRmd,
+          primaryTraditionalIraExcess: form.spouseTraditionalIraExcess,
+          primaryRothIraExcess: form.spouseRothIraExcess,
+        }
+      : undefined,
+  ];
+}
+
+export function partitionForm4562(form: TaxReturnInput["form4562"]): [TaxReturnInput["form4562"], TaxReturnInput["form4562"]] {
+  if (!form) return [undefined, undefined];
+  const primaryAssets = form.assets.filter((a) => a.owner !== "spouse");
+  const spouseAssets = form.assets.filter((a) => a.owner === "spouse").map((a) => ({ ...a, owner: "primary" as const }));
+  const primary =
+    primaryAssets.length > 0 || form.priorYearSection179CarryforwardCents > 0 ? { ...form, assets: primaryAssets } : undefined;
+  const spouse = spouseAssets.length > 0 ? { ...form, assets: spouseAssets, priorYearSection179CarryforwardCents: 0 } : undefined;
+  return [primary, spouse];
+}
+
+export function partitionNyLocalResidency(
+  ny: TaxReturnInput["nyLocalResidency"],
+): [TaxReturnInput["nyLocalResidency"], TaxReturnInput["nyLocalResidency"]] {
+  if (!ny) return [undefined, undefined];
+  const primary: TaxReturnInput["nyLocalResidency"] = { ...ny, spouseMctdNetEarningsCents: undefined };
+  const spouse: TaxReturnInput["nyLocalResidency"] = {
+    nycFullYearResident: ny.nycFullYearResident,
+    yonkersFullYearResident: ny.yonkersFullYearResident,
+    nycPartYearResident: ny.nycPartYearResident,
+    nycMonthsResident: ny.nycMonthsResident,
+    yonkersPartYearResident: ny.yonkersPartYearResident,
+    yonkersMonthsResident: ny.yonkersMonthsResident,
+    mctmtZone: ny.mctmtZone,
+    mctdNetEarningsCents: ny.spouseMctdNetEarningsCents,
+    useTaxCents: 0,
+  };
+  return [primary, spouse];
+}
+
+export function partitionIlCredits(il: TaxReturnInput["ilCredits"]): [TaxReturnInput["ilCredits"], TaxReturnInput["ilCredits"]] {
+  if (!il) return [undefined, undefined];
+  const primary: TaxReturnInput["ilCredits"] = { ...il, spouseEducatorCents: 0 };
+  const spouse: TaxReturnInput["ilCredits"] =
+    il.spouseEducatorCents > 0
+      ? {
+          propertyTaxCents: 0,
+          primaryEducatorCents: il.spouseEducatorCents,
+          spouseEducatorCents: 0,
+          useTaxCents: 0,
+          childlessAgeException: il.childlessAgeException,
+        }
+      : undefined;
+  return [primary, spouse];
+}
 
 export function partitionCapitalLots(lots: readonly CapitalLot[]): [CapitalLot[], CapitalLot[], boolean] {
   const primary: CapitalLot[] = [];
