@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { z } from "zod";
 import { calculateReturn } from "../../src/tax/engine.js";
+import { CALCULATED_STATES, type FilingStateCode } from "../../src/tax/states/registry.js";
 import { TAXSIM_STATE_CODES } from "../taxsim/mapper.js";
 import { buildPolicyEngineInput } from "./mapper.js";
 import {
@@ -15,10 +16,22 @@ import {
   oracleCasesFor,
   summarizeTaxHarness,
 } from "./multi-state.js";
-import { parseStateFilter } from "./state-rich.js";
+import { PAIRED_STATES } from "./multi-state-pairs.js";
 
 const bridge = fileURLToPath(new URL("./run_policyengine_multi_state.py", import.meta.url));
 const oracleRows = z.array(z.object({ id: z.string(), resident: z.number().finite(), expected: z.number().finite() }));
+
+function parseStateFilter(raw: string): FilingStateCode[] {
+  const allowed = new Set<string>([...CALCULATED_STATES, ...PAIRED_STATES]);
+  const codes = raw
+    .split(",")
+    .map((code) => code.trim().toUpperCase())
+    .filter(Boolean);
+  if (codes.length === 0) throw new Error("--states expects a comma-separated list of state codes");
+  const invalid = codes.filter((code) => !allowed.has(code));
+  if (invalid.length > 0) throw new Error(`Unsupported --states codes: ${invalid.join(", ")}`);
+  return [...new Set(codes)].filter((code): code is FilingStateCode => allowed.has(code));
+}
 
 function bridgeInput({ draft, state, ...oracleCase }: MultiStateOracleCase) {
   return {
@@ -62,7 +75,7 @@ function main(): number {
   if (values.live && values.external !== undefined) throw new Error("Use --live or --external, not both");
   if (!/^[1-9]\d*$/.test(values.jobs)) throw new Error("--jobs expects a positive integer");
 
-  const vectors = generateMultiStateVectors(parseStateFilter(values.states));
+  const vectors = generateMultiStateVectors(values.states === undefined ? undefined : parseStateFilter(values.states));
   const inputs = vectors.flatMap(oracleCasesFor).map(bridgeInput);
   mkdirSync(values.out, { recursive: true });
   const inputPath = join(values.out, "policyengine-input.json");

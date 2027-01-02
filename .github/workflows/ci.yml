@@ -1230,8 +1230,8 @@ jobs:
 
   formal-mutation-oracles:
     name: Certify mutation Z3 oracles
-    needs: [last-passed]
-    if: github.event_name != 'pull_request' && needs.last-passed.outputs.skip != 'true'
+    needs: [last-passed, formal-verify]
+    if: ${{ !cancelled() && github.event_name != 'pull_request' && needs.last-passed.result == 'success' && needs.last-passed.outputs.skip != 'true' }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 20
     permissions:
@@ -1371,7 +1371,17 @@ jobs:
         if: steps.check-needed.outputs.needed == 'true'
         env:
           PYTHONDONTWRITEBYTECODE: "1"
-        run: bun formal/mutation/certify-oracles.ts --python formal/.venv/bin/python --out-dir "${RUNNER_TEMP}/mutation-oracles"
+          EVENT_NAME: ${{ github.event_name }}
+          LAST_PASSED_SHA: ${{ needs.last-passed.outputs.sha }}
+        run: |
+          set -euo pipefail
+          base_ref="${LAST_PASSED_SHA:-}"
+          if [ "${EVENT_NAME:-}" != "schedule" ] || [ -z "$base_ref" ] || ! git rev-parse --verify "$base_ref" >/dev/null 2>&1; then
+            echo "event=${EVENT_NAME:-unknown} base_ref=${base_ref:-none}; certifying full mutation oracle suite"
+            bun formal/mutation/certify-oracles.ts --python formal/.venv/bin/python --out-dir "${RUNNER_TEMP}/mutation-oracles"
+            exit 0
+          fi
+          bun formal/mutation/certify-oracles.ts --python formal/.venv/bin/python --out-dir "${RUNNER_TEMP}/mutation-oracles" --changed-from "$base_ref"
 
       - name: Upload mutation Z3 oracles
         if: steps.check-needed.outputs.needed == 'true'
