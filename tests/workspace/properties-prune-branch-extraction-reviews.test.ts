@@ -464,4 +464,56 @@ describe("Prune-time sidecar extraction review reconciliation", () => {
     expect(rev5AfterCorrupt.ok).toBe(true);
     if (rev5AfterCorrupt.ok) expect(rev5AfterCorrupt.value.parent).toBe(4);
   });
+
+  it("does not resurrect an abandoned-branch finding when lock recovery runs during undo and redo before pruning", () => {
+    const root = tempRoot();
+    const ref = makeWorkspace(root, "undo-redo-abandoned");
+    const abandonedDigest = digestFor(501);
+    const activeDigest = digestFor(502);
+
+    const rev2 = withSidecarRollback(
+      ref,
+      appendSidecarEntries({ schemaVersion: 1 }, [schemaWarning(abandonedDigest, 1, 2)]),
+      () => appendRevisionUnlocked(ref, { parent: 1, op: "edit", changes: [], input: sampleInput(5_000_100), createdAt: NOW }, 3),
+      2,
+    );
+    expect(rev2.revision).toBe(2);
+
+    moveHead(ref, { head: 2, redo: [] }, { head: 1, redo: [2] });
+    const rev3 = appendRevisionUnlocked(ref, { parent: 1, op: "edit", changes: [], input: sampleInput(5_000_200), createdAt: NOW }, 3);
+    expect(rev3.revision).toBe(3);
+
+    moveHead(ref, { head: 3, redo: [] }, { head: 1, redo: [3] });
+    moveHead(ref, { head: 1, redo: [3] }, { head: 3, redo: [] });
+    expect(listRevisionNumbers(ref)).toEqual([1, 2, 3]);
+
+    const sidecarAt3 = readWorkspaceSidecarUnlocked(ref);
+    expect(sidecarAt3.ok).toBe(true);
+    if (!sidecarAt3.ok) return;
+    const rev4 = withSidecarRollback(
+      ref,
+      appendSidecarEntries(sidecarAt3.value, [schemaWarning(activeDigest, 1, 4)]),
+      () => appendRevisionUnlocked(ref, { parent: 3, op: "edit", changes: [], input: sampleInput(5_000_300), createdAt: NOW }, 3),
+      4,
+    );
+    expect(rev4.revision).toBe(4);
+
+    const rev5 = appendRevisionUnlocked(ref, { parent: 4, op: "edit", changes: [], input: sampleInput(5_000_400), createdAt: NOW }, 3);
+    expect(rev5.revision).toBe(5);
+    expect(listRevisionNumbers(ref)).toEqual([3, 4, 5]);
+
+    const head = readHead(ref);
+    expect(head.ok).toBe(true);
+    if (!head.ok) return;
+    const record = readRevision(ref, head.value.head);
+    expect(record.ok).toBe(true);
+    if (!record.ok) return;
+    const sidecar = readWorkspaceSidecar(ref);
+    expect(sidecar.ok).toBe(true);
+    if (!sidecar.ok) return;
+
+    expect(branchSidecarEntries(sidecar.value, { ref, head: head.value, record: record.value }).map((entry) => entry.code)).toEqual([
+      `nr:${activeDigest}:1:schema_validation`,
+    ]);
+  });
 });

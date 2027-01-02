@@ -274,6 +274,175 @@ describe("Maryland Form 502CR Part A state and local OSTC split", () => {
       },
     });
   });
+
+  it("property: TY 2025-2026 Form 502CR Part A cap includes Line 21b 2% capital gains surtax across gains, threshold drops, partial gains, and wages", () => {
+    const countyRates = { Montgomery: 0.032, Howard: 0.032, Worcester: 0.0225, Talbot: 0.024 } as const;
+    const mdRawBracketTaxDollars = (taxableDollars: number, joint: boolean): number => {
+      if (taxableDollars <= 0) return 0;
+      const effective =
+        taxableDollars >= 100_000
+          ? taxableDollars
+          : taxableDollars < 50
+            ? 0
+            : taxableDollars < 75
+              ? 62.5
+              : taxableDollars < 100
+                ? 87.5
+                : Math.floor(taxableDollars / 50) * 50 + 25;
+      const edges = joint
+        ? [1_000, 2_000, 3_000, 150_000, 175_000, 225_000, 300_000, 600_000, 1_200_000]
+        : [1_000, 2_000, 3_000, 100_000, 125_000, 150_000, 250_000, 500_000, 1_000_000];
+      const rates = [0.02, 0.03, 0.04, 0.0475, 0.05, 0.0525, 0.055, 0.0575, 0.0625, 0.065];
+      let prev = 0;
+      let tax = 0;
+      for (const [idx, rate] of rates.entries()) {
+        const cap = edges[idx] ?? Number.POSITIVE_INFINITY;
+        tax += Math.max(0, Math.min(effective, cap) - prev) * rate;
+        prev = cap;
+      }
+      return taxableDollars < 100_000 ? Math.round(tax) : tax;
+    };
+    const roundHalfUpCents = (cents: number): number => Math.floor(cents / 100 + 0.5 + 1e-9) * 100;
+
+    runProperty({
+      name: "MD_502CR_PART_A_2025_2026_CAP_GAINS_SURTAX",
+      runs: 60,
+      baseSeed: 0x502c_2025,
+      generate: (rng) => ({
+        scenario: rng.pick([
+          "out_of_state_ltcg_high_agi",
+          "agi_drops_below_threshold",
+          "partial_in_state_gains_by_other",
+          "partial_in_state_gains_by_md",
+          "out_of_state_wages_only",
+        ] as const),
+        taxYear: rng.pick([2025, 2026] as const),
+        filingStatus: rng.pick(["single", "mfj"] as const),
+        county: rng.pick(["Montgomery", "Howard", "Worcester", "Talbot"] as const),
+        highMdWages: rng.int(370, 520) * 1_000,
+        lowMdWages: rng.int(160, 280) * 1_000,
+        otherLtcg: rng.int(90, 260) * 1_000,
+        mdLtcg: rng.int(50, 140) * 1_000,
+        otherWages: rng.int(60, 160) * 1_000,
+        exemptGain: rng.pick([0, 10_000, 25_000] as const),
+      }),
+      check: ({ scenario, taxYear, filingStatus, county, highMdWages, lowMdWages, otherLtcg, mdLtcg, otherWages, exemptGain }) => {
+        const isWagesOnly = scenario === "out_of_state_wages_only";
+        const otherState = isWagesOnly ? "NY" : "CA";
+        const mdWages = scenario === "agi_drops_below_threshold" ? lowMdWages : highMdWages;
+        const inStateLtcg =
+          scenario === "out_of_state_ltcg_high_agi"
+            ? 0
+            : scenario === "agi_drops_below_threshold"
+              ? Math.min(mdLtcg, Math.max(0, 340_000 - mdWages))
+              : mdLtcg;
+        const outStateLtcg = isWagesOnly ? 0 : otherLtcg;
+        const outStateWages = isWagesOnly ? otherWages : 0;
+        const totalLtcg = inStateLtcg + outStateLtcg;
+        const otherIncome = isWagesOnly ? outStateWages : outStateLtcg;
+        const exempt = Math.min(exemptGain, totalLtcg);
+
+        const draft: TaxReturnInputDraft = {
+          taxYear,
+          filingStatus,
+          roundingMode: "wholeDollar",
+          state: "MD",
+          mdCounty: county,
+          ...(exempt > 0 ? { mdExemptCapitalGainsCents: d(exempt) } : {}),
+          w2s: [
+            {
+              id: "w-md",
+              owner: "primary",
+              employer: "MdEmployer",
+              state: "MD",
+              box1WagesCents: d(mdWages),
+              box2FedWithheldCents: 0,
+              box17StateWithheldCents: 0,
+            },
+            ...(outStateWages > 0
+              ? [
+                  {
+                    id: "w-other",
+                    owner: "primary" as const,
+                    employer: "OtherEmployer",
+                    state: otherState,
+                    box1WagesCents: d(outStateWages),
+                    box2FedWithheldCents: 0,
+                    box17StateWithheldCents: 0,
+                  },
+                ]
+              : []),
+          ],
+          capitalLots: [
+            {
+              id: "lot-1",
+              source: "1099-b",
+              broker: "Synthetic Broker",
+              owner: "primary",
+              term: "long",
+              description: "Long-term capital asset",
+              dateAcquired: "2020-01-15",
+              dateSold: `${taxYear}-06-15`,
+              proceedsCents: d(totalLtcg),
+              costBasisCents: 0,
+            },
+          ],
+          partYearStates: [
+            {
+              state: "MD",
+              residency: "full_year",
+              ...(scenario === "partial_in_state_gains_by_md" ? { mdSourceNetCapitalGainCents: d(inStateLtcg) } : {}),
+            },
+            {
+              state: otherState,
+              residency: "nonresident",
+              stateSourceIncomeCents: d(otherIncome),
+              doubleTaxedIncomeCents: d(otherIncome),
+              actualOtherStateTaxPaidCents: d(200_000),
+              ...(outStateLtcg > 0 && scenario !== "partial_in_state_gains_by_md"
+                ? { stateSourceLongTermCapitalGainCents: d(outStateLtcg) }
+                : {}),
+            },
+          ],
+        };
+
+        const res = calculateReturn(draft);
+        expect(res.invariants).toEqual([]);
+        const md = res.stateReturns?.find((s) => s.code === "MD");
+        if (!md) throw new Error("missing MD return");
+
+        const joint = filingStatus === "mfj";
+        const agiDollars = mdWages + outStateWages + totalLtcg;
+        const taxableDollars = md.taxableIncomeCents / 100;
+        const revisedTaxableDollars = Math.max(0, taxableDollars - otherIncome);
+        const taxableGainDollars = Math.max(0, totalLtcg - exempt);
+        const surtaxWithCents = agiDollars > 350_000 ? roundHalfUpCents(d(taxableGainDollars * 0.02)) : 0;
+        const remainingGainDollars = isWagesOnly
+          ? taxableGainDollars
+          : scenario === "partial_in_state_gains_by_md"
+            ? Math.min(taxableGainDollars, Math.max(0, inStateLtcg - exempt))
+            : Math.max(0, taxableGainDollars - outStateLtcg);
+        const surtaxWithoutCents = agiDollars > 350_000 ? roundHalfUpCents(d(remainingGainDollars * 0.02)) : 0;
+
+        const bracketWithCents = roundHalfUpCents(d(mdRawBracketTaxDollars(taxableDollars, joint)));
+        const bracketWithoutCents = roundHalfUpCents(d(mdRawBracketTaxDollars(revisedTaxableDollars, joint)));
+        const localRate = countyRates[county];
+        const localWithCents = roundHalfUpCents(d(taxableDollars * localRate));
+        const localWithoutCents = roundHalfUpCents(d(revisedTaxableDollars * localRate));
+        const expectedCapCents = Math.min(
+          md.apportionedTaxBeforeCreditsCents,
+          bracketWithCents - bracketWithoutCents + (surtaxWithCents - surtaxWithoutCents) + (localWithCents - localWithoutCents),
+        );
+
+        const line = (n: string) => md.lines.find((l) => l.line === n)?.amountCents ?? 0;
+        expect(line("21b")).toBe(surtaxWithCents);
+        expect(Math.abs(md.otherStateTaxCreditCents - expectedCapCents)).toBeLessThanOrEqual(d(2));
+        expect(line("24") + line("31")).toBe(md.otherStateTaxCreditCents);
+        expect(line("27") + line("33")).toBe(line("34"));
+        expect(line("34")).toBe(md.totalTaxCents);
+      },
+    });
+  });
 });
 
 describe("Frederick County single-rate cliff tiers and local credits", () => {
