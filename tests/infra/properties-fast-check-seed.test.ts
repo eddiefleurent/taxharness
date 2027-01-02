@@ -3,13 +3,8 @@ import os from "node:os";
 import path from "node:path";
 import * as fc from "fast-check";
 import { afterEach, describe, expect, it } from "vitest";
-import {
-  computeTestKeys,
-  planTestRun,
-  recordTestPasses,
-  shouldBypassTestCache,
-  TEST_CACHE_SCHEMA_VERSION,
-} from "../../scripts/verify/test-cache.js";
+import { resolveTestCacheMode } from "../../scripts/verify/cache-mode.js";
+import { computeTestKeys, planTestRun, recordTestPasses, TEST_CACHE_SCHEMA_VERSION } from "../../scripts/verify/test-cache.js";
 import { configureFastCheckFromEnv, DEFAULT_FC_SEED, parseFastCheckSeed } from "../setup-fast-check.js";
 
 const workspaces: string[] = [];
@@ -200,7 +195,7 @@ describe("test-cache fast-check seed partitioning and random bypass", () => {
       { PATH: "/bin", TAXHARNESS_FC_SEED: "random" },
       { PATH: "/bin", TAXHARNESS_FC_SEED: "random", TAXHARNESS_TEST_CACHE_MODE: "write-only" },
     ]) {
-      expect(shouldBypassTestCache(randomEnv)).toBe(true);
+      expect(resolveTestCacheMode(randomEnv)).toBe("bypass");
       const plan = planTestRun(FILES, { cwd: root, cacheDir, env: randomEnv, now });
       expect(plan).toMatchObject({ bypassed: true, cached: [], run: FILES });
       expect(recordTestPasses(plan, FILES, { cwd: root, cacheDir, env: randomEnv, now })).toBe(0);
@@ -208,7 +203,7 @@ describe("test-cache fast-check seed partitioning and random bypass", () => {
     expect(existsSync(cacheDir)).toBe(false);
 
     const seededEnv = { PATH: "/bin", TAXHARNESS_FC_SEED: "777" };
-    expect(shouldBypassTestCache(seededEnv)).toBe(false);
+    expect(resolveTestCacheMode(seededEnv)).toBe("read-write");
     const cold = planTestRun(FILES, { cwd: root, cacheDir, env: seededEnv, now });
     expect(cold.bypassed).toBe(false);
     expect(cold.run).toEqual(FILES);
