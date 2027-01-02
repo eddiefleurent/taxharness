@@ -297,6 +297,16 @@ def settlement_cases():
             ("emptyWell", dict(oilGasBreaks=dict(properties=[dict(propertyName="Synthetic")]))),
             ("standard", dict(w2s=[dict(wage, box1WagesCents=24000000)], form1099Ints=[interest])),
             ("itemized", dict(w2s=[dict(wage, box1WagesCents=24000000)], form1099Ints=[interest], itemizedDeductionsCents=2000000)),
+            (
+                "moForeignTax",
+                dict(
+                    state="MO",
+                    w2s=[dict(wage, box1WagesCents=4400000)],
+                    form1099Divs=[
+                        dict(id="d", payer="Synthetic", box1aOrdinaryDividendsCents=100000, box7ForeignTaxPaidCents=30000)
+                    ],
+                ),
+            ),
         ]
     ]
 
@@ -336,6 +346,9 @@ def settlement_expected(c):
         value = r["isoBargainElementCents"] - r["itemizedDeductionsCents"]
     elif kind in ("drilling", "emptyWell"):
         value = r["oilGasBreaks"]["properties"][0].get("intangibleDrillingCostsCents", 0) * 9 // 10
+    elif kind == "moForeignTax":
+        regular = schedule_tax(4500000 - STANDARD_DEDUCTION[2025, "single"], 2025, "single", "cents")
+        value = (regular * 25 + 50) // 100
     else:
         value = (r["form1099Ints"][0]["box1InterestCents"] * 38 + 500) // 1000
     return dict(value=value, stacking=None)
