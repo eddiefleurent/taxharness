@@ -23,8 +23,10 @@ import { calculateReturn, type TaxCalculationResult } from "../../src/tax/engine
 import { individualBreakAmounts } from "../../src/tax/index.js";
 import { QuickCheckPanel } from "../../src/ui/review/QuickCheckPanel.js";
 import { QuickEditInspector } from "../../src/ui/review/QuickEditInspector.js";
+import { deduplicateOpportunities, taxBreakReviewAnchor } from "../../src/ui/review/quick-check-tax-breaks.js";
 import { VouchersCard } from "../../src/ui/review/VouchersCard.js";
 import { findAnchorElement } from "../../src/ui/shared/anchor-focus.js";
+import { JSON_ONLY_FIELD_ANCHOR } from "../../src/ui/shared/review-anchor-registry.js";
 import { jumpToAnchor } from "../../src/ui/shared/review-targets.js";
 
 interface MountedDom {
@@ -457,5 +459,140 @@ describe("QuickCheckPanel eligibleTaxBreaks parity with taxharness_check_gaps", 
     expect(seenBreakIds.has("mn_charitable_subtraction")).toBe(true);
     expect(seenBreakIds.has("or_kicker_credit")).toBe(true);
     expect(seenBreakIds.has("nj_property_tax_benefit")).toBe(true);
+  });
+
+  it("maps eitc and education_credits anchors to JSON_ONLY_FIELD_ANCHOR instead of dependents", () => {
+    expect(taxBreakReviewAnchor({ id: "eitc" }, 2025)).toBe(JSON_ONLY_FIELD_ANCHOR);
+    expect(taxBreakReviewAnchor({ id: "education_credits" }, 2025)).toBe(JSON_ONLY_FIELD_ANCHOR);
+    expect(taxBreakReviewAnchor({ id: "savers_credit" }, 2025)).toBe("review-section-breaks-saversCredit");
+    expect(taxBreakReviewAnchor({ id: "child_dependent_care_credit" }, 2025)).toBe("review-section-obbb");
+  });
+
+  it("preserves HSA/IRA and student-loan reminders when discovery returns no replacement card", () => {
+    const pensionHsaInput: TaxReturnInputDraft = {
+      taxYear: 2025,
+      filingStatus: "single",
+      state: "none",
+      primaryAge: 60,
+      roundingMode: "wholeDollar",
+      form1099Rs: [
+        {
+          id: "r1",
+          owner: "primary",
+          payer: "Pension Plan",
+          box1GrossDistributionCents: 4_000_000,
+          box2aTaxableAmountCents: 4_000_000,
+          box7DistributionCode: "7",
+        },
+      ],
+      hsa: { coverage: "self", eligibleMonths: 12 },
+    };
+    const pensionResult = calculateReturn(pensionHsaInput);
+    const markup = renderToStaticMarkup(
+      createElement(QuickCheckPanel, {
+        input: pensionHsaInput,
+        result: pensionResult,
+        priorSummary: null,
+        onChange: () => undefined,
+        onOptionsChange: () => undefined,
+        onJumpToReview: () => undefined,
+        onContinueToSheet: () => undefined,
+        onAddMissingFiles: () => undefined,
+      }),
+    );
+    const { rows, opportunityRows } = extractRenderedBreakRows(markup);
+    expect(rows.some((r) => r.id === "hsa_contribution")).toBe(false);
+    expect(rows.some((r) => r.id === "traditional_ira")).toBe(false);
+    expect(opportunityRows.some((r) => r.id === "hsa_ira")).toBe(true);
+
+    const studentLoanOpp = {
+      id: "student_loan",
+      title: "Student loan interest",
+      reason: "Up to $2,500 above-the-line deduction.",
+      status: "available" as const,
+      targetAnchor: "#review-section-breaks-studentLoanInterest",
+    };
+    expect(
+      deduplicateOpportunities([studentLoanOpp], { evaluated: true, breaks: [] }, pensionHsaInput, pensionResult).map((o) => o.id),
+    ).toEqual(["student_loan"]);
+    expect(
+      deduplicateOpportunities(
+        [studentLoanOpp],
+        {
+          evaluated: true,
+          breaks: [
+            {
+              id: "student_loan_interest",
+              title: "Student Loan Interest Deduction",
+              scope: "federal",
+              question: "Did you pay student loan interest?",
+              inputField: "studentLoanInterest",
+              maxPotentialBenefitCents: 25_000,
+            },
+          ],
+        },
+        pensionHsaInput,
+        pensionResult,
+      ),
+    ).toEqual([]);
+  });
+
+  it("ignores unloaded server-computed state balances during simulation and hydrates the state module in QuickCheckPanel", async () => {
+    const caInput: TaxReturnInputDraft = {
+      taxYear: 2025,
+      filingStatus: "single",
+      state: "CA",
+      roundingMode: "wholeDollar",
+      w2s: [{ id: "w1", owner: "primary", employer: "Co", box1WagesCents: 4_000_000, box2FedWithheldCents: 400_000, state: "CA" }],
+    };
+    const serverResult = calculateReturn(caInput);
+    const caTaxBefore = serverResult.state.amountOwedCents;
+    expect(serverResult.state.status).toBe("calculated");
+    expect(caTaxBefore).toBeGreaterThan(0);
+
+    vi.resetModules();
+    const freshLoader = await import("../../src/tax/states/loader.js");
+    expect(freshLoader.resolveRegisteredStateModule("CA")).toBeUndefined();
+
+    const freshDiscovery = await import("../../src/mcp/core/tax-break-discovery-core.js");
+    const { TaxReturnInputSchema } = await import("../../src/tax/core/schemas.js");
+    const parsedInput = TaxReturnInputSchema.parse(caInput);
+
+    const fedOnlyInput: TaxReturnInputDraft = {
+      ...caInput,
+      state: "none",
+      w2s: [{ id: "w1", owner: "primary", employer: "Co", box1WagesCents: 4_000_000, box2FedWithheldCents: 400_000 }],
+    };
+    const fedOnlyResult = calculateReturn(fedOnlyInput);
+    const fedOnlyBreaks = freshDiscovery.discoverEligibleTaxBreaksCore(TaxReturnInputSchema.parse(fedOnlyInput), fedOnlyResult);
+    const unloadedBreaks = freshDiscovery.discoverEligibleTaxBreaksCore(parsedInput, serverResult);
+    expect(unloadedBreaks.map((brk) => ({ id: brk.id, scope: brk.scope, benefit: brk.maxPotentialBenefitCents }))).toEqual(
+      fedOnlyBreaks.map((brk) => ({ id: brk.id, scope: brk.scope, benefit: brk.maxPotentialBenefitCents })),
+    );
+
+    const { QuickCheckPanel: FreshQuickCheckPanel } = await import("../../src/ui/review/QuickCheckPanel.js");
+    const dom = await mountDom(
+      createElement(FreshQuickCheckPanel, {
+        input: caInput,
+        result: serverResult,
+        priorSummary: null,
+        onChange: () => undefined,
+        onOptionsChange: () => undefined,
+        onJumpToReview: () => undefined,
+        onContinueToSheet: () => undefined,
+        onAddMissingFiles: () => undefined,
+      }),
+    );
+
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    });
+
+    expect(freshLoader.resolveRegisteredStateModule("CA")?.code).toBe("CA");
+    const stateGroup = dom.container.querySelector('[data-testid="quick-check-breaks-state"]');
+    expect(stateGroup).not.toBeNull();
+    expect(stateGroup?.textContent ?? "").toContain("California");
   });
 });

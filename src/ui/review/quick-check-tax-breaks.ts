@@ -1,7 +1,9 @@
+import { useEffect, useMemo, useState } from "react";
 import { discoverEligibleTaxBreaksCore, type EligibleTaxBreak } from "../../mcp/core/tax-break-discovery-core.js";
-import { type TaxReturnInputDraft, TaxReturnInputSchema, type TaxYear } from "../../tax/core/schemas.js";
+import { type StateCode, type TaxReturnInputDraft, TaxReturnInputSchema, type TaxYear } from "../../tax/core/schemas.js";
 import type { analyzeReturnGaps } from "../../tax/index.js";
 import type { TaxCalculationResult } from "../../tax/results.js";
+import { type FilingStateCode, hasStateModuleLoader, loadStateModule, resolveRegisteredStateModule } from "../../tax/states/client.js";
 
 type DeductionOpportunity = ReturnType<typeof analyzeReturnGaps>["opportunities"][number];
 
@@ -16,10 +18,10 @@ import {
 } from "../shared/review-anchor-registry.js";
 
 const STATIC_BREAK_ANCHORS: Readonly<Record<string, string>> = {
-  eitc: "review-section-dependents",
+  eitc: JSON_ONLY_FIELD_ANCHOR,
   savers_credit: "review-section-breaks-saversCredit",
   child_dependent_care_credit: "review-section-obbb",
-  education_credits: "review-section-dependents",
+  education_credits: JSON_ONLY_FIELD_ANCHOR,
   traditional_ira: "review-section-breaks-iraDeduction",
   hsa_contribution: HSA_FORM_8889_ANCHOR,
   student_loan_interest: "review-section-breaks-studentLoanInterest",
@@ -49,7 +51,35 @@ interface TaxBreakGroup {
   breaks: readonly EligibleTaxBreak[];
 }
 
-export function discoverDraftTaxBreaks(input: TaxReturnInputDraft, result: TaxCalculationResult | null): DraftTaxBreaksResult {
+export function useTaxBreakDiscovery(input: TaxReturnInputDraft, result: TaxCalculationResult | null): DraftTaxBreaksResult {
+  const [loadedVersion, setLoadedVersion] = useState(0);
+  useEffect(() => {
+    const codes = new Set<FilingStateCode>();
+    const primary: StateCode = input.state ?? "none";
+    if (primary !== "none" && hasStateModuleLoader(primary) && !resolveRegisteredStateModule(primary)) {
+      codes.add(primary);
+    }
+    for (const entry of input.partYearStates ?? []) {
+      if (hasStateModuleLoader(entry.state) && !resolveRegisteredStateModule(entry.state)) {
+        codes.add(entry.state);
+      }
+    }
+    if (codes.size === 0) return;
+    let active = true;
+    void Promise.all([...codes].map((code) => loadStateModule(code))).then(() => {
+      if (active) setLoadedVersion((v) => v + 1);
+    });
+    return () => {
+      active = false;
+    };
+  }, [input.state, input.partYearStates]);
+  return useMemo(() => {
+    if (loadedVersion < 0) return { evaluated: false, breaks: [] };
+    return discoverDraftTaxBreaks(input, result);
+  }, [input, result, loadedVersion]);
+}
+
+function discoverDraftTaxBreaks(input: TaxReturnInputDraft, result: TaxCalculationResult | null): DraftTaxBreaksResult {
   if (!result) return { evaluated: false, breaks: [] };
   const parsed = TaxReturnInputSchema.safeParse(input);
   if (!parsed.success) return { evaluated: false, breaks: [] };
@@ -81,9 +111,9 @@ export function deduplicateOpportunities(
     if (opp.status === "entered") return true;
     switch (opp.id) {
       case "student_loan":
-        return false;
+        return !breakIds.has("student_loan_interest");
       case "hsa_ira":
-        return false;
+        return !breakIds.has("hsa_contribution") && !breakIds.has("traditional_ira");
       case "care":
         return !breakIds.has("child_dependent_care_credit") && hasBox10Care;
       case "obbb":

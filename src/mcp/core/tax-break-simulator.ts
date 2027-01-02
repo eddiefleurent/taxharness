@@ -34,10 +34,13 @@ export interface EligibleTaxBreak {
 }
 
 function calculatedStates(result: TaxCalculationResult) {
-  if (result.stateReturns && result.stateReturns.length > 0) {
-    return result.stateReturns.filter((entry) => entry.status === "calculated");
-  }
-  return result.state.status === "calculated" ? [result.state] : [];
+  const entries =
+    result.stateReturns && result.stateReturns.length > 0
+      ? result.stateReturns.filter((entry) => entry.status === "calculated")
+      : result.state.status === "calculated"
+        ? [result.state]
+        : [];
+  return entries.filter((entry) => entry.code !== "none" && resolveRegisteredStateModule(entry.code) !== undefined);
 }
 
 function stateNetBalanceCents(result: TaxCalculationResult, code: StateCode): number | null {
@@ -60,6 +63,7 @@ function simulateTaxBreakBenefitCents(
   patch: ProbePatch,
   scope: "federal" | StateCode = "federal",
 ): number {
+  if (scope !== "federal" && scope !== "none" && resolveRegisteredStateModule(scope) === undefined) return 0;
   const draft: TaxReturnInputDraft = structuredClone(input);
   patch(draft);
   const probed = calculateReturnWithState(draft, resolveRegisteredStateModule);

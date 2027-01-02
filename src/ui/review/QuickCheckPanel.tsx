@@ -7,12 +7,7 @@ import type { TaxCalculationResult } from "../../tax/results.js";
 import type { ReturnOptions } from "../../workspace/return-options.js";
 import { Badge, Button, Card } from "../components/primitives.js";
 import { priorSummaryToDiffContext } from "../upload/prior-return-ui.js";
-import {
-  deduplicateOpportunities,
-  discoverDraftTaxBreaks,
-  groupEligibleTaxBreaks,
-  taxBreakReviewAnchor,
-} from "./quick-check-tax-breaks.js";
+import { deduplicateOpportunities, groupEligibleTaxBreaks, taxBreakReviewAnchor, useTaxBreakDiscovery } from "./quick-check-tax-breaks.js";
 
 export interface QuickCheckPanelProps {
   input: TaxReturnInputDraft;
@@ -54,7 +49,7 @@ export function QuickCheckPanel({
   const [queuedNotice, setQueuedNotice] = useState<string | null>(null);
 
   const analysis = useMemo(() => analyzeReturnGaps(input, result, priorSummaryToDiffContext(priorSummary)), [input, result, priorSummary]);
-  const taxBreakDiscovery = useMemo(() => discoverDraftTaxBreaks(input, result), [input, result]);
+  const taxBreakDiscovery = useTaxBreakDiscovery(input, result);
   const visibleOpportunities = useMemo(
     () => deduplicateOpportunities(analysis.opportunities, taxBreakDiscovery, input, result),
     [analysis.opportunities, taxBreakDiscovery, input, result],
