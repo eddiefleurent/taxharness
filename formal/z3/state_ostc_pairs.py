@@ -180,7 +180,9 @@ def _res_nr_overlap(residents: list[dict], nonresidents: list[dict], res: dict, 
 
 def _nonresident_pairs(ledger: Ledger, residents: list[dict], nonresidents: list[dict], wage_only: bool) -> None:
     facts = ledger.facts
+    only_nr = len(_taxes_income(nonresidents)) == 1
     for res in residents:
+        only_res = len(residents) == 1 if res["state"] in EXCISE_ONLY else len(_taxes_income(residents)) == 1
         form = kernel.form_for(res["state"], ledger.year)
         together = (
             form is not None and form.aggregates and res["residency"] == "full_year" and "group" in res and len(nonresidents) > 1
@@ -188,7 +190,7 @@ def _nonresident_pairs(ledger: Ledger, residents: list[dict], nonresidents: list
         found = []
         for nr in nonresidents:
             reverse = is_reverse(res["state"], nr["state"])
-            explicit = _entered(res, nr, len(_taxes_income(nonresidents)) == 1, len(_taxes_income(residents)) == 1)
+            explicit = _entered(res, nr, only_nr, only_res)
             agreement = frozenset((res["state"], nr["state"])) in WAGE_AGREEMENTS or nr["state"] == "DC"
             if agreement and (wage_only or nr.get("exempt")) and all(value is None for value in explicit.values()):
                 continue
@@ -210,11 +212,12 @@ def _part_year_pairs(ledger: Ledger, part_years: list[dict], wage_shares: dict) 
     for a, b in combinations(part_years, 2):
         listed = [(a, b, _listed(a, b["state"])), (b, a, _listed(b, a["state"]))]
         entered = [row for row in (a, b) if "double" in row or "paid" in row]
+        pair_allows_top = len(part_years) == 2 if {a["state"], b["state"]} & EXCISE_ONLY else len(counted) == 2
         if any(item is not None for _, _, item in listed):
             for claimant, other, item in listed:
                 if item is not None:
                     ledger.pair(claimant, other, tax, tax, item, False, Fraction(0))
-        elif len(counted) == 2 and entered:
+        elif pair_allows_top and entered:
             claimant = entered[0]
             other = b if claimant is a else a
             explicit = {key: claimant.get(key, other.get(key)) for key in ("double", "paid")}

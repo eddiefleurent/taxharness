@@ -95,6 +95,7 @@ export const OSTC_RULES: Partial<Record<FilingStateCode, OstcRule>> = {
     borderStates: VA_BORDER_STATES,
   },
   VT: STATE_AGI_4DP,
+  WA: { denominator: "state_agi", capMethod: "proportional" },
   WI: { denominator: "state_agi", capMethod: "wisconsin", ratioScale: 10_000n, otherStateTaxOnly: WI_BORDER_TAX_ONLY },
   WV: STATE_AGI_4DP,
 };

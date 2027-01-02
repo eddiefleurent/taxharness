@@ -44,8 +44,11 @@ class Form:
     full_tax_sources: frozenset = field(default_factory=frozenset)
 
 
+NO_OSTC_RULE_STATES = {"AK", "FL", "NH", "NV", "SD", "TN", "TX", "WY"}
+
+
 def form_for(state: str | None, year: int = 2025) -> Form | None:
-    if state in (None, "WA"):
+    if state is None or state in NO_OSTC_RULE_STATES:
         return None
     special = {
         "AR": Form(aggregates=True),
@@ -59,6 +62,7 @@ def form_for(state: str | None, year: int = 2025) -> Form | None:
         "PA": Form(basis="taxable_income", method="flat", scale=None),
         "IN": Form(basis="taxable_income", method="flat", scale=None),
         "VA": Form(basis="taxable_income", scale=1_000, minimum=Fraction(1, 1_000), compares_taxable=True, excluded=frozenset({"DC"})),
+        "WA": Form(scale=None),
         "WI": Form(method="wisconsin", full_tax_sources=frozenset({"IA", "IL", "MI", "MN"})),
     }
     return special.get(state, Form())

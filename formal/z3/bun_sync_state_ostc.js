@@ -373,6 +373,48 @@ if (request.op === "facts") {
     }
   }
   console.log(request.modes.length);
+} else if (request.op === "check_wa_resident_ostc") {
+  for (const mode of request.modes) {
+    for (const [taxYear, gainCents, expectedCredit] of [
+      [2025, 50_000_000, 1_554_000],
+      [2026, 50_000_000, 1_470_000],
+      [2025, 150_000_000, 9_197_800],
+      [2026, 150_000_000, 9_079_000],
+    ]) {
+      const result = calculateReturn({
+        taxYear,
+        filingStatus: "single",
+        state: "WA",
+        roundingMode: mode,
+        waCapitalGainsConfirmed: true,
+        capitalLots: [
+          {
+            id: "or-lt",
+            source: "1099-b",
+            broker: "Broker",
+            description: "OR capital asset",
+            term: "long",
+            proceedsCents: gainCents,
+            costBasisCents: 0,
+          },
+        ],
+        partYearStates: [
+          { state: "WA", residency: "full_year" },
+          { state: "OR", residency: "nonresident", stateSourceIncomeCents: gainCents, doubleTaxedIncomeCents: gainCents },
+        ],
+      });
+      const waRow = result.stateReturns?.find((row) => row.code === "WA");
+      if (
+        !waRow ||
+        waRow.ostcEligibleTaxCents !== expectedCredit ||
+        waRow.otherStateTaxCreditCents !== expectedCredit ||
+        waRow.totalTaxCents !== 0
+      ) {
+        throw new Error(`WA ${taxYear} resident OSTC mismatch in ${mode}: ${JSON.stringify(waRow)}`);
+      }
+    }
+  }
+  console.log(request.modes.length);
 } else {
   throw new Error("Unknown OSTC replay operation");
 }

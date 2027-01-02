@@ -196,7 +196,8 @@ export const WA_STATE_MODULE: StateModule<"WA"> = {
     });
     return {
       ...resident,
-      ostcEligibleTaxCents: 0,
+      ostcEligibleTaxCents: wa.confirmed ? line(wa.taxCents) : 0,
+      ostcIncomeBaseCents: wa.confirmed ? line(wa.netNonExemptCents) : 0,
       apportionment: {
         worldwideIncomeCents: (entry) =>
           entry.stateSourceIncomeCents !== undefined ? federal.agiCents : Math.max(0, wa.grossLongTermCents),
@@ -225,11 +226,13 @@ export const WA_STATE_MODULE: StateModule<"WA"> = {
             (code) => residentWarningCodes.has(code) && !partWarningCodes.has(code),
           );
           const addedWarnings = partWarnings.filter((w) => !residentWarningCodes.has(w.code));
+          const isNonresident = entry.residency === "nonresident";
           return {
             formName: "Washington Capital Gains Excise Tax Return",
             taxableIncomeCents: partWa.confirmed ? line(partWa.taxableAfterDeductionCents) : 0,
             totalTaxCents: partWa.confirmed ? line(partWa.taxCents) : 0,
-            ostcEligibleTaxCents: 0,
+            ostcEligibleTaxCents: !isNonresident && partWa.confirmed ? line(partWa.taxCents) : 0,
+            ostcIncomeBaseCents: !isNonresident && partWa.confirmed ? line(partWa.netNonExemptCents) : 0,
             lines: partWa.confirmed ? waCapitalGainsLines(partWa, line) : [],
             paymentLines: { withholding: "wa-withholding", estimated: "wa-estimated", refund: "wa-refund", owed: "wa-owed" },
             ...(addedWarnings.length > 0 ? { warnings: addedWarnings } : {}),

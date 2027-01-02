@@ -99,7 +99,7 @@ def _shares() -> list[dict]:
                 dict(row=full("IN", worldwide=14_600_000), other=away("NC", source=0, worldwide=14_600_000, preExclusionSource=4_000_000), ruleState="IN", eligiblePtet=180_000),
                 dict(row=full("IN"), other=away("CA", source=7_500_000, worldwide=15_000_000), ruleState="IN"),
                 dict(row=full("IN", worldwide=14_600_000), other=away("CA", source=7_500_000, flatBase={"IN": {"w2AddbackCents": 0, "w2Box1Cents": 0, "unattributable": False}}), ruleState="IN"),
-                dict(other=away("NY", exempt=True)), dict(other=away("NY", exempt=False)), dict(other=part("NY")), dict(ruleState="WI"), dict(ruleState="WA"),
+                dict(other=away("NY", exempt=True)), dict(other=away("NY", exempt=False)), dict(other=part("NY")), dict(ruleState="WI"), dict(ruleState="WA"), dict(ruleState="TX"),
                 dict(other=away("NY", enteredRatio=0.4, enteredShare=3_900_000)), dict(other=away("NY", enteredRatio=0.4)),
                 dict(ruleState="OH"), dict(ruleState="OH", other=away("NY", enteredRatio=0.4, enteredShare=3_900_000)),
                 *[
@@ -286,6 +286,7 @@ def _nonresident_returns() -> list[dict]:
         _return(full("WA"), away("CA")),
         _return(full("WA"), away("CA", **paid)),
         _return(part("WA", (5, 10)), part("NC", (5, 10)), away("CA")),
+        _return(part("WA", (5, 10)), part("NC", (5, 10)), away("CA", **paid)),
         _return(full("CA"), away("WA")),
         _return(full("CA"), away("WA", **paid)),
         _return(full("CA"), away("WA", (3, 10)), away("NY")),
@@ -346,6 +347,9 @@ def _part_year_returns() -> list[dict]:
         _return(part("NC"), part("NY", (6, 10)), part("WA", (6, 10))),
         _return(part("WA"), part("WI", (6, 10)), part("WV", (6, 10))),
         _return(part("NC", **paid), part("NY", (6, 10)), part("WA", (3, 10))),
+        _return(part("OR"), part("WA", (6, 10), **paid)),
+        _return(part("WA", (6, 10), **paid), part("WI", (6, 10))),
+        _return(part("OR"), part("NY", (4, 10)), part("WA", (6, 10), **paid)),
         _return(
             part("CO", (7, 10), preExclusionRatio=[1, 10]),
             part("GA", (0, 1), tax=0, taxable=0, source=0, preExclusionRatio=[6, 10]),
