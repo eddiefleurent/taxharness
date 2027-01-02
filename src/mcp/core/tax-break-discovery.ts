@@ -134,11 +134,9 @@ function discoverFederalBreaks(ctx: Ctx): EligibleTaxBreak[] {
     const tier: 0 | 1 | 2 | 3 = rawTier >= 3 ? 3 : rawTier === 2 ? 2 : rawTier === 1 ? 1 : 0;
     const completed = (eicRules.jointThresholds ? eicParams.completedPhaseoutJointCents : eicParams.completedPhaseoutOtherCents)[tier];
     const mfsBlocked = eicRules.mfsRestricted && (tier === 0 || input.mfsLivedApartAllYear === false);
-    const ageBlocked =
-      tier === 0 &&
-      input.primaryAge !== undefined &&
-      (input.primaryAge < 25 || input.primaryAge > 64) &&
-      (!joint || (input.spouseAge !== undefined && (input.spouseAge < 25 || input.spouseAge > 64)));
+    const primaryAgeBlocked = (input.primaryAge !== undefined && input.primaryAge < 25) || isPrimaryAtLeastAge(input, 65);
+    const spouseAgeBlocked = (input.spouseAge !== undefined && input.spouseAge < 25) || isSpouseAtLeastAge(input, 65);
+    const ageBlocked = tier === 0 && primaryAgeBlocked && (!joint || spouseAgeBlocked);
     if (
       !ctx.hasSection911Benefit &&
       !mfsBlocked &&
