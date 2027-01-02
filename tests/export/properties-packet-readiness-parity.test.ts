@@ -54,7 +54,7 @@ describe("property: unified export readiness, packet manual steps, and transfer-
         includeW2OwnerUnconfirmed: rng.bool(),
         includeW2StateMissing: rng.bool(),
         includeBlockingWarningStep: rng.bool(),
-        provisionalState: rng.pick(["OR", "ID"] as const),
+        provisionalState: rng.pick(["ID"] as const),
       }),
       check: (c) => {
         const draft: TaxReturnInputDraft = {

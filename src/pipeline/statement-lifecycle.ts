@@ -37,6 +37,7 @@ export interface RecordLifecycleMeta {
   account: string | null;
   recipient: string | null;
   ownerHint?: string | null;
+  ownerFallback?: boolean;
   documentIndex: number;
   pageIndex: number;
   statementKey?: string;
