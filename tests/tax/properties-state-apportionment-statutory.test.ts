@@ -5,6 +5,7 @@ import {
   bigApply,
   bigBrackets,
   bigLine,
+  bigMnSchedule,
   bigOhTax,
   bigPerBracket,
   bigRoundRatio,
@@ -18,6 +19,8 @@ import {
   MN_DED_LIM,
   MN_EDGES,
   MN_RATES,
+  MN_SCHEDULE_BASES,
+  MN_TABLE_CEILING,
   RATIO_SCALE,
   wage,
 } from "../helpers/properties-state-apportionment-statutory-helpers.js";
@@ -199,14 +202,20 @@ describe("Great Lakes and Southwest statutory part-year and nonresident apportio
           }
           const stdDed = baseDed - bigLine(red, mode);
           const fullTaxable = Math.max(0, worldAfterTsy - stdDed);
+          const mnCeiling = MN_TABLE_CEILING[taxYear];
+          const mnBases = MN_SCHEDULE_BASES[taxYear]?.[filingStatus];
           const fullRegTax =
             fullTaxable <= 0
               ? 0
-              : fullTaxable < 10_000_000
-                ? bigBrackets(Math.floor(fullTaxable / 10_000) * 10_000 + 5_000, MN_EDGES[taxYear][filingStatus], MN_RATES, "wholeDollar")
-                : mode === "wholeDollar"
-                  ? bigBrackets(fullTaxable, MN_EDGES[taxYear][filingStatus], MN_RATES, "wholeDollar")
-                  : bigPerBracket(fullTaxable, MN_EDGES[taxYear][filingStatus], MN_RATES, mode);
+              : fullTaxable < mnCeiling
+                ? fullTaxable < 2_000
+                  ? 0
+                  : bigBrackets(Math.floor(fullTaxable / 10_000) * 10_000 + 5_000, MN_EDGES[taxYear][filingStatus], MN_RATES, "wholeDollar")
+                : mnBases !== undefined
+                  ? bigMnSchedule(fullTaxable, MN_EDGES[taxYear][filingStatus], MN_RATES, mnBases, mode)
+                  : mode === "wholeDollar"
+                    ? bigBrackets(fullTaxable, MN_EDGES[taxYear][filingStatus], MN_RATES, "wholeDollar")
+                    : bigPerBracket(fullTaxable, MN_EDGES[taxYear][filingStatus], MN_RATES, mode);
           const mnSource = bigApply(worldAfterTsy, r, scale, mode);
           const belowNrMin = mnSource < MN_DED[taxYear].single;
           const mnTaxable = belowNrMin ? 0 : bigApply(fullTaxable, r, scale, mode);
