@@ -1,4 +1,5 @@
 import { d, isPrimaryAtLeastAge, isSpouseAtLeastAge, taxParamsFor } from "../../core/index.js";
+import type { LineMath } from "../../core/line-math.js";
 import { sumSafeCents } from "../../core/money.js";
 import type { FilingStatus, TaxReturnInput } from "../../core/schemas.js";
 import {
@@ -53,24 +54,24 @@ function alDependentExemptionPerDepCents(agiCents: number): number {
 
 const AL_2026_OVERTIME_CAP_CENTS = d(1_000);
 
-function alOvertimeDeduction(input: TaxReturnInput): { exemptionCents: number; rawOvertimeCents: number; unattributedMfjOverCap: boolean } {
+function alOvertimeDeduction(
+  input: TaxReturnInput,
+  math: LineMath,
+): { exemptionCents: number; rawOvertimeCents: number; unattributedMfjOverCap: boolean } {
   const joint = filerCount(input) === 2;
   const obbb = input.obbbDeductions;
   const primaryW2Ot = sumSafeCents(input.w2s.filter((w2) => w2.owner !== "spouse").map((w2) => w2.qualifiedOvertimeCents ?? 0));
   const spouseW2Ot = joint ? sumSafeCents(input.w2s.filter((w2) => w2.owner === "spouse").map((w2) => w2.qualifiedOvertimeCents ?? 0)) : 0;
   const hasPerSpouseObbb = obbb?.primaryQualifiedOvertimeCents !== undefined || obbb?.spouseQualifiedOvertimeCents !== undefined;
   const hasPerSpouseW2 = primaryW2Ot > 0 || spouseW2Ot > 0;
-  const rawUnattributed = Math.max(0, obbb?.qualifiedOvertimeCents ?? 0);
+  const rawUnattributed = math.line(Math.max(0, obbb?.qualifiedOvertimeCents ?? 0));
   if (hasPerSpouseObbb || hasPerSpouseW2) {
-    const primaryOt = obbb?.primaryQualifiedOvertimeCents ?? primaryW2Ot;
-    const spouseOt = joint ? (obbb?.spouseQualifiedOvertimeCents ?? spouseW2Ot) : 0;
+    const primaryOt = math.line(Math.max(0, obbb?.primaryQualifiedOvertimeCents ?? primaryW2Ot));
+    const spouseOt = joint ? math.line(Math.max(0, obbb?.spouseQualifiedOvertimeCents ?? spouseW2Ot)) : 0;
     const rawOvertimeCents = Math.max(rawUnattributed, sumSafeCents([primaryOt, spouseOt]));
     const exemptionCents =
       input.taxYear >= 2026
-        ? sumSafeCents([
-            Math.min(AL_2026_OVERTIME_CAP_CENTS, Math.max(0, primaryOt)),
-            joint ? Math.min(AL_2026_OVERTIME_CAP_CENTS, Math.max(0, spouseOt)) : 0,
-          ])
+        ? sumSafeCents([Math.min(AL_2026_OVERTIME_CAP_CENTS, primaryOt), joint ? Math.min(AL_2026_OVERTIME_CAP_CENTS, spouseOt) : 0])
         : 0;
     return { exemptionCents, rawOvertimeCents, unattributedMfjOverCap: false };
   }
@@ -99,7 +100,7 @@ export const AL_STATE_MODULE: StateModule<"AL"> = {
   calculate: (input, federal, math) => {
     const treasuryCents = federalTreasuryIncomeCents(federal, math);
     const muni = stateMuniInterestSummary(input, "AL", math);
-    const { exemptionCents: overtimeExemptionCents, rawOvertimeCents, unattributedMfjOverCap } = alOvertimeDeduction(input);
+    const { exemptionCents: overtimeExemptionCents, rawOvertimeCents, unattributedMfjOverCap } = alOvertimeDeduction(input, math);
     const seTaxCents = Math.max(0, federal.seTaxCents ?? 0);
     const warnings = [
       AL_LOCAL_INCOME_TAX_WARNING,
@@ -243,7 +244,7 @@ export const AL_STATE_MODULE: StateModule<"AL"> = {
     );
     const taxableIncomeCents = Math.max(0, sumSafeCents([agiCents, -deductionCents, -exemptionCents, -federalTaxDeductionCents]));
     const brackets = alStatus === "mfj" ? JOINT_BRACKETS : SINGLE_BRACKETS;
-    const taxCents = computeBracketTaxCents(taxableIncomeCents, brackets, "perBracket");
+    const taxCents = computeBracketTaxCents(taxableIncomeCents, brackets, input.roundingMode);
     const resident = buildCalculatedStateResult(input, math, {
       code: "AL",
       formName: FORM_NAME,
@@ -297,7 +298,7 @@ export const AL_STATE_MODULE: StateModule<"AL"> = {
               ? sumSafeCents([itemizedDeductionCents, federalTaxDeductionCents])
               : federalTaxDeductionCents
             : sumSafeCents([deductionCents, exemptionCents, federalTaxDeductionCents]),
-          taxBeforeCredits: (cents) => computeBracketTaxCents(cents, brackets, "perBracket"),
+          taxBeforeCredits: (cents) => computeBracketTaxCents(cents, brackets, input.roundingMode),
           credits: { nonrefundableCents: 0, refundableCents: 0 },
           partYearWarnings: [AL_PART_YEAR_DUAL_RETURN_CHECK],
           lines: { income: "AL Income", deduction: "Deductions", taxable: "Taxable", tax: "Tax" },
