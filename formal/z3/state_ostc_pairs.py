@@ -11,6 +11,7 @@ from fractions import Fraction
 from itertools import combinations
 
 import state_ostc_model as kernel
+from state_ostc_drafts_model import drafts_expected as drafts_expected
 from state_ostc_model import EXCISE_ONLY, REVERSE_PAIRS, WAGE_AGREEMENTS, floor0, least, line, ratio_of, times
 
 SMALLEST_PART_YEAR_OVERLAP = Fraction(1, 1_000)
@@ -62,7 +63,7 @@ class Ledger:
         state, double = claimant["state"], explicit.get("double")
         if other["state"] in EXCISE_ONLY or (form and other["state"] in form.excluded):
             return
-        if claimant.get("status", "calculated") != "calculated" or ratio_of(claimant) <= 0 or claimant["tax"] <= 0:
+        if claimant.get("status", "calculated") not in ("calculated", "no_income_tax") or ratio_of(claimant) <= 0 or claimant["tax"] <= 0:
             return
         eligible, net = kernel.ptet_paid(state, other, explicit.get("entity"), facts, self.warnings)
         if not kernel.owes_other_state(other, explicit.get("paid"), eligible):
@@ -107,7 +108,11 @@ class Ledger:
         if paid is None:
             other_tax = floor0(kernel.tax_on_income(other["tax"], double, base, mode, scale=scale) + net)
         else:
-            other_tax = paid if scale is None else kernel.tax_on_income(paid, double, base, mode, scale=scale)
+            other_tax = (
+                kernel.tax_on_income(paid, double, base, mode, scale=scale)
+                if form and form.method in ("wisconsin", "washington")
+                else paid
+            )
         if border_worksheet(claimant, other, double, facts, self.counts) and self.mutant != "skip_border_worksheet":
             return claimant["tax"], other_tax, 1
         if rate is not None:
@@ -180,7 +185,9 @@ def _res_nr_overlap(residents: list[dict], nonresidents: list[dict], res: dict, 
 
 def _nonresident_pairs(ledger: Ledger, residents: list[dict], nonresidents: list[dict], wage_only: bool) -> None:
     facts = ledger.facts
+    only_nr = len(_taxes_income(nonresidents)) == 1
     for res in residents:
+        only_res = len(residents) == 1 if res["state"] in EXCISE_ONLY else len(_taxes_income(residents)) == 1
         form = kernel.form_for(res["state"], ledger.year)
         together = (
             form is not None and form.aggregates and res["residency"] == "full_year" and "group" in res and len(nonresidents) > 1
@@ -188,7 +195,7 @@ def _nonresident_pairs(ledger: Ledger, residents: list[dict], nonresidents: list
         found = []
         for nr in nonresidents:
             reverse = is_reverse(res["state"], nr["state"])
-            explicit = _entered(res, nr, len(_taxes_income(nonresidents)) == 1, len(_taxes_income(residents)) == 1)
+            explicit = _entered(res, nr, only_nr, only_res)
             agreement = frozenset((res["state"], nr["state"])) in WAGE_AGREEMENTS or nr["state"] == "DC"
             if agreement and (wage_only or nr.get("exempt")) and all(value is None for value in explicit.values()):
                 continue
@@ -210,11 +217,12 @@ def _part_year_pairs(ledger: Ledger, part_years: list[dict], wage_shares: dict) 
     for a, b in combinations(part_years, 2):
         listed = [(a, b, _listed(a, b["state"])), (b, a, _listed(b, a["state"]))]
         entered = [row for row in (a, b) if "double" in row or "paid" in row]
+        pair_allows_top = len(part_years) == 2 if {a["state"], b["state"]} & EXCISE_ONLY else len(counted) == 2
         if any(item is not None for _, _, item in listed):
             for claimant, other, item in listed:
                 if item is not None:
                     ledger.pair(claimant, other, tax, tax, item, False, Fraction(0))
-        elif len(counted) == 2 and entered:
+        elif pair_allows_top and entered:
             claimant = entered[0]
             other = b if claimant is a else a
             explicit = {key: claimant.get(key, other.get(key)) for key in ("double", "paid")}
@@ -238,111 +246,6 @@ def _part_year_pairs(ledger: Ledger, part_years: list[dict], wage_shares: dict) 
                 ledger.pair(claimant, other, tax, tax, {}, reverse, min(excess, ratio_of(claimant), other_ratio))
 
 
-PTET_EXCLUSION_STATES = {"AR", "GA", "LA", "NC", "NM", "OK", "SC", "WI"}
-RATIO_ABOVE_ONE = {"CO", "NC", "NJ", "NY"}
-STATE_W2_BOX12_ADDBACKS = {"CA": {"W"}, "NJ": {"E", "F", "G", "S", "W"}, "PA": {"D", "E", "F", "G", "S"}}
-FLAT_OSTC_CLAIMANTS = ("IN", "PA")
-HSA_DISALLOWING_STATES = {"CA", "NJ"}
-
-
-def _sum_box12(w2s: list[tuple], codes: set[str], includes_spouse: bool, mode: str) -> int:
-    def sum_owner(is_spouse: bool) -> int:
-        total = sum(
-            floor0(amt)
-            for _, _, owner, entries in w2s
-            if (owner == "spouse") == is_spouse
-            for code, amt in entries
-            if code.strip().upper() in codes
-        )
-        return line(total, mode)
-
-    return sum_owner(False) + (sum_owner(True) if includes_spouse else 0)
-
-
-def _flat_base_draft(row: dict, flat_claimants: list[str], facts: dict) -> dict:
-    other_code = row["state"]
-    other_codes = STATE_W2_BOX12_ADDBACKS.get(other_code)
-    if row["residency"] != "nonresident" or row.get("exempt") or not other_codes or not flat_claimants:
-        return {}
-    mode = facts["mode"]
-    includes_spouse = facts.get("filingStatus", "single") == "mfj" and not facts.get("qss", False)
-    parsed = [
-        (item[0], item[1], item[2] if len(item) > 2 else "primary", item[3] if len(item) > 3 else ())
-        for item in facts.get("w2s", ())
-    ]
-    included = [w2 for w2 in parsed if includes_spouse or w2[2] != "spouse"]
-    other_w2s = [w2 for w2 in included if w2[0].strip().upper() == other_code]
-    non_other_w2s = [w2 for w2 in included if w2[0].strip().upper() != other_code]
-    w2_box1 = line(sum(w2[1] for w2 in other_w2s), mode)
-    direct_hsa = line(facts.get("hsaDeduction", 0), mode) if other_code in HSA_DISALLOWING_STATES else 0
-    ca_lines = row.get("lines", ()) if other_code == "CA" else ()
-    ca_additions = (
-        next((amt for code, amt in ca_lines if code == "16"), 0) - next((amt for code, amt in ca_lines if code == "PTET-ADD"), 0)
-        if other_code == "CA"
-        else 0
-    )
-    by_claimant = {}
-    for claimant in flat_claimants:
-        if claimant == other_code:
-            continue
-        diff_codes = other_codes - STATE_W2_BOX12_ADDBACKS.get(claimant, set())
-        w2_addback = _sum_box12(other_w2s, diff_codes, includes_spouse, mode)
-        untagged = _sum_box12(non_other_w2s, diff_codes, includes_spouse, mode)
-        ca_extra = (ca_additions - w2_addback) if other_code == "CA" else 0
-        unattributable = untagged > 0 or direct_hsa > 0 or ca_extra > 0
-        if unattributable or w2_addback > 0:
-            by_claimant[claimant] = {"w2AddbackCents": w2_addback, "w2Box1Cents": w2_box1, "unattributable": unattributable}
-    return {"ostcFlatBaseByClaimant": by_claimant} if by_claimant else {}
-
-
-def _pre_exclusion_draft(row: dict, facts: dict) -> dict:
-    if row["residency"] == "full_year" or "enteredRatio" in row or row.get("exempt") or "source" not in row or "worldwide" not in row:
-        return {}
-    if row["state"] not in PTET_EXCLUSION_STATES:
-        return {}
-    mode = facts["mode"]
-    elections = [item for item in facts.get("elections", ()) if item[0] == row["state"]]
-    entity = sum(line(item[1], mode) for item in elections)
-    exclusion = sum(line(item[3], mode) for item in elections if len(item) > 3 and item[3] is not None)
-    if exclusion <= 0 or entity <= 0:
-        return {}
-    pre_source = row["source"] + exclusion
-    pre_worldwide = row["worldwide"] + exclusion
-    if pre_source <= 0:
-        ratio = Fraction(0)
-    elif pre_worldwide <= 0:
-        ratio = Fraction(1)
-    elif row["state"] in RATIO_ABOVE_ONE:
-        ratio = Fraction(pre_source, pre_worldwide)
-    else:
-        ratio = Fraction(1) if pre_source >= pre_worldwide else Fraction(pre_source, pre_worldwide)
-    return {
-        "ostcPtetExclusionCents": exclusion,
-        "ostcPreExclusionRatio": [ratio.numerator, ratio.denominator],
-        "ostcPreExclusionSourceIncomeCents": floor0(pre_source),
-    }
-
-
-def drafts_expected(facts: dict) -> list[dict]:
-    """The credit base is tax after refundable credits; a negative local adjustment lowers tax paid."""
-    flat_claimants = [
-        code for code in FLAT_OSTC_CLAIMANTS
-        if any(draft["state"] == code and draft["residency"] == "full_year" for draft in facts["drafts"])
-    ]
-    out = []
-    for row in facts["drafts"]:
-        eligible = row["eligible"]
-        delta = row.get("delta", 0) if row["residency"] != "nonresident" and eligible > 0 else 0
-        out.append({
-            "state": row["state"],
-            "apportionedTaxBeforeCreditsCents": eligible,
-            "taxPaidCents": floor0(eligible + least(0, delta)),
-            **_pre_exclusion_draft(row, facts),
-            **_flat_base_draft(row, flat_claimants, facts),
-        })
-    return out
-
-
 def shares_expected(row: dict, mutant: str | None = None):
     """Leaf worksheet steps of `ostc-income-share.ts`, one row kind per printed step."""
     kind, mode = row["kind"], row["mode"]
@@ -363,7 +266,7 @@ def shares_expected(row: dict, mutant: str | None = None):
     if kind == "formIncome":
         return kernel.income_on_form(row["row"], row["other"], form, row, row.get("eligiblePtet", 0))
     if kind == "prorate":
-        return kernel.tax_on_income(row["cents"], row["double"], row["total"], mode, row["scale"])
+        return kernel.tax_on_income(row["cents"], row["double"], row["total"], mode, row.get("scale"))
     if kind == "liability":
         return kernel.owes_other_state(row["other"], row.get("paid"), row["entity"])
     warnings: dict = {}

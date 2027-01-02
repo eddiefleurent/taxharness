@@ -16,6 +16,7 @@ import { EQUIVALENT_MUTANTS_GRADUATED_C } from "./equivalent-mutants-graduated-c
 import { EQUIVALENT_MUTANTS_INDIVIDUAL_RETURN } from "./equivalent-mutants-individual-return.ts";
 import { EQUIVALENT_MUTANTS_STATE_HELPERS } from "./equivalent-mutants-state-helpers.ts";
 import { EQUIVALENT_MUTANTS_STATE_PAYMENTS } from "./equivalent-mutants-state-payments.ts";
+import { EQUIVALENT_MUTANTS_GRADUATED_AB } from "./equivalent-mutants-graduated-ab.ts";
 
 export type { EquivalenceCategory, EquivalenceEntry };
 
@@ -392,6 +393,7 @@ export const EQUIVALENT_MUTANT_ENTRIES: Readonly<Record<string, EquivalenceEntry
   ...EQUIVALENT_MUTANTS_INTAKE,
   ...EQUIVALENT_MUTANTS_STATE_HELPERS,
   ...EQUIVALENT_MUTANTS_STATE_PAYMENTS,
+  ...EQUIVALENT_MUTANTS_GRADUATED_AB,
 };
 
 export const EQUIVALENT_MUTANTS: Readonly<Record<string, string>> = Object.fromEntries(

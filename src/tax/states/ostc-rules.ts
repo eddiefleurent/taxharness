@@ -3,7 +3,7 @@ import type { TaxYear } from "../core/schemas.js";
 import type { FilingStateCode } from "./types.js";
 
 type OstcDenominatorBasis = "state_agi" | "taxable_income" | "federal_agi";
-type OstcCapMethod = "proportional" | "flat" | "wisconsin";
+type OstcCapMethod = "proportional" | "flat" | "wisconsin" | "washington";
 
 export interface OstcRule {
   denominator: OstcDenominatorBasis;
@@ -95,6 +95,7 @@ export const OSTC_RULES: Partial<Record<FilingStateCode, OstcRule>> = {
     borderStates: VA_BORDER_STATES,
   },
   VT: STATE_AGI_4DP,
+  WA: { denominator: "state_agi", capMethod: "washington" },
   WI: { denominator: "state_agi", capMethod: "wisconsin", ratioScale: 10_000n, otherStateTaxOnly: WI_BORDER_TAX_ONLY },
   WV: STATE_AGI_4DP,
 };

@@ -146,8 +146,11 @@ export function runMobileViewportFlow(session: BrowserSession, baseUrl: string):
       session.run(["set", "viewport", width, height]);
       openWorkbenchWithSample(session, baseUrl);
       session.eval("window.scrollTo(0, 0); 'top'");
-      for (const tab of ["2. Review", "3. Results & Checks"]) {
+      for (const tab of ["2. Review", "3. Results & Checks", "4. File"]) {
         session.clickButton(tab);
+        if (tab === "4. File") {
+          session.waitFn(`!!document.querySelector('[data-testid="sheet-view-wizard"]')`);
+        }
         session.eval("window.scrollTo(0, 0); 'top'");
         const layout = measure(session);
         const label = `${tab} at ${width}x${height}`;

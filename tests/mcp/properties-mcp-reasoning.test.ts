@@ -17,7 +17,7 @@ import { buildReturnProvenance, calculateReturn } from "../../src/tax/engine.js"
 import { analyzeReturnGaps, form1040LineLabels } from "../../src/tax/index.js";
 import { appendMinimalXref } from "../helpers/hardening-harness.js";
 
-type Change = { scope?: string; form?: string; line?: string; field?: string; code?: string; deltaCents: number };
+type Change = { scope?: string; form?: string; line?: string; beforeLine?: string; field?: string; code?: string; deltaCents: number };
 type Diff = {
   federal: Change[];
   states: Array<{ code: string; presence: string; changes: Change[] }>;
@@ -40,7 +40,7 @@ function diff(before: unknown, after: unknown): Diff {
   return ok<Diff>(dispatchReasoningTool("taxharness_diff_returns", { before: { input: before }, after: { input: after } }));
 }
 
-const years = fc.constantFrom(2023, 2024, 2025);
+const years = fc.constantFrom(2023, 2024, 2025, 2026);
 const returnInput = fc
   .record({
     taxYear: years,
@@ -105,8 +105,9 @@ describe("taxharness_diff_returns algebra", () => {
       fc.property(returnInput, returnInput, (a, b) => {
         const forward = diff(a, b);
         const backward = diff(b, a);
-        const lineKey = (change: Change) => `${change.scope}|${change.form}|${change.line}`;
-        expect(keyed(backward.lines, lineKey)).toEqual(negate(keyed(forward.lines, lineKey)));
+        const forwardLineKey = (change: Change) => `${change.scope}|${change.form}|${change.beforeLine ?? change.line}->${change.line}`;
+        const backwardLineKey = (change: Change) => `${change.scope}|${change.form}|${change.line}->${change.beforeLine ?? change.line}`;
+        expect(keyed(backward.lines, backwardLineKey)).toEqual(negate(keyed(forward.lines, forwardLineKey)));
         expect(keyed(backward.federal, (change) => change.field!)).toEqual(negate(keyed(forward.federal, (change) => change.field!)));
         const stateDeltas = (d: Diff) =>
           new Map(d.states.flatMap((s) => s.changes.map((c) => [`${s.code}|${c.field}`, c.deltaCents] as const)));

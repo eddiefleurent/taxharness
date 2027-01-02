@@ -65,6 +65,7 @@ export function assembleFederalStateContext(values: {
   educationRefundableCreditCents: number;
   adoptionRefundableCreditCents: number;
   netPremiumTaxCreditCents: number;
+  foreignTaxCreditCents?: number;
   form6251?: Form6251Result;
   form8958?: Form8958Result;
 }): StateFederalContext {
@@ -220,6 +221,7 @@ export function assembleFederalStateContext(values: {
       federalIncomeTaxBeforeCreditsCents: values.federalIncomeTaxBeforeCreditsCents,
     }),
     federalIncomeTaxAfterCreditsCents,
+    schedule2Line5TaxCents: sumSafeCents([earlyDistributionPenaltyCents, values.adj.form1099Q?.totalAdditionalTaxCents ?? 0]),
     schedule2Line8TaxCents: sumSafeCents([
       earlyDistributionPenaltyCents,
       values.adj.form5329?.totalPartThreeTaxCents ?? 0,
@@ -372,6 +374,7 @@ export function assembleFederalStateContext(values: {
     educationRefundableCreditCents,
     adoptionRefundableCreditCents,
     netPremiumTaxCreditCents,
+    foreignTaxCreditCents: values.foreignTaxCreditCents ?? 0,
     ...(form2441 && {
       form2441EarnedIncomeLimitCents: form2441.earnedIncomeLimitCents,
       form2441CreditRatePercent: form2441.applicableRatePercent,

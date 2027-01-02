@@ -13,7 +13,7 @@ import {
   wholeDollarDigits as w,
 } from "./state-field-map-kit.js";
 
-export { HI_N11_CHECKBOXES, HI_N11_FIELDS, mapHiN11Fields } from "./hi-field-map.js";
+export { HI_N11_CHECKBOXES, HI_N11_FIELDS, hiN11AdditionsCents, mapHiN11Fields } from "./hi-field-map.js";
 
 export const AL_FORM40_FIELDS = {
   wagesIncome: "WAGESINC",

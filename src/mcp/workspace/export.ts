@@ -12,7 +12,7 @@ import { toolResult } from "../core/result.js";
 import { formatWriteError, validateLocalFilePath, writeBytesExclusive } from "../io/local-fs.js";
 import { loadWorkspaceState } from "./binding.js";
 import { evaluateWorkspaceInput } from "./eval.js";
-import { branchSidecarEntries } from "./extraction-review.js";
+import { detachedBranchSidecarEntries } from "./extraction-review.js";
 import { validationFailureExtra } from "./patch-diagnostics.js";
 import { loadEffectiveWorkspaceInput } from "./sidecar.js";
 
@@ -75,7 +75,7 @@ export async function exportWorkspaceSnapshot(args: Record<string, unknown>, roo
   const confirmations = serializeWorkspaceConfirmations(effective.confirmations);
   const submittedProvenance = carryForwardProvenance(loaded.loaded.record.submittedProvenance, data);
   const sidecar = effective.sidecar;
-  const ingestWarnings = branchSidecarEntries(sidecar, loaded.loaded).map(({ fileIndex, code, message }) => ({
+  const ingestWarnings = detachedBranchSidecarEntries(sidecar, loaded.loaded).map(({ fileIndex, code, message }) => ({
     ...(fileIndex !== undefined ? { fileIndex } : {}),
     ...(code !== undefined ? { code } : {}),
     message,

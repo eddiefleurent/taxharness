@@ -15,6 +15,7 @@ import type { StateFederalContext } from "../types.js";
 
 const AZ_CHARITABLE_INCREASE_PERCENT: Partial<Record<TaxYear, bigint>> = { 2022: 27n, 2023: 31n, 2024: 33n, 2025: 34n };
 const AZ_2026_STATE_LOCAL_TAX_LIMIT_CENTS = d(10_000);
+const AZ_2026_MFS_STATE_LOCAL_TAX_LIMIT_CENTS = d(5_000);
 
 interface AzDeductionFacts {
   agiCents: number;
@@ -30,7 +31,12 @@ function azStateAndLocalTaxesCents(input: TaxReturnInput, agiCents: number, math
     math.line(schedule.realEstateTaxesCents ?? 0),
     math.line(schedule.personalPropertyTaxesCents ?? 0),
   ]);
-  const limitCents = input.taxYear >= 2026 ? AZ_2026_STATE_LOCAL_TAX_LIMIT_CENTS : federalSaltCapCents(input, agiCents, math);
+  const limitCents =
+    input.taxYear >= 2026
+      ? input.filingStatus === "mfs"
+        ? AZ_2026_MFS_STATE_LOCAL_TAX_LIMIT_CENTS
+        : AZ_2026_STATE_LOCAL_TAX_LIMIT_CENTS
+      : federalSaltCapCents(input, agiCents, math);
   return Math.min(paidCents, limitCents);
 }
 

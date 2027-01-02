@@ -15,6 +15,7 @@ import { evalStateOstcEligibilityRow } from "./bun_sync_state_ostc_eligibility.j
 import { evalStateOstcCreditsRow, evalStateOstcDraftsRow, evalStateOstcSharesRow } from "./bun_sync_state_ostc_kernels.js";
 import { evalStateOwnRefundRow } from "./bun_sync_state_own_refund.js";
 import { evalStatePartYearMethodsRow } from "./bun_sync_state_part_year_methods.js";
+import { evalStatePreObbbaDependentCareRow } from "./bun_sync_state_pre_obbba_dependent_care.js";
 import { evalStatePtetOutOfStateRow, evalStatePtetSettlementRow } from "./bun_sync_state_ptet.js";
 import { evalStateReciprocityRow } from "./bun_sync_state_reciprocity.js";
 import { evalStateScheduleHelpersRow } from "./bun_sync_state_schedule_helpers.js";
@@ -26,6 +27,7 @@ export function runStateSync(extraForms) {
     stateCasualtyLoss: (extraForms.stateCasualtyLoss ?? []).map(evalStateCasualtyLossRow),
     stateCommunityProperty: (extraForms.stateCommunityProperty ?? []).map(evalStateCommunityPropertyRow),
     stateDependentCareBenefits: (extraForms.stateDependentCareBenefits ?? []).map(evalStateDependentCareBenefitsRow),
+    statePreObbbaDependentCare: (extraForms.statePreObbbaDependentCare ?? []).map(evalStatePreObbbaDependentCareRow),
     stateItemizedDeductions: (extraForms.stateItemizedDeductions ?? []).map(evalStateItemizedDeductionsRow),
     stateEstimatedPayments: (extraForms.stateEstimatedPayments ?? []).map(evalStateEstimatedPaymentsRow),
     stateWithholding: (extraForms.stateWithholding ?? []).map(evalStateWithholdingRow),

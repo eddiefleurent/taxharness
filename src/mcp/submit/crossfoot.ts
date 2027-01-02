@@ -7,6 +7,7 @@ import { reconcileNativeBrokerSales } from "../../pipeline/native-pdf/native-109
 import { collectNativePageWarnings } from "../../pipeline/native-pdf/native-page-warnings.js";
 import { nativeRecordIdentity } from "../../pipeline/native-pdf/native-pdf-records.js";
 import type { RecordLifecycles } from "../../pipeline/statement-lifecycle.js";
+import type { W2OwnerHints } from "../../pipeline/types.js";
 import { Box12EntrySchema, type CapitalLot } from "../../tax/core/schemas.js";
 import { printedWashSaleCents } from "../core/wash-sale-helpers.js";
 import { statementEvidenceOrder } from "./pages.js";
@@ -18,6 +19,7 @@ export function reconcileSubmittedPages(
   year: number,
   warnings: Finding[],
   lifecycles?: RecordLifecycles,
+  ownerHints?: W2OwnerHints,
 ) {
   const groups = new Map<string, { pageIndex: number; page: NormalizedPage }[]>();
   const original = new Set(lots);
@@ -60,7 +62,7 @@ export function reconcileSubmittedPages(
     groupDocumentIndex++;
     const first = group[0];
     if (first === undefined) continue;
-    const sales = reconcileNativeBrokerSales(statementEvidenceOrder(group, states), first.pageIndex, true);
+    const sales = reconcileNativeBrokerSales(statementEvidenceOrder(group, states), first.pageIndex, true, ownerHints);
     for (const { pageIndex, page } of group) {
       const state = states[pageIndex];
       if (state === undefined) continue;

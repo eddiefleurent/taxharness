@@ -17,6 +17,7 @@ export const GRADUATED_STATE_TARGETS: readonly { readonly rel: string; readonly 
   { rel: "src/tax/states/casualty-loss.ts", slice: ["extraForms.stateCasualtyLoss"] },
   { rel: "src/tax/states/community-property.ts", slice: ["extraForms.stateCommunityProperty"] },
   { rel: "src/tax/states/dependent-care-benefits.ts", slice: ["extraForms.stateDependentCareBenefits"] },
+  { rel: "src/tax/states/pre-obbba-dependent-care.ts", slice: ["extraForms.statePreObbbaDependentCare"] },
   { rel: "src/tax/states/itemized-deductions.ts", slice: ["extraForms.stateItemizedDeductions"] },
   { rel: "src/tax/states/estimated-payments.ts", slice: ["extraForms.stateEstimatedPayments"] },
   { rel: "src/tax/states/state-withholding.ts", slice: ["extraForms.stateWithholding"] },

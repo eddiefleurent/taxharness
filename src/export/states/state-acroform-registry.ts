@@ -4,7 +4,7 @@ import { isPriorityOfficialStateCode, type PriorityOfficialStateCode } from "../
 import type { BaseOfficialStateTemplateKey, CreditScheduleStateTemplateKey, OfficialStateTemplateKey } from "../acroform-manifest.js";
 import { mapAlForm40Fields, mapHiN11Fields } from "./al-hi-field-maps.js";
 import { mapAz140NrFields, mapAz140PyFields, mapMd505Fields } from "./az-md-pynr-field-maps.js";
-import { CA_540_S_RECONCILE_DESCRIPTOR, mapCaScheduleSFields } from "./ca-schedule-s-field-map.js";
+import { caScheduleSReconcileForYear, mapCaScheduleSFields } from "./ca-schedule-s-field-map.js";
 import { mapAz140Fields, mapCoDr0104Fields, mapInIt40Fields } from "./co-az-md-in-field-maps.js";
 import { mapDePitResFields, mapVtIn111Fields } from "./de-vt-field-maps.js";
 import { mapDcD40Fields, mapId40Fields, mapMtForm2Fields } from "./id-dc-mt-field-maps.js";
@@ -228,7 +228,7 @@ const creditSpec = (
 ): StateTemplateSpec => ({ key, label, optionalSchedule: "ostc", mapFields, reconcile });
 
 export const STATE_CREDIT_SCHEDULE_REGISTRY: Partial<Record<PriorityOfficialStateCode, StateAdapterResolver>> = {
-  CA: () => [creditSpec("ca_540_s", "CA Schedule S", mapCaScheduleSFields, CA_540_S_RECONCILE_DESCRIPTOR)],
+  CA: () => [creditSpec("ca_540_s", "CA Schedule S", mapCaScheduleSFields, caScheduleSReconcileForYear(2025))],
   NY: () => [creditSpec("ny_it112r", "NY Form IT-112-R", mapNyIt112rFields, NY_IT112R_RECONCILE_DESCRIPTOR)],
 };
 

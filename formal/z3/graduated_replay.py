@@ -1,4 +1,4 @@
-"""Compare production Bun replay rows against independent proof-side expectations."""
+"""Shared Bun replay helper for graduated formal verification modules."""
 
 from __future__ import annotations
 
@@ -10,10 +10,20 @@ from pathlib import Path
 from common import ROOT, CheckError
 
 
-def replay_bun_cases(runner: Path, cases: list[dict], expected_fn: Callable[[dict], dict], label: str) -> None:
+def replay_bun_cases(
+    runner: Path,
+    cases: list[dict],
+    expected_fn: Callable[[dict], dict],
+    label: str,
+) -> None:
     try:
         completed = subprocess.run(
-            ["bun", str(runner)], input=json.dumps(cases), cwd=ROOT, capture_output=True, text=True, timeout=120,
+            ["bun", str(runner)],
+            input=json.dumps(cases),
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            timeout=120,
         )
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise CheckError(3, f"{label} Bun replay failed: {exc}") from exc

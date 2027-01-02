@@ -10,7 +10,7 @@ import { HI_N15_FIELDS, ID_43_FIELDS } from "./pynr-hi-id-field-maps.js";
 import { OR_40N_FIELDS, OR_40P_FIELDS } from "./pynr-or-field-maps.js";
 import { CO_DR0104PN_FIELDS } from "./pynr-pa-co-or-field-maps.js";
 import { RI_1040NR_FIELDS } from "./pynr-ri-field-map.js";
-import { WI_1NPR_FIELDS } from "./pynr-wi-mn-ut-field-maps.js";
+import { MN_M1NR_FIELDS, WI_1NPR_FIELDS } from "./pynr-wi-mn-ut-field-maps.js";
 import { stateLineCents } from "./state-field-map-kit.js";
 import type { StateArithmeticReconcileCheck, StateFieldRef } from "./state-pdf-plan.js";
 import { MA_FORM1_NRPY_FIELDS, NJ_1040NR_FIELDS } from "./state-pynr-field-maps.js";
@@ -168,6 +168,23 @@ const PYNR_BALANCE_CHECKS: Partial<Record<BaseOfficialStateTemplateKey, readonly
       pair(MD_505_FIELDS.refundDollars53, MD_505_FIELDS.refundCents53),
       pair(MD_505_FIELDS.totalDueDollars55, MD_505_FIELDS.totalDueCents55),
     ),
+  ],
+  mn_m1nr: [
+    {
+      label: "mn_m1nr_col_a_total",
+      add: [MN_M1NR_FIELDS.otherIncomeA, MN_M1NR_FIELDS.bondInterestA],
+      equals: MN_M1NR_FIELDS.totalIncomeA,
+      toleranceCents: 100,
+    },
+    {
+      label: "mn_m1nr_worldwide_agi",
+      add: [MN_M1NR_FIELDS.totalIncomeA],
+      subtract: [MN_M1NR_FIELDS.totalAdjustmentsA],
+      equals: MN_M1NR_FIELDS.worldwideAgi,
+      clampMinZero: true,
+      toleranceCents: 100,
+      when: (_i, _s, r) => r.federal.agiCents >= 0,
+    },
   ],
   ms_80205: [
     pynrBal(MS_80205_FIELDS.totalPayments30, MS_80205_FIELDS.totalTaxDue25, MS_80205_FIELDS.refund35, MS_80205_FIELDS.totalDue38),
