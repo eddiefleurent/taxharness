@@ -3,7 +3,7 @@ import { sumSafeCents } from "./core/money.js";
 import type { FilingStatus } from "./core/schemas.js";
 import { scheduleTwoPartTwoTaxCents } from "./family-filing-readiness.js";
 import { form1040BalanceLines, form1040Line1aCents } from "./form-1040-balance.js";
-import { scheduleOneADeductionsCents } from "./obbb-deductions.js";
+import { nonItemizerCharitableDeductionCents, scheduleOneADeductionsCents } from "./obbb-deductions.js";
 import type { TaxCalculationResult } from "./results.js";
 
 export type TaxReturnResult = TaxCalculationResult;
@@ -19,6 +19,7 @@ export interface Filed1040Lines {
   line10AdjustmentsCents?: number;
   line11AgiCents?: number;
   line12DeductionCents?: number;
+  line12fNonItemizerCharitableCents?: number;
   line13QbiDeductionCents?: number;
   line13ScheduleOneADeductionCents?: number;
   line15TaxableIncomeCents?: number;
@@ -103,6 +104,16 @@ export function form1040CrossCheckLineSpecs(taxYear: number): readonly LineSpec[
     label: "Qualified business income deduction",
     taxharness: (f) => f.qbiDeductionCents,
   };
+  const line12f: readonly LineSpec[] = labels.nonItemizerCharitable
+    ? [
+        {
+          key: "line12fNonItemizerCharitableCents",
+          line: labels.nonItemizerCharitable,
+          label: "Charitable contributions deduction for non-itemizers",
+          taxharness: nonItemizerCharitableDeductionCents,
+        },
+      ]
+    : [];
   const line13 = taxYear >= 2025 ? [qbi, scheduleOneA].sort((a, b) => a.line.localeCompare(b.line)) : [qbi];
   return [
     { key: "line1aWagesCents", line: "1a", label: "W-2 box 1 wages", taxharness: form1040Line1aCents },
@@ -132,6 +143,7 @@ export function form1040CrossCheckLineSpecs(taxYear: number): readonly LineSpec[
       label: "Standard or itemized deduction",
       taxharness: (f) => f.deductionCents,
     },
+    ...line12f,
     ...line13,
     { key: "line15TaxableIncomeCents", line: "15", label: "Taxable income", taxharness: (f) => f.taxableIncomeCents },
     { key: "line16TaxCents", line: "16", label: "Tax", taxharness: (f) => f.incomeTaxCents },
