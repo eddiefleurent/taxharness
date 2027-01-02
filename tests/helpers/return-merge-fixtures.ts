@@ -305,8 +305,53 @@ export function oracleApplyCarryforwards(
   }
   const hasLedger = (l: TaxReturnInputDraft["carryoverLedger"]) =>
     l !== undefined && (l.entries.length > 0 || l.expectedDocuments.length > 0 || l.warnings.length > 0);
-  if (!hasLedger(existing.carryoverLedger) && hasLedger(incoming.carryoverLedger)) target.carryoverLedger = incoming.carryoverLedger;
-  if ((existing.foreignTaxCreditVintages?.length ?? 0) === 0 && (incoming.foreignTaxCreditVintages?.length ?? 0) > 0) {
-    target.foreignTaxCreditVintages = [...(incoming.foreignTaxCreditVintages ?? [])];
+  if (!hasLedger(existing.carryoverLedger) && hasLedger(incoming.carryoverLedger)) {
+    target.carryoverLedger = incoming.carryoverLedger;
+  } else if (
+    hasLedger(existing.carryoverLedger) &&
+    hasLedger(incoming.carryoverLedger) &&
+    existing.carryoverLedger !== undefined &&
+    incoming.carryoverLedger !== undefined &&
+    existing.carryoverLedger.sourceYear === incoming.carryoverLedger.sourceYear
+  ) {
+    const rowKey = (e: NonNullable<TaxReturnInputDraft["carryoverLedger"]>["entries"][number]) =>
+      `${e.kind}|${e.originYear}|${e.source ?? ""}|${e.lossCategory ?? ""}|${e.wash?.acquisitionId ?? ""}|${e.wash?.lossLotId ?? ""}`;
+    const existingKeys = new Set(existing.carryoverLedger.entries.map(rowKey));
+    const entries = [...existing.carryoverLedger.entries];
+    for (const entry of incoming.carryoverLedger.entries) {
+      if (!existingKeys.has(rowKey(entry))) entries.push(entry);
+    }
+    const docKeys = new Set(existing.carryoverLedger.expectedDocuments.map((d) => `${d.form}|${d.issuer.trim()}`));
+    const expectedDocuments = [...existing.carryoverLedger.expectedDocuments];
+    for (const doc of incoming.carryoverLedger.expectedDocuments) {
+      const k = `${doc.form}|${doc.issuer.trim()}`;
+      if (!docKeys.has(k)) {
+        docKeys.add(k);
+        expectedDocuments.push(doc);
+      }
+    }
+    const warningSet = new Set(existing.carryoverLedger.warnings);
+    const warnings = [...existing.carryoverLedger.warnings];
+    for (const w of incoming.carryoverLedger.warnings) {
+      if (!warningSet.has(w)) {
+        warningSet.add(w);
+        warnings.push(w);
+      }
+    }
+    target.carryoverLedger = { ...existing.carryoverLedger, entries, expectedDocuments, warnings };
+  }
+  const existingVintages = existing.foreignTaxCreditVintages ?? [];
+  const incomingVintages = incoming.foreignTaxCreditVintages ?? [];
+  if (incomingVintages.length > 0) {
+    if (existingVintages.length === 0) {
+      target.foreignTaxCreditVintages = [...incomingVintages];
+    } else {
+      const vintageKeys = new Set(existingVintages.map((v) => `${v.basket}|${v.taxYear}`));
+      const mergedVintages = [...existingVintages];
+      for (const v of incomingVintages) {
+        if (!vintageKeys.has(`${v.basket}|${v.taxYear}`)) mergedVintages.push(v);
+      }
+      target.foreignTaxCreditVintages = mergedVintages;
+    }
   }
 }
