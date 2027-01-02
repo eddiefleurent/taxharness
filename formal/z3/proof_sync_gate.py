@@ -60,7 +60,7 @@ def _norm(path: str) -> str:
 
 def _is_anchor_def(path: str) -> bool:
     name = Path(path).name
-    return name.startswith("anchor_definitions") or name == "state_anchor_definitions.py"
+    return name.startswith("anchor_definitions") or name.startswith("state_anchor_definitions")
 
 
 def _is_valid_z3_update(path: str) -> bool:

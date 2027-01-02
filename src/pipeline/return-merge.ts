@@ -41,7 +41,7 @@ import {
 } from "./dedupe.js";
 import { mergeDraftForm1095AsAndForm8962, reconcilePatchedForm1095As } from "./dedupe-form1095a.js";
 import { type KindMergeResult, mergeRecordsWithUniqueIds, uniqueId } from "./dedupe-record-merge.js";
-import { reconcileCrossBatchKind, withCorrectedDedupKey } from "./draft-lifecycle-merge.js";
+import { extractRecordIdentity, reconcileCrossBatchKind, withCorrectedDedupKey } from "./draft-lifecycle-merge.js";
 import { mergeCarryforwardFields, mergeDraftIso, mergeFileKeys, mergeSpecialFormFields } from "./return-merge-schedule-a.js";
 import { mergeBatchScheduleA } from "./schedule-a-merge.js";
 import { mergeScheduleK1Records } from "./schedule-k1-merge.js";
@@ -176,6 +176,7 @@ export function mergeRecordKind<T>(
   return mergeRecordsWithUniqueIds(existing, incoming, keyOf ?? RECORD_KEYS[kind], {
     fallbackPrefix: kind,
     preserveIds: kind === "ssa1099s",
+    ...(kind === "capitalLots" || kind === "form1098s" ? {} : { identityOf: extractRecordIdentity }),
     ...rest,
   });
 }

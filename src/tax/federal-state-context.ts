@@ -24,6 +24,7 @@ import {
 import { form2555AgiItems } from "./form-2555.js";
 import type { Form6251Result } from "./form-6251.js";
 import { isIraDistribution, taxableAmountFor1099R } from "./form-8606.js";
+import { applyQcdScheduleAGuard } from "./qcd.js";
 import { ownerSep } from "./se-benefits.js";
 
 export function assembleFederalStateContext(values: {
@@ -232,7 +233,14 @@ export function assembleFederalStateContext(values: {
     federalNetInvestmentIncomeTaxCents: niitCents,
     deductionCents,
     usedItemizedDeduction: useItemized,
-    ...(values.stateScheduleA && { scheduleA: values.stateScheduleA }),
+    ...(values.stateScheduleA && {
+      scheduleA: {
+        ...values.stateScheduleA,
+        ...(input.scheduleA && {
+          enteredCharitableCashCents: applyQcdScheduleAGuard(input, values.adj.qcd, rentMath).input.scheduleA?.charitableCashCents,
+        }),
+      },
+    }),
     investmentInterestCents: values.investmentInterestCents ?? values.stateScheduleA?.investmentInterestCents,
     ...(values.charitableDeductionCents !== undefined && { charitableDeductionCents: values.charitableDeductionCents }),
     ...(values.casualtyAndDisasterLossCents !== undefined && { casualtyAndDisasterLossCents: values.casualtyAndDisasterLossCents }),

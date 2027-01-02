@@ -148,17 +148,13 @@ export function mergeStructuredIngest(
   const keptInts = new Set<unknown>(reconciledInts.keptIncoming);
   const keptDivs = new Set<unknown>(reconciledDivs.keptIncoming);
   const keptLots = new Set<unknown>(reconciledLots.keptIncoming);
-  const intsPartition = partitionIncoming(RECORD_KEYS.form1099Ints, rawBaseInts, sink.structured1099Ints);
-  const divsPartition = partitionIncoming(RECORD_KEYS.form1099Divs, rawBaseDivs, sink.structured1099Divs);
+  const baseIntKeys = new Set(rawBaseInts.map(RECORD_KEYS.form1099Ints));
+  const baseDivKeys = new Set(rawBaseDivs.map(RECORD_KEYS.form1099Divs));
   const lotsPartition = partitionIncoming(lotKeyOf, rawBaseLots, incomingLots, retainSupersedingLot);
-  const ints = {
-    kept: intsPartition.kept.filter((record) => keptInts.has(record)),
-    unmatched: intsPartition.unmatched.filter((record) => keptInts.has(record)),
-  };
-  const divs = {
-    kept: divsPartition.kept.filter((record) => keptDivs.has(record)),
-    unmatched: divsPartition.unmatched.filter((record) => keptDivs.has(record)),
-  };
+  const intsKept = sink.structured1099Ints.filter((record) => keptInts.has(record));
+  const divsKept = sink.structured1099Divs.filter((record) => keptDivs.has(record));
+  const ints = { kept: intsKept, unmatched: intsKept.filter((record) => !baseIntKeys.has(RECORD_KEYS.form1099Ints(record))) };
+  const divs = { kept: divsKept, unmatched: divsKept.filter((record) => !baseDivKeys.has(RECORD_KEYS.form1099Divs(record))) };
   const lots = {
     kept: lotsPartition.kept.filter((record) => keptLots.has(record)),
     unmatched: lotsPartition.unmatched.filter((record) => keptLots.has(record)),
