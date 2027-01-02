@@ -8,6 +8,8 @@ import state_casualty_loss
 import state_community_property
 import state_dependent_care_benefits
 import itemized_deductions_state
+import state_estimated_payments
+import state_withholding
 import state_own_refund
 import state_treasury_dividends
 import state_ptet_cases
@@ -21,6 +23,8 @@ STATE_SYNC_EVALUATORS = {
     "stateCommunityProperty": state_community_property.expected,
     "stateDependentCareBenefits": state_dependent_care_benefits.expected,
     "stateItemizedDeductions": itemized_deductions_state.expected,
+    "stateEstimatedPayments": state_estimated_payments.expected,
+    "stateWithholding": state_withholding.expected,
     "stateOwnRefund": state_own_refund.expected,
     "stateTreasuryDividends": state_treasury_dividends.expected,
     "statePtetSettlement": state_ptet_cases.settlement_expected,
@@ -41,6 +45,8 @@ STATE_SYNC_SPECS = (
     ("stateCommunityProperty", "state community property rows"),
     ("stateDependentCareBenefits", "state dependent care benefits rows"),
     ("stateItemizedDeductions", "state itemized deductions rows"),
+    ("stateEstimatedPayments", "state estimated payments rows across both modes"),
+    ("stateWithholding", "state withholding rows across both modes"),
     ("stateOwnRefund", "state own refund rows"),
     ("stateTreasuryDividends", "state treasury dividends rows"),
     ("statePtetSettlement", "state ptet settlement rows"),
@@ -63,6 +69,8 @@ def state_sync_cases() -> dict[str, list[dict]]:
         "stateCommunityProperty": state_community_property.cases(),
         "stateDependentCareBenefits": state_dependent_care_benefits.cases(),
         "stateItemizedDeductions": itemized_deductions_state.cases(),
+        "stateEstimatedPayments": state_estimated_payments.cases(),
+        "stateWithholding": state_withholding.cases(),
         "stateOwnRefund": state_own_refund.cases(),
         "stateTreasuryDividends": state_treasury_dividends.cases(),
         "statePtetSettlement": state_ptet_cases.settlement_cases(),

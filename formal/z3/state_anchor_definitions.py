@@ -311,6 +311,37 @@ STATE_OWN_REFUND_ANCHORS: dict[str, list[str]] = {
         "return totalCents > 0 ? math.applyRationalRate(taxableCents, BigInt(refundsOf(fromOtherStates)), BigInt(totalCents)) : 0;",
     ],
 }
+STATE_ESTIMATED_PAYMENTS_ANCHORS: dict[str, list[str]] = {
+    "src/tax/states/estimated-payments.ts": [
+        'const COMBINED_ESTIMATED_PAYMENT_STATES: ReadonlySet<FilingStateCode> = new Set(["CA", "NY"]);',
+        'const SUPPORTED_PRIOR_AND_EXTENSION_STATES: ReadonlySet<string> = new Set(["CA", "NY", "VA"]);',
+        'const SUPPORTED_USE_TAX_MAP_STATES: ReadonlySet<string> = new Set(["VA"]);',
+        "return sumSafeCents([input.statePriorYearAppliedCents?.[code] ?? 0, input.stateExtensionPaymentsCents?.[code] ?? 0]);",
+        'if (explicit === undefined && code === "NC") {',
+        "if (COMBINED_ESTIMATED_PAYMENT_STATES.has(code)) {",
+        "return line(enteredStateEstimatedPayments(input, code).cents);",
+        ".filter(([code, cents]) => cents > 0 && !active.has(code))",
+        "return new Set<string>(input.partYearStates ? input.partYearStates.map((entry) => entry.state) : [input.state]);",
+        "return SUPPORTED_PRIOR_AND_EXTENSION_STATES.has(code) && activeStateCodes(input).has(code);",
+        "if (isActive && supported.has(code)) continue;",
+        'const hasEvidence = input.w2s.some((w2) => (includesSpouse || w2.owner !== "spouse") && w2.state.trim().toUpperCase() === input.state);',
+    ],
+}
+STATE_WITHHOLDING_ANCHORS: dict[str, list[str]] = {
+    "src/tax/states/state-withholding.ts": [
+        'return input.filingStatus === "mfj" && input.qualifyingSurvivingSpouse !== true;',
+        'const target = code.trim().toUpperCase();',
+        'owner: miscOwner(f, input),',
+        "hasLotStateWithholding(lot)",
+        'if (!jointReturn && d.owner === "spouse") continue;',
+        "if (owner !== undefined && d.owner !== owner) continue;",
+        'if ((d.state ?? "").trim().toUpperCase() === target) {',
+        "if (extra.state.trim().toUpperCase() !== target) continue;",
+        '.filter((entry) => entry.kind === "w2")',
+        "w2.localWithholdingRows.filter((row) => row.state.trim().toUpperCase() === code).map((row) => row.withheldCents)",
+        '.filter((entry) => entry.kind !== "w2")',
+    ],
+}
 STATE_CASUALTY_LOSS_ANCHORS: dict[str, list[str]] = {
     "src/tax/states/casualty-loss.ts": [
         "const EVENT_FLOOR_CENTS = d(100);",

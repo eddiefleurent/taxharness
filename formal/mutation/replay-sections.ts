@@ -292,6 +292,8 @@ export const REPLAY_SECTION_ROOTS: Readonly<Record<string, readonly string[]>> =
   "extraForms.stateCommunityProperty": ["src/tax/states/community-property.ts", "src/tax/core/line-math.ts"],
   "extraForms.stateDependentCareBenefits": ["src/tax/states/dependent-care-benefits.ts", "src/tax/core/line-math.ts"],
   "extraForms.stateItemizedDeductions": ["src/tax/states/itemized-deductions.ts", "src/tax/core/line-math.ts"],
+  "extraForms.stateEstimatedPayments": ["src/tax/states/estimated-payments.ts", "src/tax/core/line-math.ts", "src/tax/states/ptet-settlement.ts"],
+  "extraForms.stateWithholding": ["src/tax/states/state-withholding.ts", "src/tax/core/line-math.ts"],
   "extraForms.stateOwnRefund": ["src/tax/states/own-state-refund.ts", "src/tax/core/line-math.ts"],
   "extraForms.stateTreasuryDividends": ["src/tax/states/treasury-dividends.ts", "src/tax/core/line-math.ts"],
   "extraForms.statePtetSettlement": ["src/tax/states/ptet-settlement.ts", "src/tax/core/line-math.ts"],
