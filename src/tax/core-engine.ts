@@ -266,6 +266,7 @@ export function calculateReturnWithState(
     educationRefundableCreditCents,
     adoptionRefundableCreditCents,
     netPremiumTaxCreditCents,
+    foreignTaxCreditCents: otherTaxesSection.foreignTaxCreditCents,
     form6251,
     form8958: form8958Eval?.result,
   });

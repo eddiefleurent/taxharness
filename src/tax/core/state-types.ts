@@ -85,6 +85,7 @@ export interface StateFederalContext {
   federalIncomeTaxCents: number;
   federalIncomeTaxBeforeCreditsCents?: number;
   federalIncomeTaxAfterCreditsCents: number;
+  schedule2Line5TaxCents?: number;
   schedule2Line8TaxCents?: number;
   federalNetInvestmentIncomeCents?: number;
   federalNetInvestmentIncomeTaxCents: number;
@@ -194,6 +195,7 @@ export interface StateFederalContext {
   educationRefundableCreditCents?: number;
   adoptionRefundableCreditCents?: number;
   netPremiumTaxCreditCents?: number;
+  foreignTaxCreditCents?: number;
   form2441EarnedIncomeLimitCents?: number;
   form2441CreditRatePercent?: number;
   form2441ExcludedEmployerBenefitsCents?: number;
