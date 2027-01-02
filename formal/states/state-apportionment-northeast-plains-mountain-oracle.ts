@@ -372,7 +372,7 @@ function verifyStateSpecificApportionmentCases(state: NortheastPlainsMountainSta
           ...base,
           partYearStates: [{ state: "CT", residency: "nonresident", stateSourceIncomeCents: sourceCents }],
         }));
-        assert.equal(row.taxableIncomeCents, bigLine(expectedAtSource.taxable, mode), `CT source>world taxable ${taxYear}/${mode}`);
+        assert.equal(row.taxableIncomeCents, expectedAtSource.taxable, `CT source>world taxable ${taxYear}/${mode}`);
         assert.equal(row.totalTaxCents, expectedAtSource.totalTax, `CT source>world tax ${taxYear}/${mode}`);
         assert.equal(hasWarningCode(row.warnings, "STATE_PART_YEAR_OUT_OF_STATE_LOSS_REVIEW"), true, `CT out-of-state loss warning ${taxYear}/${mode}`);
         checks++;

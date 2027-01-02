@@ -344,15 +344,7 @@ export const CT_STATE_MODULE: StateModule<"CT"> = {
     ]);
     const residentAmtCents = resident.state.lines.find((line) => line.line === "CT-6251")?.amountCents ?? 0;
     const baseApportionment = ratioOfTaxApportionment("CT", "Form CT-1040NR/PY", resident, ctAgiCents, math, undefined, (sourceCents) =>
-      calculateCtForAgi(
-        input,
-        federal,
-        math,
-        input.taxYear === 2026 ? math.line(sourceCents) : sourceCents,
-        subtractions,
-        ptetAddbackCents,
-        muni.outOfStateMuniInterestCents,
-      ),
+      calculateCtForAgi(input, federal, math, math.line(sourceCents), subtractions, ptetAddbackCents, muni.outOfStateMuniInterestCents),
     );
     return {
       ...resident,

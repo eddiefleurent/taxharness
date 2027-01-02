@@ -137,6 +137,8 @@ describe("TY2026 state publication boundaries", () => {
         partYearStates: [{ state: "CT", residency: "nonresident", stateSourceIncomeCents: Number(sourceCents) }],
       }).totalTaxCents;
     expect(tableTax(3_000_049n, "wholeDollar")).toBe(36_000);
+    expect(tableTax(9_000_049n, "wholeDollar")).toBe(437_400);
+    expect(tableTax(9_000_050n, "wholeDollar")).toBe(437_600);
     fc.assert(
       fc.property(fc.bigInt({ min: 1n, max: 99n }), (fractionalCents) => {
         const sourceCents = 3_000_000n + fractionalCents;
