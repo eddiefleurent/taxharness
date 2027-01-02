@@ -459,6 +459,71 @@ describe("IRS and state form checksum verification", () => {
     }
   });
 
+  it("fetches shared rolling ia_102 URL across 2025 mirror and 2026 live bytes without clobbering either year", () => {
+    const dir = mkdtempSync(join(tmpdir(), "fetch-ia102-shared-url-"));
+    try {
+      const stubDir = join(dir, "bin");
+      const scriptDir = join(dir, "scripts", "dev");
+      mkdirSync(stubDir, { recursive: true });
+      mkdirSync(scriptDir, { recursive: true });
+      copyFileSync(join(process.cwd(), "scripts/dev/fetch-forms.sh"), join(scriptDir, "fetch-forms.sh"));
+      copyFileSync(join(process.cwd(), "scripts/dev/fetch-state-urls.sh"), join(scriptDir, "fetch-state-urls.sh"));
+      copyFileSync(join(process.cwd(), "scripts/dev/fetch-browser-download.sh"), join(scriptDir, "fetch-browser-download.sh"));
+      copyFileSync(join(process.cwd(), "scripts/dev/verify-form-checksum.sh"), join(scriptDir, "verify-form-checksum.sh"));
+
+      const pdf2025 = "%PDF-1.7\n2025 ia 102 revision 41-171e\n";
+      const pdf2026 = "%PDF-1.7\n2026 ia 102 revision\n";
+      const hash2025 = createHash("sha256").update(pdf2025).digest("hex");
+      const hash2026 = createHash("sha256").update(pdf2026).digest("hex");
+      writeFileSync(join(scriptDir, "forms-2025.sha256"), `${hash2025}  states/ia_102.pdf\n`);
+      writeFileSync(join(scriptDir, "forms-2026.sha256"), `${hash2026}  states/ia_102.pdf\n`);
+      writeFileSync(join(dir, "ia_102-2025.pdf"), pdf2025);
+      writeFileSync(join(dir, "ia_102-2026.pdf"), pdf2026);
+
+      const url2025 = loadFormManifest(2025).downloads.ia_102?.url;
+      const url2026 = loadFormManifest(2026).downloads.ia_102?.url;
+      expect(url2025).toBe("https://revenue.iowa.gov/media/2785/download?inline=");
+      expect(url2026).toBe(url2025);
+
+      const bunStub = makeBunStub({ years: "2025\\n2026", stateAmendment: "ia_102" });
+      const curlStub = [
+        "#!/usr/bin/env bash",
+        'out=""',
+        'url=""',
+        'while [ "$#" -gt 0 ]; do case "$1" in -o) out="$2"; shift 2 ;; -A|-H|-w) shift 2 ;; http*) url="$1"; shift ;; *) shift ;; esac; done',
+        'case "$url" in',
+        '  *revenue.iowa.gov/media/2785/*) cp "$FETCH_TEST_DIR/ia_102-2026.pdf" "$out" ;;',
+        '  *github.com/*/releases/download/forms-2025-mirror/ia_102.pdf) cp "$FETCH_TEST_DIR/ia_102-2025.pdf" "$out" ;;',
+        "  *) exit 22 ;;",
+        "esac",
+        "",
+      ].join("\n");
+      const writeStub = (name: string, content: string) => writeFileSync(join(stubDir, name), content, { mode: 0o755 });
+      writeStub("bun", bunStub);
+      writeStub("curl", curlStub);
+      writeStub("gh", "#!/usr/bin/env bash\nexit 1\n");
+
+      const env = {
+        ...process.env,
+        PATH: `${stubDir}:${process.env.PATH ?? ""}`,
+        FETCH_TEST_DIR: dir,
+        REAL_BUN: realBun,
+        REAL_MANIFEST_CLI: realManifestCli,
+        GH_TOKEN: "",
+        GITHUB_TOKEN: "",
+        TAXHARNESS_FORMS_MIRROR_URL: "",
+      };
+      const run = spawnSync("bash", [join(scriptDir, "fetch-forms.sh")], { encoding: "utf8", env });
+      expect(run.status, run.stderr).toBe(0);
+      expect(run.stderr).toContain("Warning: checksum mismatch for states/ia_102.pdf");
+      expect(run.stdout).toContain("Falling back to pinned release mirror for states/ia_102.pdf");
+      expect(readFileSync(join(dir, "assets", "forms", "2025", "states", "ia_102.pdf"), "utf8")).toBe(pdf2025);
+      expect(readFileSync(join(dir, "assets", "forms", "2026", "states", "ia_102.pdf"), "utf8")).toBe(pdf2026);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("resolves multi-year local form directories and templates across assets and dist for 2025 and 2026", () => {
     const dir = mkdtempSync(join(tmpdir(), "multiyear-paths-"));
     try {
