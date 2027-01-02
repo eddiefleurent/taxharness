@@ -2,9 +2,10 @@ import { d } from "../../core/index.js";
 import type { LineMath } from "../../core/line-math.js";
 import { sumSafeCents } from "../../core/money.js";
 import type { TaxReturnInput } from "../../core/schemas.js";
-import { filerCount } from "../brackets.js";
+import { filerCount, taxableAfter } from "../brackets.js";
 import { isJointSpouseReturn } from "../joint-spouse.js";
-import { outOfStateMuniInterestCents } from "../muni-interest.js";
+import { stateMuniInterestSummary } from "../muni-interest.js";
+import { stateTreasuryDividendSummary } from "../treasury-dividends.js";
 import type { StateFederalContext } from "../types.js";
 import { njW2WagesCents } from "./nj-wages.js";
 
@@ -48,11 +49,15 @@ function njPensionCentsForOwner(federal: StateFederalContext, owner: Owner): num
 function njAttributedIncomeCents(input: TaxReturnInput, federal: StateFederalContext, owner: Owner, math: LineMath): number {
   const form1099Ints = input.form1099Ints.filter((form) => form.owner === owner);
   const form1099Divs = input.form1099Divs.filter((form) => form.owner === owner);
+  const muni = stateMuniInterestSummary({ ...input, form1099Ints, form1099Divs }, "NJ", math);
+  const treasuryDividends = stateTreasuryDividendSummary({ form1099Divs }, "NJ", 0);
   return sumSafeCents([
     ...input.w2s.filter((w2) => w2.owner === owner).map(njW2WagesCents),
-    ...form1099Ints.map((form) => form.box1InterestCents),
-    ...form1099Divs.map((form) => sumSafeCents([form.box1aOrdinaryDividendsCents, -form.usTreasuryDividendCents])),
-    outOfStateMuniInterestCents({ ...input, form1099Ints, form1099Divs }, "NJ", math),
+    math.line(sumSafeCents([...form1099Ints.map((form) => form.box1InterestCents), muni.taxableIntCents])),
+    taxableAfter(
+      math.line(sumSafeCents([...form1099Divs.map((form) => form.box1aOrdinaryDividendsCents), muni.taxableDivCents])),
+      math.line(treasuryDividends.deductibleDividendCents),
+    ),
     njPensionCentsForOwner(federal, owner),
   ]);
 }
