@@ -169,7 +169,13 @@ export const FEDERAL_BREAKS_WARNING_READINESS_POLICY = {
     confirmLabel: "Confirm as accurate",
     confirmedSummary: "Section 83(i) election timing reviewed",
   },
-  FORM_4952_ROYALTY_EXPENSES_COMBINED: { disposition: "advisory" },
+  FORM_4952_ROYALTY_EXPENSES_COMBINED: {
+    disposition: "confirmable",
+    manualStep:
+      "Remove any duplicated Schedule E portfolio royalty expenses or depletion from investmentExpensesCents for Form 4952 Line 5, or confirm that the combined expenses are distinct.",
+    confirmLabel: "Confirm as accurate",
+    confirmedSummary: "Form 4952 manual and Schedule E royalty expenses confirmed as distinct",
+  },
   FORM_8824_PROPERTY_TYPE_UNSPECIFIED: {
     disposition: "confirmable",
     manualStep:
@@ -177,7 +183,13 @@ export const FEDERAL_BREAKS_WARNING_READINESS_POLICY = {
     confirmLabel: "Confirm as investment property",
     confirmedSummary: "Form 8824 property type confirmed as investment property for Form 4952",
   },
-  NIIT_FORM_4797_BUSINESS_ATTRIBUTION_REVIEW: { disposition: "advisory" },
+  NIIT_FORM_4797_BUSINESS_ATTRIBUTION_REVIEW: {
+    disposition: "confirmable",
+    manualStep:
+      "Exclude any non-K-1 Form 4797 ordinary gain or loss attributable to an active non-trading trade or business from Form 8960 NIIT, or confirm that including the full amount on Form 8960 line 5a is accurate.",
+    confirmLabel: "Confirm as accurate",
+    confirmedSummary: "Form 4797 NIIT business attribution confirmed",
+  },
   QSBS_LEGACY_PRIOR_EXCLUDED_USED: {
     disposition: "confirmable",
     manualStep:
@@ -198,5 +210,26 @@ export const FEDERAL_BREAKS_WARNING_READINESS_POLICY = {
       "Review IRS Pub. 915 and IRC section 1341 repayment rules for negative SSA-1099 Box 5 net benefits (taxable Social Security is $0), or confirm that no additional repayment relief applies.",
     confirmLabel: "Confirm as accurate",
     confirmedSummary: "Negative SSA-1099 net benefits and IRC section 1341 rules reviewed",
+  },
+  FORM_1099R_EXCESS_RETURN_MISSING_BOX2A: {
+    disposition: "confirmable",
+    manualStep:
+      "Enter the taxable net income in Box 2a for each excess-contribution Form 1099-R with omitted Box 2a, or confirm that $0 taxable earnings is accurate.",
+    confirmLabel: "Confirm as accurate",
+    confirmedSummary: "Form 1099-R excess-contribution $0 taxable earnings confirmed",
+  },
+  FORM_2441_OVERLAPPING_DEEMED_MONTHS: {
+    disposition: "confirmable",
+    manualStep:
+      "Adjust primary and spouse student or disabled months on Form 2441 so overlapping months are not double-counted, or confirm the 12-month clamped deemed-income estimate.",
+    confirmLabel: "Confirm as accurate",
+    confirmedSummary: "Form 2441 clamped deemed earned-income months confirmed",
+  },
+  FORM_8396_SCHEDULE_A_MORTGAGE_INTEREST_MISSING: {
+    disposition: "confirmable",
+    manualStep:
+      "Enter your Form 1098 mortgage interest in scheduleA.mortgageInterestCents so Schedule A reflects the deductible balance after the Form 8396 reduction, or confirm that $0 Schedule A mortgage interest is accurate.",
+    confirmLabel: "Confirm as accurate",
+    confirmedSummary: "Schedule A $0 mortgage interest with Form 8396 confirmed",
   },
 } satisfies Record<string, WarningReadinessPolicy>;
