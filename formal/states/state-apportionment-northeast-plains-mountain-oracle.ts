@@ -367,7 +367,7 @@ function verifyStateSpecificApportionmentCases(state: NortheastPlainsMountainSta
           capitalLots: [{ id: "l", source: "1099-b", broker: "B", description: "Loss", term: "long", proceedsCents: 100_000, costBasisCents: 500_000 }],
         };
         const sourceCents = 9_000_049;
-        const expectedAtSource = oracleCtBaseline(taxYear === 2026 ? sourceCents : bigLine(sourceCents, mode), taxYear, "single", mode);
+        const expectedAtSource = oracleCtBaseline(bigLine(sourceCents, mode), taxYear, "single", mode);
         const row = requireFirstStateReturn(calculateReturn({
           ...base,
           partYearStates: [{ state: "CT", residency: "nonresident", stateSourceIncomeCents: sourceCents }],

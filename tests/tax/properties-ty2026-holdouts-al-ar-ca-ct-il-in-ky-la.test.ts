@@ -126,6 +126,26 @@ describe("TY2026 state publication boundaries", () => {
     );
   });
 
+  it("rounds substituted CT-source AGI before choosing a whole-dollar table row", () => {
+    const tableTax = (sourceCents: bigint, roundingMode: "wholeDollar" | "cents") =>
+      wages(sourceCents, {
+        state: "CT",
+        roundingMode,
+        capitalLots: [
+          { id: "l", source: "1099-b", broker: "B", description: "Loss", term: "long", proceedsCents: 100_000, costBasisCents: 500_000 },
+        ],
+        partYearStates: [{ state: "CT", residency: "nonresident", stateSourceIncomeCents: Number(sourceCents) }],
+      }).totalTaxCents;
+    expect(tableTax(3_000_049n, "wholeDollar")).toBe(36_000);
+    fc.assert(
+      fc.property(fc.bigInt({ min: 1n, max: 99n }), (fractionalCents) => {
+        const sourceCents = 3_000_000n + fractionalCents;
+        expect(tableTax(sourceCents, "wholeDollar")).toBe(fractionalCents < 50n ? 36_000 : 40_000);
+        expect(tableTax(sourceCents, "cents")).toBe(40_000);
+      }),
+    );
+  });
+
   it("has no CT table tax below the first taxable row and cites the TY2026 table", () => {
     const input = { taxYear: 2026, state: "CT", filingStatus: "single" } as const;
     expect(stateReceipt(wages(0n, input), input).citation).toContain("2026-income-tax-tables.pdf");
