@@ -21,6 +21,7 @@ import { applyPriorReturnSummaryToInput, type PriorYearReturnSummary } from "../
 import { mergeIngestBatch } from "../../src/ui/draft/return-merge.js";
 import { assertSupplementalConservation } from "../conservation/conservation-harness.js";
 import { assertConservationRegistryExhaustive } from "../conservation/conservation-registry.js";
+import { verifyDisjointCarryforwardBatchMerge } from "./carryforward-merge-checks.js";
 import { verifySubmitRecordMerge } from "./submit-record-merge.js";
 
 const ROOT = path.resolve(import.meta.dirname, "../..");
@@ -48,8 +49,8 @@ const RETURN_MERGE_SCHEDULE_A_ANCHORS = [
   "function mergeForm2210(",
   "export function mergeCarryforwardFields(",
   "const form2210 = mergeForm2210(existing.form2210, incoming.form2210);",
-  "if (hasCarryoverLedger(incoming.carryoverLedger) && !hasCarryoverLedger(existing.carryoverLedger)) {",
-  "if ((incoming.foreignTaxCreditVintages?.length ?? 0) > 0 && (existing.foreignTaxCreditVintages?.length ?? 0) === 0) {",
+  'const ledgerMerge = mergeCarryoverLedgers(existing.carryoverLedger, incoming.carryoverLedger, { policy: "keep_existing", reconcileAggregates: true, retainedScalars: effectiveDraft });',
+  'const vintageMerge = mergeForeignTaxCreditVintages(existing.foreignTaxCreditVintages, incoming.foreignTaxCreditVintages, { policy: "keep_existing", ...(effectiveTaxYear !== undefined ? { taxYear: effectiveTaxYear } : {}), existingScalars: effectiveDraft });',
   "export function extractCarryforwardDraft(raw: Readonly<Record<string, unknown>>): CarryforwardDraft {",
 ] as const;
 
@@ -374,6 +375,12 @@ function verifyCarryforwardAndIdempotency(): void {
   const twice = mergeIngestBatch(once, batch);
   assert(twice.stats.changed === false, "mergeIngestBatch re-ingest with 31 Schedule A + 11 carryforward fields was not idempotent");
   assert(twice.taxInput === once.taxInput, "mergeIngestBatch re-ingest did not preserve taxInput reference");
+  assert(
+    once.importWarnings.some((w) => w.filename === "Carryover Ledger") &&
+      once.importWarnings.some((w) => w.filename === "Foreign Tax Credit"),
+    "mergeIngestBatch did not surface advisory warnings for conflicting carryoverLedger and foreignTaxCreditVintages",
+  );
+  verifyDisjointCarryforwardBatchMerge();
 
   const summary: PriorYearReturnSummary = {
     source: "carryforward_json", filingStatus: "mfj", agiCents: 18_500_000, totalTaxCents: 999_999,

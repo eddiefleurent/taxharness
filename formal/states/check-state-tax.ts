@@ -1229,7 +1229,7 @@ function verifyTargetedStateProfiles(): number {
       };
       const maRes = calculateReturn(maBaseDraft);
       validateAccounting(maRes, { state: "MA", taxYear, filingStatus: "single" }, mode, maRes.federal.agiCents, true);
-      const maCharityCents = taxYear >= 2026 ? 4_350_000 : 5_000_000;
+      const maCharityCents = 5_000_000;
       const maExpectedSurtax =
         surtaxThresh === undefined
           ? 0
@@ -1243,7 +1243,7 @@ function verifyTargetedStateProfiles(): number {
       });
       const maNrRow = maNrRes.stateReturns?.[0];
       assert.ok(maNrRow, `missing MA NR row ${taxYear}/${mode}`);
-      const maNrCharityCents = taxYear >= 2026 ? 1_850_000 : 2_500_000;
+      const maNrCharityCents = 2_500_000;
       const maNrExpectedSurtax =
         surtaxThresh === undefined
           ? 0

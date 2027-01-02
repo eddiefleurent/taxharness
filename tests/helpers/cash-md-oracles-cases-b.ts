@@ -230,10 +230,10 @@ export const CASH_MD_ORACLE_CASES_B: readonly CashMdOracleCase[] = [
       taxableIncomeCents: d(8_403),
       totalTaxCents: 0,
       withholdingCents: d(1_826),
-      refundCents: d(4_464),
+      refundCents: d(4_424),
       amountOwedCents: 0,
     },
     mdStateGapReason:
-      "TaxHarness MD Form 502 models Form 502B dependent exemptions ($9,600 total) and MD EIC ($2,568 refundable), and omits child care subtraction Line 9 ($1,500) and local EIC ($2,095).",
+      "TaxHarness MD Form 502 models Form 502B dependent exemptions ($9,600 total) and MD EIC ($2,598 refundable), and omits child care subtraction Line 9 ($1,500) and local EIC ($2,095). Worksheet 21B does not refund the $40 care credit because pre-credit state tax exceeds it.",
   },
 ];
