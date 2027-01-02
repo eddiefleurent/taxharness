@@ -124,7 +124,7 @@ function randomResult(rng: SeededRng) {
 }
 
 function renderLine(line: string, cents: number, layout: number, label?: string): string {
-  const canonicalLine = line === "7a" ? "7" : line === "11a" ? "11" : line === "12e" ? "12" : line;
+  const canonicalLine = line === "7a" ? "7" : line === "11a" ? "11" : line === "12e" ? "12" : line === "24c" ? "24" : line;
   const wordingLine = label === undefined ? canonicalLine : label.startsWith("Schedule 1-A") ? "13b" : "13a";
   const wording = { text: IRS_WORDING[wordingLine]!.text.replace(wordingLine, canonicalLine), box: canonicalLine };
   const amount = dollars(cents);

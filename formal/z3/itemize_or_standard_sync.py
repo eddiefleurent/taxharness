@@ -157,7 +157,7 @@ def _schedule_1a(case: dict) -> tuple[dict | None, bool]:
     if not entered and not (senior and year >= 2025) and not (year >= 2026 and fallback):
         return None, False
     entered = entered or {}
-    gift = min(line(entered.get("nonItemizerCharitableCashCents", 0) or fallback, case["mode"]), rated(max(0, agi), 3, 5, case["mode"]))
+    gift = entered.get("nonItemizerCharitableCashCents", 0) or fallback
     result = obbb_deductions_expected({
         "tips": entered.get("qualifiedTipsCents", 0), "overtime": entered.get("qualifiedOvertimeCents", 0), "primaryAge65": entry.get("primaryAge", 0) >= 65, "spouseAge65": entry.get("spouseAge", 0) >= 65,
         "autoLoan": entered.get("qualifiedAutoLoanInterestCents", 0), "charity": gift, "agi": agi, "deductionUsed": "standard", "year": year, "status": status, "mode": case["mode"],

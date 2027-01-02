@@ -99,6 +99,7 @@ export function adoptNativeAttribution(
         ...(!hasConflictingAttribution && own.ownerFallback && !rich.ownerFallback ? { ownerFallback: false } : {}),
       });
       if (!hasConflictingAttribution) {
+        if (own.ownerFallback && !rich.ownerFallback && isNonNullObject(record)) delete record.ownerFallback;
         propagateOwnerFromDonor(donor.record, record, rich.ownerHint, recordOwners);
       }
       adopted.add(record);

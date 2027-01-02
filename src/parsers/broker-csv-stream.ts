@@ -1,31 +1,10 @@
-import type { CapitalLot } from "../tax/core/schemas.js";
 import { createAcquisitionCsvAccumulator } from "./acquisition-csv.js";
-import {
-  type ActiveSection,
-  type CapitalCsvResult,
-  type CapitalLotRowParser,
-  type CapitalRowsOptions,
-  createActiveSection,
-  inferDefaultSource,
-} from "./broker-csv-checks.js";
+import type { CapitalCsvResult, CapitalLotRowParser, CapitalRowsOptions } from "./broker-csv-checks.js";
 import { type ConsolidatedRetry, createConsolidated1099Detector, createConsolidatedCsvAccumulator } from "./broker-csv-consolidated.js";
 import { createIbkrCsvAccumulator, isIbkrMultiSectionRow } from "./broker-csv-ibkr.js";
-import {
-  type BrokerDialect,
-  columnsFor,
-  detectBrokerDialect,
-  isDigitalAssetBox,
-  isSplitGainsSummary,
-  normalizeHeader,
-  reportingBox,
-} from "./broker-dialects.js";
+import { createCsvPrescanner, createCsvSectionProcessor } from "./broker-csv-sections.js";
 import { type ReadCsvOptions, streamCsv } from "./csv-reader.js";
-import {
-  classifyIbkrDataDiscriminator,
-  createIbkrOrderScanner,
-  findIbkrAssetCategoryCol,
-  readIbkrAssetCategory,
-} from "./ibkr-cent-total.js";
+import { createIbkrOrderScanner } from "./ibkr-cent-total.js";
 
 interface CapitalCsvStreamCallbacks {
   isHeaderRow: (row: string[]) => boolean;
@@ -48,12 +27,7 @@ export function parseCapitalCsvStream(
   const format = { consolidated: false, ibkr: false };
   const consolidatedDetector = createConsolidated1099Detector();
   const ibkrOrders = createIbkrOrderScanner();
-  let headerIndex = -1;
-  let boxIndex = -1;
-  let discIndex = -1;
-  let assetCatIndex = -1;
-  let digital = false;
-  const ibkrOrderAssetCategories = new Set<string>();
+  const prescanner = createCsvPrescanner(callbacks.isHeaderRow);
   streamCsv(input, csvOptions, (row, index) => {
     if (format.consolidated) {
       ibkrOrders.onRow(row, index);
@@ -65,21 +39,8 @@ export function parseCapitalCsvStream(
     } else if (format.ibkr || isIbkrMultiSectionRow(row)) {
       format.ibkr = true;
       ibkrOrders.onRow(row, index);
-    } else if (headerIndex < 0) {
-      if (!callbacks.isHeaderRow(row)) return;
-      headerIndex = index;
-      boxIndex = columnsFor(row).box;
-      const normalizedHeaders = row.map(normalizeHeader);
-      discIndex = normalizedHeaders.indexOf("datadiscriminator");
-      assetCatIndex = findIbkrAssetCategoryCol(normalizedHeaders);
     } else {
-      if (boxIndex >= 0 && !digital) {
-        const box = reportingBox(row[boxIndex] ?? "");
-        digital = box !== undefined && isDigitalAssetBox(box);
-      }
-      if (discIndex >= 0 && classifyIbkrDataDiscriminator(row[discIndex] ?? "") === "order") {
-        ibkrOrderAssetCategories.add(readIbkrAssetCategory(row, assetCatIndex));
-      }
+      prescanner.onRow(row, index);
     }
   });
 
@@ -109,28 +70,15 @@ export function parseCapitalCsvStream(
 
   if (format.consolidated) return runConsolidatedPass();
   if (format.ibkr) return runIbkrPass();
-  if (headerIndex < 0) {
-    const acquisitions = createAcquisitionCsvAccumulator(broker, options);
+  const prescan = prescanner.result();
+  if (prescan.firstHeaderIndex < 0) {
+    const acquisitions = createAcquisitionCsvAccumulator(broker, options, filename);
     streamCsv(input, pass2CsvOptions, acquisitions.onRow);
     const parsed = acquisitions.finalize();
     if (parsed) return parsed;
     throw new Error(`${kind} missing required columns (description, proceeds, cost basis)`);
   }
-  let section: ActiveSection | undefined;
-  let dialect: BrokerDialect | undefined;
-  const capitalLots: CapitalLot[] = [];
-  const warnings: string[] = [];
-  const warned = new Set<ActiveSection>();
-  streamCsv(input, pass2CsvOptions, (row, index) => {
-    if (index === headerIndex) {
-      const cols = columnsFor(row);
-      if (isSplitGainsSummary(cols)) throw new Error(`${kind} contains position totals. Export the individual tax lots.`);
-      const source = options.source ?? (digital ? "crypto" : inferDefaultSource(cols, row, [], broker, filename, undefined));
-      section = createActiveSection(row, cols, broker, source, false, ibkrOrderAssetCategories, filename);
-      dialect = detectBrokerDialect(row, broker, filename);
-    } else if (section && row.some(Boolean)) {
-      callbacks.parseRow(row, index, section, broker, options, dialect === "ibkr", capitalLots, warnings, warned);
-    }
-  });
-  return { capitalLots, warnings, dialect };
+  const processor = createCsvSectionProcessor(broker, filename, options, callbacks.isHeaderRow, callbacks.parseRow, prescan);
+  streamCsv(input, pass2CsvOptions, (row, index) => processor.onRow(row, index));
+  return processor.finalize();
 }

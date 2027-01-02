@@ -1,4 +1,5 @@
 import { parseDate } from "../tax/index.js";
+import { namesMatch } from "./owner.js";
 import { EventCandidateIndex } from "./statement-event-index.js";
 import type { PageStatementMeta, StatementLifecycle } from "./types.js";
 
@@ -63,10 +64,11 @@ function tokenKind(token: string): string | null {
 
 function recipientsCompatible(left: string | null, right: string | null): boolean {
   if (left === null || right === null) return true;
+  if (left === right) return true;
   const leftKind = tokenKind(left);
   const rightKind = tokenKind(right);
-  if (leftKind !== null && rightKind !== null && leftKind !== rightKind) return true;
-  return left === right;
+  if (leftKind !== null || rightKind !== null) return leftKind !== null && rightKind !== null && leftKind !== rightKind;
+  return namesMatch(left, right);
 }
 
 const EXPLICIT_CONTINUATION_RE = /\(continued\)|\bcontinued\s+from\b|\bpart\s+(?:0*[2-9]\d*|0*[1-9]\d+)\s+of\b/i;
@@ -202,10 +204,25 @@ function ownerHintsCompatible(left: string | null | undefined, right: string | n
   return !left || !right || left === right;
 }
 
+function isJointUpgradeMatch(original: ScopeKey, corrected: ScopeKey): boolean {
+  return (
+    corrected.owner === "joint" &&
+    (original.owner === "primary" || original.owner === "spouse") &&
+    !original.ownerHint &&
+    original.account !== null &&
+    corrected.account !== null &&
+    accountsCompatible(original.account, corrected.account) &&
+    original.recipient !== null &&
+    corrected.recipient !== null &&
+    tokenKind(original.recipient) === tokenKind(corrected.recipient) &&
+    recipientsCompatible(original.recipient, corrected.recipient)
+  );
+}
+
 export function scopesCompatible(original: ScopeKey, corrected: ScopeKey): boolean {
   if (!original.party || !corrected.party || original.party !== corrected.party) return false;
   if (original.owner !== undefined && corrected.owner !== undefined && original.owner !== corrected.owner) {
-    return false;
+    return isJointUpgradeMatch(original, corrected);
   }
   return (
     accountsCompatible(original.account, corrected.account) &&
@@ -220,7 +237,8 @@ export function scopesStronglyMatch(original: ScopeKey, corrected: ScopeKey): bo
   const matchedRecipient =
     original.recipient !== null &&
     corrected.recipient !== null &&
-    original.recipient === corrected.recipient &&
+    tokenKind(original.recipient) === tokenKind(corrected.recipient) &&
+    recipientsCompatible(original.recipient, corrected.recipient) &&
     original.account === null &&
     corrected.account === null;
   return matchedAccount || matchedRecipient;

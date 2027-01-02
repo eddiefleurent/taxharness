@@ -17,8 +17,17 @@ INFRA_Z3_FILES: frozenset[str] = frozenset({
 
 # Only single-file tasks belong here; multi-file dispatchers are mapped per source below.
 TASK_PROOF_MODULES: dict[str, tuple[str, ...]] = {
+    "box14_ny": ("formal/z3/box14_ny.py",),
+    "capital_lot_withholding": ("formal/z3/capital_lot_withholding.py",),
+    "form_1040_lines": ("formal/z3/form_1040_lines.py",),
+    "info_return_totals": ("formal/z3/info_return_totals.py", "formal/z3/info_return_totals_cases.py"),
+    "param_indexing": ("formal/z3/param_indexing.py", "formal/z3/param_indexing_cases.py"),
+    "state_tier_zero": ("formal/z3/tier_zero.py",),
+    "w2_box12_evidence": ("formal/z3/w2_box12_evidence.py",),
     "federal_state_allocations": ("formal/z3/federal_state_allocations.py",),
     "form_1099r_helpers": ("formal/z3/form_1099r_helpers.py",),
+    "form_8962_helpers": ("formal/z3/form_8962_helpers.py",),
+    "health_giving_calculators": ("formal/z3/health_giving_calculators.py",),
     "w2_local_withholding": ("formal/z3/w2_local_withholding.py",),
     "form_1040_balance": ("formal/z3/form_1040_balance.py",),
     "form_8962_merge": ("formal/z3/form_8962_merge.py",),
@@ -204,6 +213,13 @@ SOURCE_PROOF_MODULES: dict[str, tuple[str, ...]] = {
 
 # Additional direct/extracted Bun sync runners that exercise a source module alongside its primary runner.
 SOURCE_RUNNERS: dict[str, tuple[str, ...]] = {
+    "src/tax/core/box14-ny.ts": ("formal/z3/bun_sync_graduated_c.js", "formal/z3/bun_sync_box14_ny.js"),
+    "src/tax/core/capital-lot-withholding.ts": ("formal/z3/bun_sync_graduated_c.js", "formal/z3/bun_sync_capital_lot_withholding.js"),
+    "src/tax/core/form-1040-lines.ts": ("formal/z3/bun_sync_graduated_c.js", "formal/z3/bun_sync_form_1040_lines.js"),
+    "src/tax/core/info-return-totals.ts": ("formal/z3/bun_sync_graduated_c.js", "formal/z3/bun_sync_info_return_totals.js"),
+    "src/tax/core/param-indexing.ts": ("formal/z3/bun_sync_graduated_c.js", "formal/z3/bun_sync_param_indexing.js"),
+    "src/tax/states/tier-zero.ts": ("formal/z3/bun_sync_graduated_c.js", "formal/z3/bun_sync_tier_zero.js"),
+    "src/tax/core/w2-box12-evidence.ts": ("formal/z3/bun_sync_graduated_c.js", "formal/z3/bun_sync_w2_box12_evidence.js"),
     "src/tax/capital-loss-special.ts": ("formal/z3/bun_sync_runner_capital_deferral.js",),
     "src/tax/carryover-ledger-entries.ts": ("formal/z3/bun_sync_carryover_ledger_entries.js",),
     "src/tax/carryover-ledger.ts": ("formal/z3/bun_sync_carryover_ledger.js",),

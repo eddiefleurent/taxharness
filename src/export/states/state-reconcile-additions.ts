@@ -5,7 +5,7 @@ import type { StateReturnResult } from "../../tax/states/client.js";
 import type { BaseOfficialStateTemplateKey } from "../acroform-manifest.js";
 import { AL_FORM40_FIELDS, HI_N11_FIELDS } from "./al-hi-field-maps.js";
 import { AZ_140_FIELDS, IN_IT40_FIELDS } from "./co-az-md-in-field-maps.js";
-import { ID_40_FIELDS } from "./id-dc-mt-field-maps.js";
+import { DC_D40_FIELDS, ID_40_FIELDS } from "./id-dc-mt-field-maps.js";
 import { GA_500_FIELDS, IL_1040_FIELDS, MI_1040_FIELDS, OH_IT1040_FIELDS } from "./il-pa-oh-ga-mi-field-maps.js";
 import { KS_K40_FIELDS } from "./ks-k40-fields.js";
 import { KY_740_FIELDS, LA_IT540_FIELDS } from "./la-ky-or-field-maps.js";
@@ -18,7 +18,7 @@ import { NE_1040N_FIELDS } from "./ne-ky-in-field-maps.js";
 import { NY_IT201_FIELDS } from "./ny-field-maps.js";
 import { OK_511_FIELDS } from "./ok-sc-wv-field-maps.js";
 import { OR_40_FIELDS } from "./or-field-map.js";
-import { muniAddbackCentsOf, stateLineCents } from "./state-field-map-kit.js";
+import { muniAddbackCentsOf, ptetAddbackCentsOf, stateLineCents } from "./state-field-map-kit.js";
 import { VA_760_FIELDS } from "./state-field-maps.js";
 import type { StateArithmeticReconcileCheck, StateFieldRef } from "./state-pdf-plan.js";
 import { UT_TC40_FIELDS } from "./ut-tc40-fields.js";
@@ -86,6 +86,24 @@ export const STATE_ADDITIONS_CHECKS: Partial<Record<BaseOfficialStateTemplateKey
       true,
     ),
     muniMin("az_muni_add", AZ_140_FIELDS.otherAdditions),
+  ],
+  dc_d40: [
+    {
+      label: "dc_additions",
+      add: [DC_D40_FIELDS.federalAgi, DC_D40_FIELDS.additionsFranchise, DC_D40_FIELDS.additionsOther],
+      equals: DC_D40_FIELDS.additionsTotal,
+      toleranceCents: 100,
+      when: () => true,
+    },
+    subCheck("dc_agi", [DC_D40_FIELDS.additionsTotal], [DC_D40_FIELDS.subtractionsTotal], DC_D40_FIELDS.dcAgi, () => true, true),
+    nonNeg("dc_subtractions", DC_D40_FIELDS.subtractionsTotal, () => true),
+    {
+      label: "dc_ptet_add",
+      add: [DC_D40_FIELDS.additionsOther],
+      minCents: (_i, s) => ptetAddbackCentsOf(s),
+      toleranceCents: 100,
+      when: (_i, s) => ptetAddbackCentsOf(s) > 0,
+    },
   ],
   ga_500: [addCheck("ga_agi", GA_500_FIELDS.federalAgi, GA_500_FIELDS.adjustments, GA_500_FIELDS.gaAgi)],
   hi_n11: [
@@ -306,6 +324,7 @@ export const STATE_ADDITIONS_CHECKS: Partial<Record<BaseOfficialStateTemplateKey
 export const STATE_FED_AGI_FIELDS: Partial<Record<BaseOfficialStateTemplateKey, string>> = {
   al_40: AL_FORM40_FIELDS.fedAgiPage2,
   az_140: AZ_140_FIELDS.federalAgi,
+  dc_d40: DC_D40_FIELDS.federalAgi,
   hi_n11: HI_N11_FIELDS.federalAgi,
   id_40: ID_40_FIELDS.federalAgi,
   ks_k40: KS_K40_FIELDS.fedAgi,

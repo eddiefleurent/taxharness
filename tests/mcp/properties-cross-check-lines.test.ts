@@ -49,7 +49,7 @@ function wageReturn(taxYear: 2024 | 2025 | 2026, boxes: number[], tipsCents = 0,
 const ACCEPTED_LINES = {
   2024: ["1a", "1z", "2b", "3a", "3b", "7", "9", "10", "11", "12", "13", "15", "16", "23", "24", "25d", "33", "34", "37", "38"],
   2025: ["1a", "1z", "2b", "3a", "3b", "7a", "9", "10", "11a", "12e", "13a", "13b", "15", "16", "23", "24", "25d", "33", "34", "37", "38"],
-  2026: ["1a", "1z", "2b", "3a", "3b", "7a", "9", "10", "11a", "12e", "13a", "13b", "15", "16", "23", "24", "25d", "33", "34", "37", "38"],
+  2026: ["1a", "1z", "2b", "3a", "3b", "7a", "9", "10", "11a", "12e", "13a", "13b", "15", "16", "23", "24c", "25d", "33", "34", "37", "38"],
 } as const;
 
 const years = fc.constantFrom(2024 as const, 2025 as const, 2026 as const);
@@ -101,9 +101,10 @@ describe("cross-check Form 1040 lines and compact rows", () => {
         };
         const rows = crossCheck({ input, includeAll: true, filedLines: {} }).rows;
         const amount = (line: string) => rows.find((row) => row.line === line)!.taxHarnessCents;
+        const totalTaxLine = taxYear >= 2026 ? "24c" : "24";
         expect(amount("23")).toBeGreaterThan(0);
-        expect(amount("23")).toBe(amount("24") - amount("16"));
-        expect(amount("37")).toBe(amount("24") - amount("33") + amount("38"));
+        expect(amount("23")).toBe(amount(totalTaxLine) - amount("16"));
+        expect(amount("37")).toBe(amount(totalTaxLine) - amount("33") + amount("38"));
       }),
       { numRuns: 20, seed: 2338 },
     );

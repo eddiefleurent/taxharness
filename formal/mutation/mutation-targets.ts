@@ -15,6 +15,12 @@ const EMPTY_RECORD = "static zero-valued result object factory";
 const ZOD_SCHEMA = "Zod input validation schema definition (no tax math)";
 
 export const MUTATION_TARGETS: readonly MutationTarget[] = [
+  { rel: "src/tax/core/box14-ny.ts", slice: ["extraForms.box14Ny"] },
+  { rel: "src/tax/core/capital-lot-withholding.ts", slice: ["extraForms.capitalLotWithholding"] },
+  { rel: "src/tax/core/form-1040-lines.ts", slice: ["extraForms.form1040Lines"] },
+  { rel: "src/tax/core/info-return-totals.ts", slice: ["extraForms.infoReturnTotals"] },
+  { rel: "src/tax/core/param-indexing.ts", slice: ["extraForms.paramIndexing"] },
+  { rel: "src/tax/core/w2-box12-evidence.ts", slice: ["extraForms.w2Box12Evidence"] },
   { rel: "src/ai/native-pdf/native-pdf-crossfoot.ts", slice: ["extraForms.saleIntervals", "extraForms.pipelineCrossfoot"] },
   { rel: "src/ai/native-pdf/native-pdf-statement.ts", slice: ["extraForms.brokerStatement"] },
   { rel: "src/pipeline/crossfoot.ts", slice: ["extraForms.boxReview", "extraForms.pipelineCrossfoot"] },
@@ -359,6 +365,8 @@ export const MUTATION_TARGETS: readonly MutationTarget[] = [
   { rel: "src/tax/core/safe-harbor-calculators.ts", slice: ["extraForms.safeHarborCalculators"] },
   { rel: "src/tax/core/section-501c18d.ts", slice: ["extraForms.section501c18d"] },
   { rel: "src/tax/core/form-1099r-helpers.ts", slice: ["extraForms.form1099rHelpers"] },
+  { rel: "src/tax/core/form-8962-helpers.ts", slice: ["extraForms.form8962Helpers"] },
+  { rel: "src/tax/core/health-giving-calculators.ts", slice: ["extraForms.healthGivingCalculators"] },
   { rel: "src/tax/core/w2-local-withholding.ts", slice: ["extraForms.w2LocalWithholding"] },
   { rel: "src/tax/form-1040-balance.ts", slice: ["extraForms.form1040Balance"] },
   { rel: "src/tax/form-8962-merge.ts", slice: ["extraForms.form8962Merge"] },

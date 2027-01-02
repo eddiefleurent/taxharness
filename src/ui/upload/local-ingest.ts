@@ -148,6 +148,7 @@ export async function runLocalDeterministicIngest(
   const pdfSources = new WeakMap<object, PdfSource>();
   const sink: StructuredImportSink = {
     capitalLots: [],
+    capitalAcquisitions: [],
     structured1099Ints: [],
     structured1099Divs: [],
     txfRecordCounts: new Map<string, number>(),
@@ -193,6 +194,7 @@ export async function runLocalDeterministicIngest(
   );
 
   assertCapitalLotLimit(sink.capitalLots);
+  assertCapitalLotLimit(sink.capitalAcquisitions ?? []);
   const incomingCarryforward = sink.carryforwardTaxInput ?? {};
   const { spouseForm8606: _nonJointSpouseBasis, ...nonJointCarryforward } = incomingCarryforward;
   const carryforwardFields = options.filingStatus === "mfj" ? incomingCarryforward : nonJointCarryforward;
@@ -210,6 +212,7 @@ export async function runLocalDeterministicIngest(
     form1099Necs: [],
     form1099Miscs: [],
     capitalLots: sink.capitalLots,
+    capitalAcquisitions: sink.capitalAcquisitions,
   });
   const result = await calculateReturnAsync(taxInput);
   signal?.throwIfAborted();

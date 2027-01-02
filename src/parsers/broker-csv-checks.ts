@@ -140,7 +140,7 @@ export function createActiveSection(
   };
 }
 
-const STOCK_DIALECTS = new Set(["fidelity", "schwab", "vanguard", "robinhood", "ibkr", "etrade"]);
+export const STOCK_DIALECTS = new Set(["fidelity", "schwab", "vanguard", "robinhood", "ibkr", "etrade"]);
 
 export function inferDefaultSource(
   cols: CapitalColumns,

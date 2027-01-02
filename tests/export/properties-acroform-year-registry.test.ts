@@ -567,6 +567,11 @@ describe("Unified tax-year AcroForm pipeline registry", () => {
 
           const report = secondOpinion(parsedInput, result, extracted.packet, calculateReturn);
           expect(report).toMatchObject({ compared: extracted.packet.lines.length, differences: 0, unresolved: 0 });
+          expect(report.rows.find((row) => row.form === "Form 1040" && row.line === "24c")).toMatchObject({
+            status: "match",
+            workspaceCents: round(f.totalTaxCents),
+            filedCents: round(f.totalTaxCents),
+          });
           for (const lineId of ["6", "11", "17b", "17c"]) {
             expect(report.rows.find((row) => row.form === "Schedule 2" && row.line === lineId)?.status).toBe("match");
           }

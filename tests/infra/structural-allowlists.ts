@@ -50,9 +50,11 @@ export const SHARED_UI = new Set(
     src/pipeline/lot-withholding-merge.ts
     src/pipeline/multi-account-summary-state.ts
     src/pipeline/multi-account-summary.ts
+    src/pipeline/owner.ts
     src/pipeline/partial-reads-index.ts
     src/pipeline/partial-reads.ts
     src/pipeline/return-merge-draft-helpers.ts
+    src/pipeline/return-merge-keys.ts
     src/pipeline/return-merge-schedule-a.ts
     src/pipeline/return-merge.ts
     src/pipeline/same-amount-flow-match.ts
@@ -61,6 +63,7 @@ export const SHARED_UI = new Set(
     src/pipeline/special-forms-assembly.ts
     src/pipeline/special-forms-merge.ts
     src/pipeline/statement-event-index.ts
+    src/pipeline/statement-lifecycle-buckets.ts
     src/pipeline/statement-lifecycle-index.ts
     src/pipeline/statement-lifecycle.ts
     src/pipeline/statement-scope.ts
@@ -68,6 +71,7 @@ export const SHARED_UI = new Set(
     src/pipeline/structured-digest.ts
     src/pipeline/structured-import.ts
     src/pipeline/triage-image-limits.ts
+    src/pipeline/w2-fallback-merge.ts
     src/redaction/diagnostic-catalog.ts
     src/redaction/normalize.ts
     src/security/document-format.ts
@@ -87,6 +91,7 @@ export const SHARED_UI = new Set(
     src/security/pdf-preflight.ts
     src/security/pdf-unlock.ts
     src/shared/acroform-years.ts
+    src/shared/execution-timestamp.ts
     src/workspace/carryforward.ts
     src/workspace/filed-archive-schema.ts
     src/workspace/import-sources.ts
@@ -219,7 +224,7 @@ const EXPOSED_ENTRIES: readonly [string, string][] = [
         provenance/home-sale-form-8949.ts
       `,
   ],
-  ["src/shared", "acroform-years.ts"],
+  ["src/shared", "acroform-years.ts execution-timestamp.ts"],
   [
     "src/tax/core",
     `
@@ -255,7 +260,9 @@ const EXPOSED_ENTRIES: readonly [string, string][] = [
         form-8889.ts
         box14-ny.ts
         form-8962.ts
+        form-8962-helpers.ts
         form-1099r-helpers.ts
+        health-giving-calculators.ts
         safe-harbor-calculators.ts
         section-501c18d.ts
         w2-box12-evidence.ts

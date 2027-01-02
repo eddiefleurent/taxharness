@@ -61,7 +61,7 @@ export const EQUIVALENT_MUTANTS_AST: Readonly<Record<string, EquivalenceEntry>> 
     mathEntry("Without a statutory adjustment the base state spread already carries the original payments adjustment, so the conditional spread can only repeat it."),
   [`${APPORTIONMENT_GAP}|<-><=#1`]: mathEntry("the only newly negated bigint is zero, and -0n equals 0n"),
   [`${APPORTIONMENT_GAP}|0n->1n#1`]: mathEntry("for a bigint, less than one differs from less than zero only at zero, and -0n equals 0n"),
-  [`${APPORTIONMENT_SUMMARY}|collectConfirmedOstcPtetStates|if (item.creditCents > 0 && (item.entityLevelPtetPaidCents ?? 0) > 0) claimedSources.add(item.otherState);|item.entityLevelPtetPaidCents ?? 0->item.entityLevelPtetPaidCents#1`]:
+  [`${APPORTIONMENT_SUMMARY}|collectConfirmedOstcPtetStates|if (item.creditCents > 0 && (treatment === "when_ostc_claimed" || (item.entityLevelPtetPaidCents ?? 0) > 0)) {|item.entityLevelPtetPaidCents ?? 0->item.entityLevelPtetPaidCents#1`]:
     mathEntry(UNDEF_GT_ZERO),
   [`${APPORTIONMENT_SUMMARY}|mergeApportionedStateWarnings|const excludedCodes = new Set(excludeResidentWarningCodes ?? []);|excludeResidentWarningCodes ?? []->excludeResidentWarningCodes#1`]:
     mathEntry("Set constructs the same empty set for undefined or null as for an empty array"),
