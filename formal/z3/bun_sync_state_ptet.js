@@ -190,6 +190,7 @@ function outOfState(vector) {
   const actual = {
     unscoped,
     outOfStateAddbackCents: res.outOfStateAddbackCents,
+    spouseOutOfStateAddbackCents: res.spouseOutOfStateAddbackCents,
     ostcOnlyA: res.ostcOnlyStates.includes(vector.sourceA) ? 1 : 0,
     ostcOnlyB: res.ostcOnlyStates.includes(vector.sourceB) ? 1 : 0,
     ostcOnlyCount: res.ostcOnlyStates.length,

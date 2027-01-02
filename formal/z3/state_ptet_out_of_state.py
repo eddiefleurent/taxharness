@@ -87,7 +87,8 @@ def _oos_ptet_model(
     k1_bp_l = _line_nonneg(k1_b_primary, mode)
 
     k1_in_amt = If(And(gate, BoolVal(mutant == "include_in_state_k1")), k1_in_l, IntVal(0))
-    k1_a_amt = If(elig_a, k1_ap_l + If(spouse_ok, k1_as_l, IntVal(0)), IntVal(0))
+    k1_a_spouse_amt = If(And(elig_a, spouse_ok), k1_as_l, IntVal(0))
+    k1_a_amt = If(elig_a, k1_ap_l, IntVal(0)) + k1_a_spouse_amt
     k1_b_amt = If(elig_b, k1_bp_l, IntVal(0))
 
     if mutant == "ignore_zero_k1_election":
@@ -108,6 +109,7 @@ def _oos_ptet_model(
     ostc_only_b = If(use_ostc_b, IntVal(1), IntVal(0))
     return dict(
         outOfStateAddbackCents=k1_in_amt + k1_a_amt + k1_b_amt + ostc_a_amt + ostc_b_amt,
+        spouseOutOfStateAddbackCents=k1_a_spouse_amt,
         ostcOnlyA=ostc_only_a,
         ostcOnlyB=ostc_only_b,
         ostcOnlyCount=ostc_only_a + ostc_only_b,
@@ -213,6 +215,9 @@ def prove_state_ptet_out_of_state() -> None:
         )
         upper_bound = And(
             m["outOfStateAddbackCents"] >= 0,
+            m["spouseOutOfStateAddbackCents"] >= 0,
+            m["spouseOutOfStateAddbackCents"] <= m["outOfStateAddbackCents"],
+            Implies(inc_spouse == 0, m["spouseOutOfStateAddbackCents"] == 0),
             m["outOfStateAddbackCents"] <= ap_l + as_l + bp_l + oa_l + ob_l,
             m["ostcOnlyCount"] == m["ostcOnlyA"] + m["ostcOnlyB"],
         )
@@ -340,9 +345,10 @@ def _oos_vectors() -> list[dict]:
         {**base, "state": "NY", "treatment": OOS_WHEN_OSTC, "ostcCreditability": OSTC_SIMILAR, "k1APrimaryCents": 210_050, "ostcBCents": 140_050, "confirmedA": False, "confirmedB": False},
         {**base, "state": "CO", "treatment": OOS_WHEN_OSTC, "ostcCreditability": OSTC_ALLOWED, "residency": "part_year", "k1APrimaryCents": 150_050, "ostcACents": 150_050, "ostcBCents": 95_050, "confirmedA": True, "confirmedB": True, "useHelper": False},
         {**base, "state": "MI", "treatment": OOS_NONE, "ostcCreditability": OSTC_DISALLOWED, "k1APrimaryCents": 200_050, "ostcBCents": 100_050, "confirmedA": True, "confirmedB": True},
+        {**base, "state": "NC", "treatment": OOS_NONE, "ostcCreditability": OSTC_ALLOWED, "k1APrimaryCents": 200_050, "confirmedA": True},
         {**base, "state": "DC", "taxYear": 2025, "treatment": OOS_NONE, "ostcCreditability": OSTC_DISALLOWED, "k1APrimaryCents": 200_050, "confirmedA": True},
-        {**base, "state": "DC", "taxYear": 2026, "treatment": OOS_WHEN_OSTC_CLAIMED, "ostcCreditability": OSTC_DISALLOWED, "k1APrimaryCents": 200_050, "k1BPrimaryCents": 120_050, "confirmedA": True, "confirmedB": False},
-        {**base, "state": "DC", "taxYear": 2026, "treatment": OOS_WHEN_OSTC_CLAIMED, "ostcCreditability": OSTC_DISALLOWED, "k1APrimaryCents": 200_050, "confirmedA": False, "confirmedB": False},
+        {**base, "state": "DC", "taxYear": 2026, "treatment": OOS_WHEN_OSTC_CLAIMED, "ostcCreditability": OSTC_DISALLOWED, "k1APrimaryCents": 200_050, "k1ASpouseCents": 150_050, "k1BPrimaryCents": 120_050, "confirmedA": True, "confirmedB": False},
+        {**base, "state": "DC", "taxYear": 2026, "treatment": OOS_WHEN_OSTC_CLAIMED, "ostcCreditability": OSTC_DISALLOWED, "k1APrimaryCents": 200_050, "k1ASpouseCents": 150_050, "confirmedA": False, "confirmedB": False},
         {**base, "state": "CA", "treatment": OOS_ALL, "ostcCreditability": OSTC_SIMILAR, "k1APrimaryPresent": True, "ostcACents": 50_000},
         {**base, "state": "CA", "treatment": OOS_ALL, "ostcCreditability": OSTC_SIMILAR, "filingStatus": "single", "k1ASpousePresent": True, "ostcACents": 50_000},
     )

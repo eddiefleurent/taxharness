@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { DC_D40_FIELDS, mapDcD40Fields } from "../../src/export/states/id-dc-mt-field-maps.js";
+import { planStatePdfExports, reconcileStateReadback } from "../../src/export/states/state-acroform-registry.js";
 import type { TaxReturnInputDraft } from "../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../src/tax/engine.js";
 import { stateReceipt } from "../../src/tax/state-receipt.js";
@@ -46,7 +48,7 @@ describe("DC TY2026 out-of-state PTET add-back edge cases", () => {
     }
   });
 
-  it("keeps zero PTET add-back for single-state TY2026 DC returns without OSTC, Form D-40B nonresidents, and Pass 2 OSTC rollback", () => {
+  it("keeps zero PTET add-back for single-state TY2026 DC returns without OSTC, Form D-40B nonresidents, and non-overlapping part-year returns", () => {
     const single = calculateReturn({
       taxYear: 2026,
       filingStatus: "single",
@@ -89,7 +91,7 @@ describe("DC TY2026 out-of-state PTET add-back edge cases", () => {
     expect(dcNr?.totalTaxCents).toBe(0);
     expect(dcNr?.outOfStatePtetAddbackCents).toBeUndefined();
 
-    const rollback = calculateReturn({
+    const nonOverlap = calculateReturn({
       taxYear: 2026,
       filingStatus: "single",
       roundingMode: "cents",
@@ -104,13 +106,147 @@ describe("DC TY2026 out-of-state PTET add-back edge cases", () => {
         },
       ],
       partYearStates: [
-        { state: "DC", residency: "part_year", stateSourceIncomeCents: 14_700_000 },
-        { state: "NY", residency: "part_year", stateSourceIncomeCents: 14_700_000 },
+        { state: "DC", residency: "part_year", stateSourceIncomeCents: 13_000_000 },
+        { state: "NY", residency: "part_year", stateSourceIncomeCents: 13_000_000 },
       ],
     });
-    const dcRollback = rollback.stateReturns?.find((r) => r.code === "DC");
-    expect(dcRollback?.otherStateTaxCreditCents).toBe(0);
-    expect(dcRollback?.outOfStatePtetAddbackCents).toBeUndefined();
-    expect(dcRollback?.lines.find((line) => line.line === "PTET-OOS-ADD")).toBeUndefined();
+    const dcNonOverlap = nonOverlap.stateReturns?.find((r) => r.code === "DC");
+    expect(dcNonOverlap?.otherStateTaxCreditCents).toBe(0);
+    expect(dcNonOverlap?.outOfStatePtetAddbackCents).toBeUndefined();
+    expect(dcNonOverlap?.lines.find((line) => line.line === "PTET-OOS-ADD")).toBeUndefined();
+  });
+
+  it("includes confirmed MD PTET add-back in part-year DC taxable income for both source-income and ratio inputs", () => {
+    const makePartYearDraft = (mdPtetCents: number, mode: "source" | "ratio"): TaxReturnInputDraft => ({
+      taxYear: 2026,
+      filingStatus: "single",
+      roundingMode: "cents",
+      state: "DC",
+      w2s: [{ id: "w1", owner: "primary", employer: "Capitol Co", state: "DC", box1WagesCents: 20_000_000, box2FedWithheldCents: 0 }],
+      k1s: [
+        {
+          entityName: "Chesapeake LP",
+          entityType: "P",
+          nonpassiveIncomeCents: 10_000_000,
+          ptetElections: mdPtetCents > 0 ? [{ state: "MD", entityPtetPaidCents: mdPtetCents, ownerCreditCents: 0 }] : [],
+        },
+      ],
+      partYearStates: [
+        {
+          state: "DC",
+          residency: "part_year",
+          residentDays: 182,
+          ...(mode === "source" ? { stateSourceIncomeCents: 14_700_000 } : { apportionmentRatio: 0.5 }),
+          otherStateCredits: [{ otherState: "MD", doubleTaxedIncomeCents: 10_000_000 }],
+        },
+        { state: "MD", residency: "nonresident", stateSourceIncomeCents: 10_000_000 },
+      ],
+    });
+
+    const sourceBase = calculateReturn(makePartYearDraft(0, "source")).stateReturns?.find((r) => r.code === "DC");
+    const sourceWith = calculateReturn(makePartYearDraft(1_000_000, "source")).stateReturns?.find((r) => r.code === "DC");
+    expect(sourceWith?.otherStateTaxCreditCents ?? 0).toBeGreaterThan(0);
+    expect((sourceWith?.taxableIncomeCents ?? 0) - (sourceBase?.taxableIncomeCents ?? 0)).toBe(1_000_000);
+    expect((sourceWith?.apportionedTaxBeforeCreditsCents ?? 0) - (sourceBase?.apportionedTaxBeforeCreditsCents ?? 0)).toBe(85_000);
+    expect(sourceWith?.lines.find((line) => line.line === "Line 8")?.amountCents).toBe(15_700_000);
+    expect(sourceWith?.lines.find((line) => line.line === "PTET-OOS-ADD")?.amountCents).toBe(1_000_000);
+    expect(sourceWith?.outOfStatePtetAddbackCents).toBe(1_000_000);
+
+    const ratioBase = calculateReturn(makePartYearDraft(0, "ratio")).stateReturns?.find((r) => r.code === "DC");
+    const ratioWith = calculateReturn(makePartYearDraft(1_000_000, "ratio")).stateReturns?.find((r) => r.code === "DC");
+    expect(ratioWith?.otherStateTaxCreditCents ?? 0).toBeGreaterThan(0);
+    expect((ratioWith?.taxableIncomeCents ?? 0) - (ratioBase?.taxableIncomeCents ?? 0)).toBe(500_000);
+    expect((ratioWith?.apportionedTaxBeforeCreditsCents ?? 0) - (ratioBase?.apportionedTaxBeforeCreditsCents ?? 0)).toBe(42_500);
+    expect(ratioWith?.lines.find((line) => line.line === "PTET-OOS-ADD")?.amountCents).toBe(500_000);
+    expect(ratioWith?.outOfStatePtetAddbackCents).toBe(500_000);
+  });
+
+  it("attributes spouse-owned MD PTET add-back to spouse in DC combined-separate calculation", () => {
+    const makeJointDraft = (owner: "primary" | "spouse", mdPtetCents: number): TaxReturnInputDraft => ({
+      taxYear: 2026,
+      filingStatus: "mfj",
+      roundingMode: "cents",
+      state: "DC",
+      w2s: [
+        { id: "w1", owner: "primary", employer: "Primary Co", state: "DC", box1WagesCents: 30_000_000, box2FedWithheldCents: 0 },
+        { id: "w2", owner: "spouse", employer: "Spouse Co", state: "DC", box1WagesCents: 16_000_000, box2FedWithheldCents: 0 },
+      ],
+      k1s: [
+        {
+          entityName: "Chesapeake LP",
+          entityType: "P",
+          owner,
+          nonpassiveIncomeCents: 5_000_000,
+          ptetElections: mdPtetCents > 0 ? [{ state: "MD", entityPtetPaidCents: mdPtetCents, ownerCreditCents: 0 }] : [],
+        },
+      ],
+      partYearStates: [
+        { state: "DC", residency: "full_year", otherStateCredits: [{ otherState: "MD", doubleTaxedIncomeCents: 5_000_000 }] },
+        { state: "MD", residency: "nonresident", stateSourceIncomeCents: 5_000_000 },
+      ],
+    });
+    const base = calculateReturn(makeJointDraft("spouse", 0)).stateReturns?.find((r) => r.code === "DC");
+    const spousePtet = calculateReturn(makeJointDraft("spouse", 1_000_000)).stateReturns?.find((r) => r.code === "DC");
+    const primaryPtet = calculateReturn(makeJointDraft("primary", 1_000_000)).stateReturns?.find((r) => r.code === "DC");
+    expect((spousePtet?.apportionedTaxBeforeCreditsCents ?? 0) - (base?.apportionedTaxBeforeCreditsCents ?? 0)).toBe(85_000);
+    expect((primaryPtet?.apportionedTaxBeforeCreditsCents ?? 0) - (base?.apportionedTaxBeforeCreditsCents ?? 0)).toBe(92_500);
+  });
+
+  it("wires full-year DC PTET add-back into Form D-40 Line 6/7/15/16 totals and reconciler", () => {
+    const draft: TaxReturnInputDraft = {
+      taxYear: 2026,
+      filingStatus: "single",
+      roundingMode: "cents",
+      state: "DC",
+      w2s: [{ id: "w1", owner: "primary", employer: "Capitol Co", state: "DC", box1WagesCents: 25_000_000, box2FedWithheldCents: 0 }],
+      k1s: [
+        {
+          entityName: "Chesapeake LP",
+          entityType: "P",
+          nonpassiveIncomeCents: 10_000_000,
+          ptetElections: [{ state: "MD", entityPtetPaidCents: 1_000_000, ownerCreditCents: 0 }],
+        },
+      ],
+      partYearStates: [
+        { state: "DC", residency: "full_year", otherStateCredits: [{ otherState: "MD", doubleTaxedIncomeCents: 10_000_000 }] },
+        { state: "MD", residency: "nonresident", stateSourceIncomeCents: 10_000_000 },
+      ],
+    };
+    const result = calculateReturn(draft);
+    const plan = planStatePdfExports(draft, result).find((p) => p.code === "DC");
+    const spec = plan?.specs[0];
+    expect(spec?.key).toBe("dc_d40");
+    if (!plan || !spec) return;
+    const mapped = mapDcD40Fields(draft, plan.stateReturn, result);
+    expect(mapped.text[DC_D40_FIELDS.federalAgi]).toBe("350000");
+    expect(mapped.text[DC_D40_FIELDS.additionsOther]).toBe("10000");
+    expect(mapped.text[DC_D40_FIELDS.additionsTotal]).toBe("360000");
+    expect(mapped.text[DC_D40_FIELDS.subtractionsTotal]).toBe("0");
+    expect(mapped.text[DC_D40_FIELDS.dcAgi]).toBe("360000");
+    expect(() =>
+      reconcileStateReadback(
+        spec,
+        { text: mapped.text, checkboxes: mapped.checkboxes, radios: mapped.radios ?? {}, warnings: mapped.warnings },
+        draft,
+        plan.stateReturn,
+        result,
+        plan.residency,
+      ),
+    ).not.toThrow();
+    expect(() =>
+      reconcileStateReadback(
+        spec,
+        {
+          text: { ...mapped.text, [DC_D40_FIELDS.additionsOther]: "0", [DC_D40_FIELDS.additionsTotal]: "350000" },
+          checkboxes: mapped.checkboxes,
+          radios: mapped.radios ?? {},
+          warnings: mapped.warnings,
+        },
+        draft,
+        plan.stateReturn,
+        result,
+        plan.residency,
+      ),
+    ).toThrow();
   });
 });

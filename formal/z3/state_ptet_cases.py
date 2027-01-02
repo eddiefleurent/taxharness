@@ -60,7 +60,7 @@ def out_cases():
 
 def out_expected(r):
     if r["kind"] == "missing":
-        return dict(owners=[], outOfStateAddbackCents=0, ostcOnlyStates=[])
+        return dict(owners=[], outOfStateAddbackCents=0, spouseOutOfStateAddbackCents=0, ostcOnlyStates=[])
     if r["kind"] == "balance":
         return balance_expected(r)
     if r["kind"] == "sources":
@@ -70,8 +70,9 @@ def out_expected(r):
         if parts:
             amounts = dict(OR=parts[0] or parts[1], WA=parts[2] or 0)
         paid = {k: line(v, r["mode"]) for k, v in amounts.items()}
-        total = sum(paid.values())+line(505, r["mode"])*joint if r["state"] == "CA" else 0
-        return dict(owners=eligible, outOfStateAddbackCents=total, ostcOnlyStates=sorted(k for k, v in paid.items() if v))
+        spouse = line(505, r["mode"])*joint if r["state"] == "CA" else 0
+        total = sum(paid.values())+spouse if r["state"] == "CA" else 0
+        return dict(owners=eligible, outOfStateAddbackCents=total, spouseOutOfStateAddbackCents=spouse, ostcOnlyStates=sorted(k for k, v in paid.items() if v))
     if r["kind"] != "lines":
         return oos._expected_oos(r) if r["kind"] == "oos" else oos._expected_reconcile(r)
     lines = r["lines"]

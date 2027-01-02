@@ -35,6 +35,7 @@ STATE_APPORTIONMENT_ANCHORS: dict[str, list[str]] = {
         "const freedRefundableCents = rawTotalTaxCents < 0 ? -rawTotalTaxCents : 0;",
         "row.statutory?.paymentsAdjustmentCents ?? state.paymentsAdjustmentCents ?? 0",
         "const statutoryPaymentsAdjustmentCents = postOstc.statutory?.paymentsAdjustmentCents;",
+        "const wiredAddback = postOstc.statutory?.ptetAddbackCents ?? appliedPtetAddbackFromState(state);",
         "Math.max(0, sumSafeCents([row.ptetCreditEligibleTaxCents, -otherStateTaxCreditCents]))",
         "refundOrOwedCents: sumSafeCents([settledReturn.refundCents, -settledReturn.amountOwedCents])",
         'stateReturns.find((r) => r.code === input.state) ?? stateReturns[0] ?? uncalculatedStateResult({ ...input, state: "none" }, federal)',

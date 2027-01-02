@@ -254,6 +254,7 @@ export interface StatutoryStateApportionment {
   ostcEligibleTaxCents?: number;
   ostcIncomeBaseCents?: number;
   barsOtherStateCredit?: boolean;
+  ptetAddbackCents?: number;
   ptetCreditEligibleTaxCents?: number;
   absorbedRefundableCreditsCents?: number;
   localTaxCents?: number;
