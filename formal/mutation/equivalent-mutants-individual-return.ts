@@ -147,4 +147,12 @@ export const EQUIVALENT_MUTANTS_INDIVIDUAL_RETURN: Readonly<Record<string, Equiv
     mathEntry("the flag is only tested for truth, and undefined is falsy like false"),
   ["src/tax/core/form-1099r-helpers.ts|taxableAmountFor1099R|isRothConversion: form.isRothConversion ?? false,|form.isRothConversion ?? false->form.isRothConversion#1"]:
     mathEntry("the flag is only tested for truth, and undefined is falsy like false"),
+  ["src/tax/core/form-8962-helpers.ts|applicableFigureBpsFor|if (fplPercent > 400) {|400->401#1"]:
+    mathEntry("for 400 < fplPercent <= 401, floor(fplPercent) is either 400 (which hits the last tier endBps) or 401 (which falls through to the same >=400 return)"),
+  ["src/tax/core/form-8962-helpers.ts|applicableFigureBpsFor|const lastTier = yearParams.tiers.at(-1);|1->2#1"]:
+    mathEntry("lastTier is only read when has400Cliff is true, and every shipped has400Cliff table has identical endBps on its final two tiers"),
+  ["src/tax/core/form-8962-helpers.ts|applicableFigureBpsFor|return yearParams.has400Cliff && lastTier ? lastTier.endBps : yearParams.atOrAbove400Bps;|&&->||#1"]:
+    mathEntry("every shipped table has non-empty tiers, and when has400Cliff is false lastTier.endBps equals atOrAbove400Bps"),
+  ["src/tax/core/form-8962-helpers.ts|applicableFigureBpsFor|const clamped = Math.max(0, Math.floor(fplPercent));|0->1#1"]:
+    mathEntry("the first tier in every shipped table is flat over [0, 133], so clamped 0 and clamped 1 return the identical startBps"),
 };

@@ -21,6 +21,11 @@ export function TopbarMenu({
   const closeMenu = () => {
     if (menuRef.current) menuRef.current.open = false;
   };
+  const closeAndFocusSummary = () => {
+    if (!menuRef.current?.open) return;
+    menuRef.current.open = false;
+    menuRef.current.querySelector("summary")?.focus();
+  };
   const act = (fn: () => void) => () => {
     closeMenu();
     fn();
@@ -32,7 +37,10 @@ export function TopbarMenu({
       className="topbar-menu"
       data-testid="topbar-menu"
       onKeyDown={(event) => {
-        if (event.key === "Escape") closeMenu();
+        if (event.key === "Escape") {
+          event.preventDefault();
+          closeAndFocusSummary();
+        }
       }}
     >
       <summary aria-label="More actions">⋯</summary>

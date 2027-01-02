@@ -28,24 +28,16 @@ from common import (
     prove,
 )
 
-# Out-of-state addback treatment: 0 = none, 1 = when_ostc_creditable, 2 = all_out_of_state
-OOS_NONE = 0
-OOS_WHEN_OSTC = 1
-OOS_ALL = 2
+# Out-of-state addback treatment: 0 = none, 1 = when_ostc_creditable, 2 = all_out_of_state, 3 = when_ostc_claimed
+OOS_NONE, OOS_WHEN_OSTC, OOS_ALL, OOS_WHEN_OSTC_CLAIMED = 0, 1, 2, 3
 
 # OSTC creditability: 0 = disallowed, 1 = substantially_similar, 2 = allowed
-OSTC_DISALLOWED = 0
-OSTC_SIMILAR = 1
-OSTC_ALLOWED = 2
+OSTC_DISALLOWED, OSTC_SIMILAR, OSTC_ALLOWED = 0, 1, 2
 
 OOS_REPLAY_MUTANTS = (
-    "skip_none_treatment",
-    "ignore_per_source_confirmed",
-    "allow_nonresident",
-    "double_count_ostc",
-    "include_spouse_nonjoint",
-    "include_in_state_k1",
-    "ignore_zero_k1_election",
+    "skip_none_treatment", "skip_claimed_treatment", "ignore_per_source_confirmed",
+    "allow_nonresident", "double_count_ostc", "include_spouse_nonjoint",
+    "include_in_state_k1", "ignore_zero_k1_election",
 )
 RECONCILE_MUTANTS = ("reconcile_drop_in_state_priority",)
 
@@ -71,12 +63,16 @@ def _oos_ptet_model(
 ):
     any_confirmed = Or(confirmed_a == 1, confirmed_b == 1)
     when_ostc_ok = any_confirmed if mutant == "skip_disallowed_gate" else And(ostc_cred != OSTC_DISALLOWED, any_confirmed)
+    when_claimed_ok = BoolVal(False) if mutant == "skip_claimed_treatment" else any_confirmed
     none_ok = BoolVal(True) if mutant == "skip_none_treatment" else BoolVal(False)
-    should_addback = If(treatment == OOS_ALL, BoolVal(True), If(treatment == OOS_WHEN_OSTC, when_ostc_ok, none_ok))
+    should_addback = If(
+        treatment == OOS_ALL, BoolVal(True),
+        If(treatment == OOS_WHEN_OSTC, when_ostc_ok, If(treatment == OOS_WHEN_OSTC_CLAIMED, when_claimed_ok, none_ok)),
+    )
     res_ok = BoolVal(True) if mutant == "allow_nonresident" else (is_resident == 1)
     gate = And(should_addback, res_ok)
 
-    req_confirmed = treatment == OOS_WHEN_OSTC
+    req_confirmed = Or(treatment == OOS_WHEN_OSTC, treatment == OOS_WHEN_OSTC_CLAIMED)
     if mutant == "ignore_per_source_confirmed":
         elig_a = gate
         elig_b = gate
@@ -91,7 +87,8 @@ def _oos_ptet_model(
     k1_bp_l = _line_nonneg(k1_b_primary, mode)
 
     k1_in_amt = If(And(gate, BoolVal(mutant == "include_in_state_k1")), k1_in_l, IntVal(0))
-    k1_a_amt = If(elig_a, k1_ap_l + If(spouse_ok, k1_as_l, IntVal(0)), IntVal(0))
+    k1_a_spouse_amt = If(And(elig_a, spouse_ok), k1_as_l, IntVal(0))
+    k1_a_amt = If(elig_a, k1_ap_l, IntVal(0)) + k1_a_spouse_amt
     k1_b_amt = If(elig_b, k1_bp_l, IntVal(0))
 
     if mutant == "ignore_zero_k1_election":
@@ -112,6 +109,7 @@ def _oos_ptet_model(
     ostc_only_b = If(use_ostc_b, IntVal(1), IntVal(0))
     return dict(
         outOfStateAddbackCents=k1_in_amt + k1_a_amt + k1_b_amt + ostc_a_amt + ostc_b_amt,
+        spouseOutOfStateAddbackCents=k1_a_spouse_amt,
         ostcOnlyA=ostc_only_a,
         ostcOnlyB=ostc_only_b,
         ostcOnlyCount=ostc_only_a + ostc_only_b,
@@ -154,7 +152,7 @@ def prove_state_ptet_out_of_state() -> None:
         "oos_ostc_a oos_ostc_b oos_conf_a oos_conf_b"
     )
     domain = [
-        Or(treatment == OOS_NONE, treatment == OOS_WHEN_OSTC, treatment == OOS_ALL),
+        Or(treatment == OOS_NONE, treatment == OOS_WHEN_OSTC, treatment == OOS_ALL, treatment == OOS_WHEN_OSTC_CLAIMED),
         Or(ostc_cred == OSTC_DISALLOWED, ostc_cred == OSTC_SIMILAR, ostc_cred == OSTC_ALLOWED),
         Or(is_res == 0, is_res == 1),
         Or(inc_spouse == 0, inc_spouse == 1),
@@ -188,7 +186,11 @@ def prove_state_ptet_out_of_state() -> None:
         nonres_zero = Implies(is_res == 0, zero_out)
         none_zero = Implies(treatment == OOS_NONE, zero_out)
         disallowed_zero = Implies(And(treatment == OOS_WHEN_OSTC, ostc_cred == OSTC_DISALLOWED), zero_out)
-        unconfirmed_zero = Implies(And(treatment == OOS_WHEN_OSTC, conf_a == 0, conf_b == 0), zero_out)
+        unconfirmed_zero = Implies(And(Or(treatment == OOS_WHEN_OSTC, treatment == OOS_WHEN_OSTC_CLAIMED), conf_a == 0, conf_b == 0), zero_out)
+        claimed_disallowed = Implies(
+            And(treatment == OOS_WHEN_OSTC_CLAIMED, ostc_cred == OSTC_DISALLOWED, is_res == 1, conf_a == 1, conf_b == 0, k1_ap > 0, k1_as == 0, ostc_a == 0),
+            m["outOfStateAddbackCents"] == ap_l,
+        )
         per_source_gate = Implies(
             And(treatment == OOS_WHEN_OSTC, ostc_cred != OSTC_DISALLOWED, is_res == 1, conf_a == 1, conf_b == 0),
             And(m["ostcOnlyB"] == 0, m["outOfStateAddbackCents"] <= ap_l + as_l + oa_l),
@@ -213,20 +215,15 @@ def prove_state_ptet_out_of_state() -> None:
         )
         upper_bound = And(
             m["outOfStateAddbackCents"] >= 0,
+            m["spouseOutOfStateAddbackCents"] >= 0,
+            m["spouseOutOfStateAddbackCents"] <= m["outOfStateAddbackCents"],
+            Implies(inc_spouse == 0, m["spouseOutOfStateAddbackCents"] == 0),
             m["outOfStateAddbackCents"] <= ap_l + as_l + bp_l + oa_l + ob_l,
             m["ostcOnlyCount"] == m["ostcOnlyA"] + m["ostcOnlyB"],
         )
         return And(
-            nonres_zero,
-            none_zero,
-            disallowed_zero,
-            unconfirmed_zero,
-            per_source_gate,
-            all_oos_unconditional,
-            dedupe_a,
-            spouse_filtered,
-            in_state_excluded,
-            upper_bound,
+            nonres_zero, none_zero, disallowed_zero, unconfirmed_zero, claimed_disallowed,
+            per_source_gate, all_oos_unconditional, dedupe_a, spouse_filtered, in_state_excluded, upper_bound,
         )
 
     for mode in ROUNDING_MODES:
@@ -235,6 +232,10 @@ def prove_state_ptet_out_of_state() -> None:
     expect_counterexample(
         "OOS PTET skips disallowed OSTC creditability gate",
         [*domain, treatment == OOS_WHEN_OSTC, ostc_cred == OSTC_DISALLOWED, is_res == 1, conf_a == 1, k1_ap > 0, Not(oos_law(_oos_ptet_model(*args, mutant="skip_disallowed_gate"), "cents"))],
+    )
+    expect_counterexample(
+        "OOS PTET skips when_ostc_claimed treatment for disallowed OSTC state",
+        [*domain, treatment == OOS_WHEN_OSTC_CLAIMED, ostc_cred == OSTC_DISALLOWED, is_res == 1, conf_a == 1, conf_b == 0, k1_ap > 0, k1_as == 0, ostc_a == 0, Not(oos_law(_oos_ptet_model(*args, mutant="skip_claimed_treatment"), "cents"))],
     )
     expect_counterexample(
         "OOS PTET ignores none addback treatment",
@@ -344,6 +345,10 @@ def _oos_vectors() -> list[dict]:
         {**base, "state": "NY", "treatment": OOS_WHEN_OSTC, "ostcCreditability": OSTC_SIMILAR, "k1APrimaryCents": 210_050, "ostcBCents": 140_050, "confirmedA": False, "confirmedB": False},
         {**base, "state": "CO", "treatment": OOS_WHEN_OSTC, "ostcCreditability": OSTC_ALLOWED, "residency": "part_year", "k1APrimaryCents": 150_050, "ostcACents": 150_050, "ostcBCents": 95_050, "confirmedA": True, "confirmedB": True, "useHelper": False},
         {**base, "state": "MI", "treatment": OOS_NONE, "ostcCreditability": OSTC_DISALLOWED, "k1APrimaryCents": 200_050, "ostcBCents": 100_050, "confirmedA": True, "confirmedB": True},
+        {**base, "state": "NC", "treatment": OOS_NONE, "ostcCreditability": OSTC_ALLOWED, "k1APrimaryCents": 200_050, "confirmedA": True},
+        {**base, "state": "DC", "taxYear": 2025, "treatment": OOS_NONE, "ostcCreditability": OSTC_DISALLOWED, "k1APrimaryCents": 200_050, "confirmedA": True},
+        {**base, "state": "DC", "taxYear": 2026, "treatment": OOS_WHEN_OSTC_CLAIMED, "ostcCreditability": OSTC_DISALLOWED, "k1APrimaryCents": 200_050, "k1ASpouseCents": 150_050, "k1BPrimaryCents": 120_050, "confirmedA": True, "confirmedB": False},
+        {**base, "state": "DC", "taxYear": 2026, "treatment": OOS_WHEN_OSTC_CLAIMED, "ostcCreditability": OSTC_DISALLOWED, "k1APrimaryCents": 200_050, "k1ASpouseCents": 150_050, "confirmedA": False, "confirmedB": False},
         {**base, "state": "CA", "treatment": OOS_ALL, "ostcCreditability": OSTC_SIMILAR, "k1APrimaryPresent": True, "ostcACents": 50_000},
         {**base, "state": "CA", "treatment": OOS_ALL, "ostcCreditability": OSTC_SIMILAR, "filingStatus": "single", "k1ASpousePresent": True, "ostcACents": 50_000},
     )

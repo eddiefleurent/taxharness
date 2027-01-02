@@ -9,12 +9,11 @@ import {
   apportionedCentsByRatio,
   apportionmentRatioOf,
   otherStateCreditCentsOf,
-  ptetAddbackCentsOf,
   stateLineCents,
   wholeDollarDigits,
 } from "./state-field-map-kit.js";
 import { ptetCreditExportAmounts } from "./state-ptet-export.js";
-import { wiExemptionCounts } from "./wi-mn-field-maps.js";
+import { mnM1AdditionsCents, wiExemptionCounts } from "./wi-mn-field-maps.js";
 
 export const WI_1NPR_FIELDS = {
   wagesA: "1a",
@@ -254,7 +253,7 @@ export function mapMnM1NrFields(
   const residentBonds = residency?.residency === "part_year" ? Math.min(mnAgi, apportionedCentsByRatio(bonds, ratio)) : 0;
   const nonresidentLoanInterest =
     residency?.residency === "nonresident" ? individualBreakAmounts(r.federal.individualBreaks).studentLoanInterestDeductionCents : 0;
-  const totalA = sumSafeCents([fedAgi, bonds, ptetAddbackCentsOf(s), nonresidentLoanInterest]);
+  const totalA = sumSafeCents([fedAgi, mnM1AdditionsCents(s), nonresidentLoanInterest]);
   const adjA = Math.max(0, sumSafeCents([totalA, -worldwideLine]));
   const adjB = Math.max(0, sumSafeCents([sourceLine, -mnAgi]));
   const totalB = sumSafeCents([mnAgi, adjB]);

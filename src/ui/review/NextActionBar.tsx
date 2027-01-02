@@ -13,6 +13,7 @@ interface NextActionBarProps {
   clueCount: number;
   isReviewTab: boolean;
   railOpen: boolean;
+  railId?: string;
   onAction: (action: NextAction) => void;
   onToggleGuidedReview: () => void;
   onConfirmWarning?: (code: string) => void;
@@ -27,6 +28,7 @@ export function NextActionBar({
   clueCount,
   isReviewTab,
   railOpen,
+  railId,
   onAction,
   onToggleGuidedReview,
   onConfirmWarning,
@@ -105,7 +107,14 @@ export function NextActionBar({
           </Button>
         )}
         {(queueItems.length > 0 || confirmedCount > 0) && (
-          <Button variant={guidedOpen ? "primary" : "secondary"} size="sm" data-testid="review-queue-toggle" onClick={onToggleGuidedReview}>
+          <Button
+            variant={guidedOpen ? "primary" : "secondary"}
+            size="sm"
+            data-testid="review-queue-toggle"
+            aria-expanded={guidedOpen}
+            aria-controls={guidedOpen && railId ? railId : undefined}
+            onClick={onToggleGuidedReview}
+          >
             {guidedOpen ? "Guided review open" : "Start guided review"}
           </Button>
         )}

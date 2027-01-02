@@ -60,7 +60,7 @@ def out_cases():
 
 def out_expected(r):
     if r["kind"] == "missing":
-        return dict(owners=[], outOfStateAddbackCents=0, ostcOnlyStates=[])
+        return dict(owners=[], outOfStateAddbackCents=0, spouseOutOfStateAddbackCents=0, ostcOnlyStates=[])
     if r["kind"] == "balance":
         return balance_expected(r)
     if r["kind"] == "sources":
@@ -70,8 +70,9 @@ def out_expected(r):
         if parts:
             amounts = dict(OR=parts[0] or parts[1], WA=parts[2] or 0)
         paid = {k: line(v, r["mode"]) for k, v in amounts.items()}
-        total = sum(paid.values())+line(505, r["mode"])*joint if r["state"] == "CA" else 0
-        return dict(owners=eligible, outOfStateAddbackCents=total, ostcOnlyStates=sorted(k for k, v in paid.items() if v))
+        spouse = line(505, r["mode"])*joint if r["state"] == "CA" else 0
+        total = sum(paid.values())+spouse if r["state"] == "CA" else 0
+        return dict(owners=eligible, outOfStateAddbackCents=total, spouseOutOfStateAddbackCents=spouse, ostcOnlyStates=sorted(k for k, v in paid.items() if v))
     if r["kind"] != "lines":
         return oos._expected_oos(r) if r["kind"] == "oos" else oos._expected_reconcile(r)
     lines = r["lines"]
@@ -94,6 +95,8 @@ def settlement_cases():
                                               (True, 2022, "full_year", "both"), (True, 2025, "nonresident", "agi"),
                                               (True, 2025, "part_year", "none")]:
             rows.append(dict(kind="summary", state=st, has=has, year=year, residency=residency, source=source))
+    for year in (2025, 2026):
+        rows.append(dict(kind="summary", state="DC", has=False, year=year, residency="full_year", source="none"))
     for st, year, confirm, many in [("CA", None, False, False), ("TX", 2025, False, False), ("CA", 2025, True, False),
                                      ("CA", 2025, False, True), ("HI", 2022, False, False), ("none", 2025, False, False)]:
         rows.append(dict(kind="scope", state=st, year=year, confirm=confirm, many=many))
@@ -121,14 +124,15 @@ def settlement_cases():
 
 def summary(r):
     state, source = r["state"], r["source"]
-    active = state != "TX" and (state != "HI" or r["year"] >= 2023)
+    active = state not in ("TX", "DC") and (state != "HI" or r["year"] >= 2023)
     applies = active and r["has"]
-    treatment = {"GA": "exclusion", "TX": "none", "AL": "none"}.get(state, "addback")
+    treatment = {"GA": "exclusion", "TX": "none", "AL": "none", "DC": "none"}.get(state, "addback")
     refund = {"CA": "nonrefundable_carryforward", "HI": "nonrefundable_no_carryforward", "NY": "refundable", "AL": "refundable"}.get(state, "none")
     addback = 500 if applies and treatment == "addback" else 0
     exclusion = 300 if applies and treatment == "exclusion" else 0
+    oos_treatment = "when_ostc_claimed" if state == "DC" and r["year"] >= 2026 else {"CA": "all_out_of_state", "NY": "when_ostc_creditable"}.get(state, "none")
     result = dict(state=state, hasElections=r["has"], activeInYear=active, addbackTreatment=treatment,
-                  outOfStateAddbackTreatment={"CA": "all_out_of_state", "NY": "when_ostc_creditable"}.get(state, "none"),
+                  outOfStateAddbackTreatment=oos_treatment,
                   creditRefundability=refund, entityPtetPaidCents=500 if applies else 0,
                   ownerCreditCents=400 if applies else 0, inStateAddbackCents=addback, outOfStateAddbackCents=0,
                   addbackCents=addback, exclusionCents=exclusion)

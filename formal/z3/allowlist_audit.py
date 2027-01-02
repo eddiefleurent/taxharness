@@ -80,8 +80,6 @@ STRUCTURAL_ALLOWLIST_EXCEPTIONS: dict[str, frozenset[str]] = {
     "src/tax/core/box14-ny.ts": frozenset({"sumSafeCents"}),
     "src/tax/core/capital-lot-withholding.ts": frozenset({"sumSafeCents"}),
     "src/tax/core/form-1040-lines.ts": frozenset({"sumSafeCents"}),
-    "src/tax/core/form-8962-params.ts": frozenset({"Math.floor", "Math.max"}),
-    "src/tax/core/health-giving-params.ts": frozenset({"Math.max", "Math.min", "sumSafeCents"}),
     "src/tax/core/info-return-totals.ts": frozenset({"sumSafeCents"}),
     "src/tax/core/param-indexing.ts": frozenset({"Math.max"}),
     "src/tax/core/w2-box12-evidence.ts": frozenset({"sumSafeCents"}),

@@ -62,29 +62,31 @@ export function HubDiffPanel({
       {diff && (
         <>
           <p role="status">{diff.changed === 0 ? "No lines changed." : `${diff.changed} of ${diff.lines.length} lines changed.`}</p>
-          <table className="hub-diff-table">
-            <caption>
-              Before: {describe(before)}. After: {describe(row)}.
-            </caption>
-            <thead>
-              <tr>
-                <th scope="col">Line</th>
-                <th scope="col">Before</th>
-                <th scope="col">After</th>
-                <th scope="col">Change</th>
-              </tr>
-            </thead>
-            <tbody>
-              {diff.lines.map((line) => (
-                <tr key={line.key} className={line.deltaCents === 0 ? undefined : "hub-diff-changed"}>
-                  <th scope="row">{line.label}</th>
-                  <td>{formatCents(line.beforeCents)}</td>
-                  <td>{formatCents(line.afterCents)}</td>
-                  <td>{line.deltaCents === 0 ? "No change" : formatSignedCents(line.deltaCents)}</td>
+          <div className="hub-table-wrap">
+            <table className="hub-diff-table">
+              <caption>
+                Before: {describe(before)}. After: {describe(row)}.
+              </caption>
+              <thead>
+                <tr>
+                  <th scope="col">Line</th>
+                  <th scope="col">Before</th>
+                  <th scope="col">After</th>
+                  <th scope="col">Change</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {diff.lines.map((line) => (
+                  <tr key={line.key} className={line.deltaCents === 0 ? undefined : "hub-diff-changed"}>
+                    <th scope="row">{line.label}</th>
+                    <td>{formatCents(line.beforeCents)}</td>
+                    <td>{formatCents(line.afterCents)}</td>
+                    <td>{line.deltaCents === 0 ? "No change" : formatSignedCents(line.deltaCents)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </>
       )}
       <Button variant="ghost" size="sm" onClick={onClose}>

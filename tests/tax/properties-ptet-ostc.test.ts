@@ -2,6 +2,7 @@ import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { type TaxReturnInputDraft, TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../src/tax/engine.js";
+import { stateReceipt } from "../../src/tax/state-receipt.js";
 import { outOfStatePtetAddbackForStateCents } from "../../src/tax/states/index.js";
 
 function residentWithNyPtet(entityPtetPaidCents: number, ownerCreditCents: number) {
@@ -480,6 +481,64 @@ describe("Exclusion-method PTET preserves pre-exclusion ratio for resident OSTC"
         },
       ),
       { numRuns: 24 },
+    );
+  });
+});
+
+describe("TY2026+ DC out-of-state PTET add-back for OSTC claimants (D.C. Code § 47-1803.02(a)(1))", () => {
+  function dcResidentMdDraft(taxYear: 2025 | 2026, dcWagesCents: number, mdPtetCents: number, njPtetCents = 0): TaxReturnInputDraft {
+    const elections = [
+      ...(mdPtetCents > 0 ? [{ state: "MD" as const, entityPtetPaidCents: mdPtetCents, ownerCreditCents: 0 }] : []),
+      ...(njPtetCents > 0 ? [{ state: "NJ" as const, entityPtetPaidCents: njPtetCents, ownerCreditCents: 0 }] : []),
+    ];
+    return {
+      taxYear,
+      filingStatus: "single",
+      roundingMode: "cents",
+      state: "DC",
+      w2s: [{ id: "w1", owner: "primary", employer: "Capitol Co", state: "DC", box1WagesCents: dcWagesCents, box2FedWithheldCents: 0 }],
+      k1s: [{ entityName: "Chesapeake LP", entityType: "P", nonpassiveIncomeCents: 10_000_000, ptetElections: elections }],
+      partYearStates: [
+        { state: "DC", residency: "full_year", otherStateCredits: [{ otherState: "MD", doubleTaxedIncomeCents: 10_000_000 }] },
+        { state: "MD", residency: "nonresident", stateSourceIncomeCents: 10_000_000 },
+      ],
+    };
+  }
+
+  it("adds back MD PTET in TY2026 at exact DC bracket rates, excludes non-OSTC states, and leaves TY2025 unchanged", () => {
+    fc.assert(
+      fc.property(
+        fc.constantFrom({ dcWagesCents: 25_000_000, rateBps: 925 }, { dcWagesCents: 110_000_000, rateBps: 1075 }),
+        fc.integer({ min: 100_000, max: 2_000_000 }),
+        fc.integer({ min: 100_000, max: 1_500_000 }),
+        ({ dcWagesCents, rateBps }, mdPtetCents, njPtetCents) => {
+          const base2026 = calculateReturn(dcResidentMdDraft(2026, dcWagesCents, 0)).stateReturns?.find((r) => r.code === "DC");
+          const draft2026 = dcResidentMdDraft(2026, dcWagesCents, mdPtetCents, njPtetCents);
+          const with2026 = calculateReturn(draft2026).stateReturns?.find((r) => r.code === "DC");
+          expect(with2026?.otherStateTaxCreditCents ?? 0).toBeGreaterThan(0);
+          expect(with2026?.outOfStatePtetAddbackCents).toBe(mdPtetCents);
+          expect(with2026?.ptetAddbackCents).toBe(mdPtetCents);
+          expect(with2026?.inStatePtetAddbackCents).toBeUndefined();
+          expect((with2026?.taxableIncomeCents ?? 0) - (base2026?.taxableIncomeCents ?? 0)).toBe(mdPtetCents);
+          expect((with2026?.apportionedTaxBeforeCreditsCents ?? 0) - (base2026?.apportionedTaxBeforeCreditsCents ?? 0)).toBe(
+            Math.round((mdPtetCents * rateBps) / 10_000),
+          );
+          expect(with2026?.lines.find((line) => line.line === "PTET-OOS-ADD")?.amountCents).toBe(mdPtetCents);
+          expect(with2026?.warnings.some((w) => w.code === "STATE_OSTC_PTET_DISALLOWED")).toBe(true);
+          const receipt = with2026 ? stateReceipt(with2026, draft2026) : undefined;
+          expect(receipt?.notes.some((note) => note.includes("D.C. Code § 47-1803.02(a)(1)"))).toBe(true);
+
+          const base2025 = calculateReturn(dcResidentMdDraft(2025, dcWagesCents, 0)).stateReturns?.find((r) => r.code === "DC");
+          const with2025 = calculateReturn(dcResidentMdDraft(2025, dcWagesCents, mdPtetCents, njPtetCents)).stateReturns?.find(
+            (r) => r.code === "DC",
+          );
+          expect(with2025?.outOfStatePtetAddbackCents).toBeUndefined();
+          expect(with2025?.taxableIncomeCents).toBe(base2025?.taxableIncomeCents);
+          expect(with2025?.apportionedTaxBeforeCreditsCents).toBe(base2025?.apportionedTaxBeforeCreditsCents);
+          expect(with2025?.lines.find((line) => line.line === "PTET-OOS-ADD")).toBeUndefined();
+        },
+      ),
+      { numRuns: 20 },
     );
   });
 });

@@ -26,7 +26,9 @@ function nyNycMfjBase(overrides: Partial<TaxReturnInputDraft> = {}): TaxReturnIn
 describe("Out-of-state PTET add-back rules and resident settlement", () => {
   it("defines outOfStateAddbackTreatment for all 42 calculated states", () => {
     for (const code of CALCULATED_STATES) {
-      expect(["when_ostc_creditable", "all_out_of_state", "none"]).toContain(PTET_RULES[code]?.outOfStateAddbackTreatment);
+      expect(["when_ostc_creditable", "when_ostc_claimed", "all_out_of_state", "none"]).toContain(
+        PTET_RULES[code]?.outOfStateAddbackTreatment,
+      );
     }
     for (const code of ["NY", "NJ", "CT", "MD", "VA", "MA", "OR", "CO", "IL", "PA", "VT"] as const) {
       expect(ptetOutOfStateAddbackTreatmentFor(code)).not.toBe("none");
@@ -34,6 +36,8 @@ describe("Out-of-state PTET add-back rules and resident settlement", () => {
     for (const code of ["HI", "MI", "UT", "NC", "AL", "DC", "DE", "ME", "ND"] as const) {
       expect(ptetOutOfStateAddbackTreatmentFor(code)).toBe("none");
     }
+    expect(ptetOutOfStateAddbackTreatmentFor("DC", 2025)).toBe("none");
+    expect(ptetOutOfStateAddbackTreatmentFor("DC", 2026)).toBe("when_ostc_claimed");
   });
 
   it("adds $50,000 NJ PTET to NY and NYC resident AGI, increasing NY tax by $3,425 and NYC tax by $1,938 ($5,363 total) before OSTC", () => {
