@@ -200,6 +200,13 @@ async function executeActiveStep(state: ExecutionState, step: PrCheckStepPlan): 
   if (step.kind === "e2e" && deps.some((dep) => dep.name === "vite-build" && dep.status === "failed")) {
     return finish(step, "skipped", 0, "vite-build did not pass", "");
   }
+  if (step.kind === "affected-tests") {
+    const precomputed = state.affected.get(step.name);
+    if (precomputed !== undefined) {
+      state.progress.onStepStart?.(step);
+      return finish(step, "passed", 0, "reused pr-plan affected tests", JSON.stringify(precomputed));
+    }
+  }
   if (step.kind === "tests" && step.after.length > 0) {
     state.progress.onStepStart?.(step);
     return await executeAffectedTests(state, step, deps);
@@ -288,6 +295,10 @@ export async function executePlan(plan: PrCheckPlan, root: string, options: Exec
   const formalPairSteps = plan.steps.filter((step) => !step.skipped && PARALLEL_FORMAL_KINDS.has(step.kind) && step.after.length === 0);
   const parallelFormal = formalPairSteps.length === 2;
   const z3CaptureDir = needsCapture ? mkdtempSync(join(tmpdir(), "taxharness-z3-capture-")) : undefined;
+  const precomputedRaw = process.env.TAXHARNESS_AFFECTED_TESTS_JSON;
+  const precomputed = precomputedRaw !== undefined && precomputedRaw.length > 0 ? parseAffected(precomputedRaw) : null;
+  const affected = new Map<string, AffectedPayload>();
+  if (precomputed !== null) affected.set("affected-tests", precomputed);
   const state: ExecutionState = {
     root,
     plan,
@@ -298,7 +309,7 @@ export async function executePlan(plan: PrCheckPlan, root: string, options: Exec
     formalPair: parallelFormal ? { remaining: formalPairSteps.length } : undefined,
     lightGate: createConcurrencyGate(options.lightConcurrency ?? defaultLightConcurrency()),
     promises: new Map(),
-    affected: new Map(),
+    affected,
     heavyQueue: Promise.resolve(),
   };
   try {
