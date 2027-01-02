@@ -24,9 +24,6 @@ export const PASSIVE_KINDS: readonly { value: PassiveKind; label: string }[] = [
 ];
 
 const FORM_2210_DETAIL_KEYS: readonly (keyof Form2210Draft)[] = [
-  "priorYearFilingStatus",
-  "priorYearJointTaxAllocationRatio",
-  "priorYearSpouseSeparateTaxCents",
   "quarterlyEstimatedPaymentsCents",
   "quarterlyWithholdingCents",
   "annualizedTaxCents",

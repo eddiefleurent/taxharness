@@ -114,20 +114,33 @@ describe("advanced forms and tech edits", () => {
       ...BASE,
       form2210: { priorYearAgiCents: dollars(100_000), priorYearFilingStatus: "mfj" },
     };
-    expect(setForm2210Field(importedFilingStatus, "priorYearAgiCents", 0)).toBe(importedFilingStatus);
-    expect(setForm2210Field(importedFilingStatus, "priorYearAgiCents", undefined)).toBe(importedFilingStatus);
+    expect(valid(setForm2210Field(importedFilingStatus, "priorYearAgiCents", 0))).not.toHaveProperty("form2210");
+    expect(valid(setForm2210Field(importedFilingStatus, "priorYearAgiCents", undefined))).not.toHaveProperty("form2210");
+    expect(valid(setPriorYearTax(importedFilingStatus, dollars(5_000))).form2210).toEqual({
+      priorYearTaxCents: dollars(5_000),
+      priorYearAgiCents: dollars(100_000),
+      priorYearFilingStatus: "mfj",
+    });
+
+    const rolledForwardZeroAgi: TaxReturnInputDraft = {
+      ...BASE,
+      form2210: { priorYearTaxCents: dollars(5_000), priorYearAgiCents: 0, priorYearFilingStatus: "mfj" },
+    };
+    const clearedRolled = valid(setPriorYearTax(rolledForwardZeroAgi, undefined));
+    expect(clearedRolled).not.toHaveProperty("form2210");
+    expect(calculateReturn(clearedRolled).federal.form2210).toBeUndefined();
 
     const importedAllocation: TaxReturnInputDraft = {
       ...BASE,
       form2210: { priorYearTaxCents: dollars(5_000), priorYearJointTaxAllocationRatio: 0.5 },
     };
-    expect(setPriorYearTax(importedAllocation, undefined)).toBe(importedAllocation);
+    expect(valid(setPriorYearTax(importedAllocation, undefined))).not.toHaveProperty("form2210");
 
     const importedSpouseTax: TaxReturnInputDraft = {
       ...BASE,
       form2210: { letIrsCalculatePenalty: true, priorYearSpouseSeparateTaxCents: dollars(2_000) },
     };
-    expect(setForm2210Field(importedSpouseTax, "letIrsCalculatePenalty", undefined)).toBe(importedSpouseTax);
+    expect(valid(setForm2210Field(importedSpouseTax, "letIrsCalculatePenalty", undefined))).not.toHaveProperty("form2210");
   });
 
   it("flags 1095-A advance payments without premiums and an oversized bond exclusion", () => {
