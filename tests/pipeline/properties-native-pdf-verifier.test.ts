@@ -171,4 +171,120 @@ describe("aggregate summary facet reconciliation", () => {
       },
     });
   });
+
+  it("never overrides a child account spouse ownerHint with an aggregate primary recipientName", () => {
+    runProperty({
+      name: "aggregate reconciliation preserves coupled ownership signals",
+      runs: 20,
+      baseSeed: 0x1099_b004,
+      generate: (rng) => ({
+        p1: rng.cents(1_000, 10_000),
+        b1: rng.cents(500, 5_000),
+        p2: rng.cents(1_000, 10_000),
+        b2: rng.cents(500, 5_000),
+        includeParentHint: rng.bool(),
+      }),
+      check: ({ p1, b1, p2, b2, includeParentHint }) => {
+        const broker = "Vanguard Brokerage";
+        const hints = { primaryNames: ["Pat Primary"], spouseNames: ["Sam Spouse"] };
+        const pages = [
+          {
+            pageIndex: 0,
+            page: page({
+              form1099BSummaries: [
+                {
+                  payerOrEmployerName: broker,
+                  term: "long",
+                  covered: false,
+                  form8949Box: "F",
+                  corrected: true,
+                  ...(includeParentHint ? { ownerHint: "primary" } : {}),
+                  recipientName: "Pat Primary",
+                  proceeds: dollars(p1 + p2),
+                  basis: dollars(b1 + b2),
+                },
+              ],
+            }),
+          },
+          {
+            pageIndex: 1,
+            page: page({
+              form1099BSummaries: [
+                {
+                  payerOrEmployerName: broker,
+                  accountLast4: "1111",
+                  term: "unknown",
+                  ownerHint: "spouse",
+                  proceeds: dollars(p1),
+                  basis: dollars(b1),
+                },
+                { payerOrEmployerName: broker, accountLast4: "2222", term: "unknown", proceeds: dollars(p2), basis: dollars(b2) },
+              ],
+            }),
+          },
+        ];
+        const verified = verifyStatementTotals(pages, undefined, false);
+        const child1 = verified.kept.find((row) => row.account === "1111");
+        const child2 = verified.kept.find((row) => row.account === "2222");
+        expect(child1?.ownerHint).toBe("spouse");
+        expect(child1?.recipientName).toBeUndefined();
+        expect(child2?.recipientName).toBe("Pat Primary");
+
+        const sales = reconcileNativeBrokerSales(pages, 0, false, hints);
+        const lot1 = sales.kept.find((entry) => entry.lot.accountId === "****1111")?.lot;
+        const lot2 = sales.kept.find((entry) => entry.lot.accountId === "****2222")?.lot;
+        expect(lot1).toMatchObject({ reportedOn1099B: false, owner: "spouse", proceedsCents: p1, costBasisCents: b1 });
+        expect(lot2).toMatchObject({ reportedOn1099B: false, owner: "primary", proceedsCents: p2, costBasisCents: b2 });
+      },
+    });
+  });
+
+  it("never overrides a child account recipientName with an aggregate ownerHint", () => {
+    const broker = "Vanguard Brokerage";
+    const hints = { primaryNames: ["Pat Primary"], spouseNames: ["Sam Spouse"] };
+    const pages = [
+      {
+        pageIndex: 0,
+        page: page({
+          form1099BSummaries: [
+            {
+              payerOrEmployerName: broker,
+              term: "long",
+              covered: false,
+              form8949Box: "F",
+              ownerHint: "primary",
+              proceeds: "30.00",
+              basis: "10.00",
+            },
+          ],
+        }),
+      },
+      {
+        pageIndex: 1,
+        page: page({
+          form1099BSummaries: [
+            {
+              payerOrEmployerName: broker,
+              accountLast4: "1111",
+              term: "unknown",
+              recipientName: "Unlisted Spouse",
+              proceeds: "10.00",
+              basis: "4.00",
+            },
+            { payerOrEmployerName: broker, accountLast4: "2222", term: "unknown", proceeds: "20.00", basis: "6.00" },
+          ],
+        }),
+      },
+    ];
+    const verified = verifyStatementTotals(pages, undefined, false);
+    const child1 = verified.kept.find((row) => row.account === "1111");
+    expect(child1?.recipientName).toBe("Unlisted Spouse");
+    expect(child1?.ownerHint).toBeUndefined();
+
+    const sales = reconcileNativeBrokerSales(pages, 0, false, hints);
+    const lot1 = sales.kept.find((entry) => entry.lot.accountId === "****1111")?.lot;
+    const lot2 = sales.kept.find((entry) => entry.lot.accountId === "****2222")?.lot;
+    expect(lot1?.owner).toBeUndefined();
+    expect(lot2?.owner).toBe("primary");
+  });
 });

@@ -30,9 +30,15 @@ function* scopeComponents(edges: ReadonlyMap<SummaryRow, Set<SummaryRow>>) {
   }
 }
 
+const hasUsableOwnership = (row: SummaryRow) => Boolean(row.recipientName?.trim() || (row.ownerHint && row.ownerHint !== "unknown"));
+
 function mergeSummaryFacets(a: SummaryRow, b: SummaryRow, measured: SummaryRow, pageIndex: number): SummaryRow {
+  const { ownerHint: _, recipientName: __, ...base } = measured;
+  const ownerSource = hasUsableOwnership(a) ? a : b;
+  const ownerHint = ownerSource.ownerHint ?? a.ownerHint;
+  const recipientName = ownerSource.recipientName;
   return {
-    ...measured,
+    ...base,
     pageIndex,
     account: a.account || b.account,
     form8949Box: a.form8949Box ?? b.form8949Box,
@@ -41,8 +47,8 @@ function mergeSummaryFacets(a: SummaryRow, b: SummaryRow, measured: SummaryRow, 
     covered: a.covered ?? b.covered,
     reportedOn1099B: a.reportedOn1099B ?? b.reportedOn1099B,
     ...(a.corrected || b.corrected ? { corrected: true } : {}),
-    ...(a.ownerHint || b.ownerHint ? { ownerHint: a.ownerHint ?? b.ownerHint } : {}),
-    ...(a.recipientName || b.recipientName ? { recipientName: a.recipientName ?? b.recipientName } : {}),
+    ...(ownerHint ? { ownerHint } : {}),
+    ...(recipientName ? { recipientName } : {}),
   };
 }
 
