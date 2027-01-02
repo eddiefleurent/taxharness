@@ -11,35 +11,17 @@ const p1 = (path: string) => `topmostSubform[0].Page1[0].${path}`;
 const p2 = (path: string) => `topmostSubform[0].Page2[0].${path}`;
 const p3 = (path: string) => `topmostSubform[0].Page3[0].${path}`;
 
-const ITEM_A_YEAR_BOXES: Readonly<Record<number, string>> = {
-  2021: p1("c1_1[0]"),
-  2022: p1("c1_1[1]"),
-  2023: p1("c1_1[2]"),
-  2024: p1("c1_1[3]"),
-  2025: p1("c1_1[4]"),
-  2026: p1("c1_1[5]"),
-  2027: p1("c1_1[6]"),
-  2028: p1("c1_1[7]"),
-};
+function yearCheckbox(prefix: "c1_1" | "c1_2", startYear: number, year: number): string | undefined {
+  const index = year - startYear;
+  return index >= 0 && index <= 7 ? p1(`${prefix}[${index}]`) : undefined;
+}
 
-const ITEM_B_YEAR_BOXES: Readonly<Record<number, string>> = {
-  2020: p1("c1_2[0]"),
-  2021: p1("c1_2[1]"),
-  2022: p1("c1_2[2]"),
-  2023: p1("c1_2[3]"),
-  2024: p1("c1_2[4]"),
-  2025: p1("c1_2[5]"),
-  2026: p1("c1_2[6]"),
-  2027: p1("c1_2[7]"),
-};
-
-export const FORM_8915F_FIELDS = {
+const FORM_8915F_COMMON_FIELDS = {
   name: p1("f1_01[0]"),
   ssn: p1("f1_02[0]"),
   itemA2025: p1("c1_1[4]"),
   itemAOtherBox: p1("c1_1[8]"),
   itemAOtherText: p1("f1_03[0]"),
-  itemB2025: p1("c1_2[5]"),
   itemBOtherBox: p1("c1_2[8]"),
   itemBOtherText: p1("f1_04[0]"),
   itemCFema1: p1("f1_05[0]"),
@@ -62,11 +44,6 @@ export const FORM_8915F_FIELDS = {
   line3ColB: p2("Table_Lines1-5[0].Row3[0].f2_21[0]"),
   line4ColA: p2("Table_Lines1-5[0].Row4[0].f2_22[0]"),
   line4ColB: p2("Table_Lines1-5[0].Row4[0].f2_23[0]"),
-  line5aColA: p2("Table_Lines1-5[0].Row5a[0].f2_22[0]"),
-  line5bColA: p2("Table_Lines1-5[0].Row5b[0].f2_24[0]"),
-  line5bColB: p2("Table_Lines1-5[0].Row5b[0].f2_25[0]"),
-  line6TotalQualified: p2("f2_26[0]"),
-  line7TaxableExcess: p2("f2_27[0]"),
   line8No: p3("c3_1[0]"),
   line8Yes: p3("c3_1[1]"),
   line8PlanQualified: p3("f3_01[0]"),
@@ -93,6 +70,32 @@ export const FORM_8915F_FIELDS = {
   line25IraRepayments: p3("f3_16[0]"),
   line26IraTaxableThisYear: p3("f3_17[0]"),
 } as const;
+
+export const FORM_8915F_FIELDS = {
+  ...FORM_8915F_COMMON_FIELDS,
+  itemB2025: p1("c1_2[5]"),
+  line5aColA: p2("Table_Lines1-5[0].Row5a[0].f2_22[0]"),
+  line5bColA: p2("Table_Lines1-5[0].Row5b[0].f2_24[0]"),
+  line5bColB: p2("Table_Lines1-5[0].Row5b[0].f2_25[0]"),
+  line6TotalQualified: p2("f2_26[0]"),
+  line7TaxableExcess: p2("f2_27[0]"),
+} as const;
+
+const FORM_8915F_FIELDS_2026 = {
+  ...FORM_8915F_COMMON_FIELDS,
+  line5aColA: p2("Table_Lines1-5[0].Row5a[0].f2_24[0]"),
+  line5bColA: p2("Table_Lines1-5[0].Row5b[0].f2_26[0]"),
+  line5cColA: p2("Table_Lines1-5[0].Row5c[0].f2_28[0]"),
+  line5cColB: p2("Table_Lines1-5[0].Row5c[0].f2_29[0]"),
+  line6TotalQualified: p2("f2_30[0]"),
+  line7TaxableExcess: p2("f2_31[0]"),
+} as const;
+
+export function form8915FFieldsForYear(taxYear: 2026): typeof FORM_8915F_FIELDS_2026;
+export function form8915FFieldsForYear(taxYear: number): typeof FORM_8915F_FIELDS | typeof FORM_8915F_FIELDS_2026;
+export function form8915FFieldsForYear(taxYear: number) {
+  return taxYear >= 2026 ? FORM_8915F_FIELDS_2026 : FORM_8915F_FIELDS;
+}
 
 const ITEM_C_FIELDS = [
   FORM_8915F_FIELDS.itemCFema1,
@@ -132,15 +135,15 @@ function mapOwner8915F(owner: "primary" | "spouse", input: TaxReturnInput, resul
   const math = makeLineMath(federal.roundingMode);
   const yearParams = FEDERAL_YEAR_TABLES[input.taxYear].form5329;
   const ownerForm8606 = owner === "spouse" ? federal.spouseForm8606 : federal.form8606;
-  const F = FORM_8915F_FIELDS;
+  const F = form8915FFieldsForYear(input.taxYear);
 
-  const itemABox = ITEM_A_YEAR_BOXES[federal.taxYear];
+  const itemABox = yearCheckbox("c1_1", 2021, federal.taxYear);
   if (itemABox) out.check(itemABox);
   else {
     out.check(F.itemAOtherBox);
     out.note(F.itemAOtherText, String(federal.taxYear));
   }
-  const itemBBox = ITEM_B_YEAR_BOXES[federal.taxYear];
+  const itemBBox = yearCheckbox("c1_2", input.taxYear >= 2026 ? 2021 : 2020, federal.taxYear);
   if (itemBBox) out.check(itemBBox);
   else {
     out.check(F.itemBOtherBox);
@@ -239,8 +242,14 @@ function mapOwner8915F(owner: "primary" | "spouse", input: TaxReturnInput, resul
 
   const line5bColACents = sumSafeCents([nonIraColACents, tradIraColACents, rothIraColACents]);
   const line6Cents = sumSafeCents([nonIraColBCents, tradIraColBCents, rothIraColBCents]);
-  out.amount(F.line5bColA, line5bColACents);
-  out.amount(F.line5bColB, line6Cents);
+  if (input.taxYear >= 2026) {
+    out.amount(FORM_8915F_FIELDS_2026.line5aColA, line5bColACents);
+    out.amount(FORM_8915F_FIELDS_2026.line5cColA, line5bColACents);
+    out.amount(FORM_8915F_FIELDS_2026.line5cColB, line6Cents);
+  } else {
+    out.amount(FORM_8915F_FIELDS.line5bColA, line5bColACents);
+    out.amount(FORM_8915F_FIELDS.line5bColB, line6Cents);
+  }
   out.amount(F.line6TotalQualified, line6Cents);
   out.nonZero(F.line7TaxableExcess, line7Cents);
 

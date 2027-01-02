@@ -2,7 +2,7 @@ import { sumSafeCents } from "../../tax/core/money.js";
 import { taxParamsFor } from "../../tax/core/params.js";
 import type { TaxReturnInput } from "../../tax/core/schemas.js";
 import type { TaxCalculationResult } from "../../tax/engine.js";
-import { FORM_8915F_FIELDS } from "../federal/f8915f-fields.js";
+import { form8915FFieldsForYear } from "../federal/f8915f-fields.js";
 import {
   checkEqual,
   type ExportReconciliationIssue,
@@ -71,7 +71,7 @@ export function reconcileForm8915F(
   const f8915fCopies = Array.isArray(raw8915f) ? raw8915f : raw8915f ? [raw8915f] : [];
   if (f8915fCopies.length === 0 || !f.form5329) return;
 
-  const F = FORM_8915F_FIELDS;
+  const F = form8915FFieldsForYear(f.taxYear);
   const wholeDollar = f.roundingMode === "wholeDollar";
   const exact = (cents: number) => roundCents(BigInt(cents), wholeDollar);
 
