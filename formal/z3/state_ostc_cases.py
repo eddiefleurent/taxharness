@@ -93,6 +93,12 @@ def _shares() -> list[dict]:
                         (3_999_999, {}), (4_000_000, {}), (4_000_001, {}), (20_000_000, {}), (3_500_000, dict(status="no_income_tax")),
                     )
                 ],
+                dict(other=away("NC", source=0, preExclusionSource=4_000_000)),
+                dict(other=away("NC", source=0, preExclusionSource=4_000_000), eligiblePtet=1),
+                dict(ruleState="MD", other=away("NC", taxable=0, source=0, ratio=(0, 1), ptetExclusion=4_000_000, preExclusionSource=4_000_000, preExclusionRatio=(1, 2)), eligiblePtet=180_000),
+                dict(ruleState="MD", other=away("NC", taxable=6_000_000, source=0, ratio=(1, 2), preExclusionSource=4_000_000), eligiblePtet=180_000),
+                dict(ruleState="MD", other=away("NC", taxable=6_000_000, source=4_000_000, ratio=(1, 2), ptetExclusion=4_000_000, preExclusionSource=4_000_000, preExclusionRatio=(1, 3)), eligiblePtet=180_000),
+                dict(ruleState="MD", other=away("NC", taxable=6_000_000, source=4_000_000, ratio=(1, 2), ptetExclusion=4_000_000, preExclusionSource=4_000_000, preExclusionRatio=(1, 3)), eligiblePtet=0),
             )
         ],
         *[
@@ -267,6 +273,20 @@ def _nonresident_returns() -> list[dict]:
         _return(full("AR", formBase=True), away("NY"), away("GA", (3, 10), tax=90_000)),
         _return(part("AR", (9, 10), formBase=True, group=arkansas["group"]), away("NY"), away("GA", (3, 10), tax=90_000)),
         _return(full("CA", formBase=True, group=arkansas["group"]), away("NY"), away("GA", (3, 10), tax=90_000)),
+        _return(
+            full("NY", formBase=True, base=20_500_000),
+            away("NC", (0, 1), tax=0, taxable=0, source=0, ptetExclusion=10_000_000, preExclusionRatio=[1, 2], preExclusionSource=10_000_000),
+            elections=[["NC", 500_000, 0]],
+        ),
+        _return(full("NY", formBase=True, base=0, ownForm=dict(perCent=0, flat={"NY": 0, "NC": 40_000})), away("NC", (4, 10))),
+        _return(full("NY", formBase=True, base=1, ownForm=dict(perCent=0, flat={"NC": 40_000})), away("NC", (4, 10))),
+        _return(full("CO", **_listed("GA", entity=0)), away("GA", (1, 2), preExclusionRatio=[11, 21]), elections=[["GA", 50_000, 0]]),
+        _return(full("CO"), away("GA", (0, 1), tax=0, taxable=0, source=0, preExclusionRatio=[4, 10]), elections=[["GA", 1, 0]]),
+        _return(
+            full("AR", formBase=True),
+            away("NC", (0, 1), tax=0, taxable=0, source=0, ptetExclusion=4_000_000, preExclusionRatio=[4, 10], preExclusionSource=4_000_000),
+            elections=[["NC", 180_000, 0]],
+        ),
     ]
 
 
@@ -302,13 +322,54 @@ def _part_year_returns() -> list[dict]:
         _return(part("NC"), part("NY", (6, 10)), part("WA", (6, 10))),
         _return(part("WA"), part("WI", (6, 10)), part("WV", (6, 10))),
         _return(part("NC", **paid), part("NY", (6, 10)), part("WA", (3, 10))),
+        _return(
+            part("CO", (7, 10), preExclusionRatio=[1, 10]),
+            part("GA", (0, 1), tax=0, taxable=0, source=0, preExclusionRatio=[6, 10]),
+            elections=[["GA", 30_000, 0]],
+        ),
+        _return(
+            part("CO", (1, 2)),
+            part("GA", (0, 1), tax=0, taxable=0, source=0, preExclusionRatio=[1, 4]),
+            part("NY", (1, 2)),
+            elections=[["GA", 30_000, 0]],
+        ),
+        _return(
+            part("AR", (7, 10), preExclusionRatio=[1, 10]),
+            part("GA", (0, 1), tax=0, taxable=0, source=0, preExclusionRatio=[6, 10]),
+            elections=[["GA", 30_000, 0]],
+        ),
     ]
 
 
 def _drafts() -> list[dict]:
     rows = [("CA", "full_year", 90_000, None), ("CA", "full_year", 90_000, 5_000), ("CA", "part_year", 90_000, -5_000), ("CA", "full_year", 90_000, -90_000),
             ("CA", "full_year", 90_000, -90_001), ("NY", "nonresident", 90_000, -5_000), ("CA", "full_year", 0, -5_000), ("CA", "full_year", 90_000, 0)]
-    return [dict(drafts=[dict(state=state, residency=residency, eligible=eligible, **({} if delta is None else dict(delta=delta)))]) for state, residency, eligible, delta in rows]
+    base = [dict(drafts=[dict(state=state, residency=residency, eligible=eligible, **({} if delta is None else dict(delta=delta)))]) for state, residency, eligible, delta in rows]
+    ga = dict(state="GA", residency="nonresident", eligible=0, source=0, worldwide=100_000)
+    ptet = [["GA", 5_000, 0, 50_000]]
+    pre = [
+        dict(drafts=[ga], elections=ptet),
+        dict(drafts=[{**ga, "residency": "full_year"}], elections=ptet),
+        dict(drafts=[{**ga, "enteredRatio": 0.5}], elections=ptet),
+        dict(drafts=[{**ga, "exempt": True}], elections=ptet),
+        dict(drafts=[{**ga, "exempt": False}], elections=ptet),
+        dict(drafts=[{k: v for k, v in ga.items() if k != "source"}], elections=ptet),
+        dict(drafts=[{k: v for k, v in ga.items() if k != "worldwide"}], elections=ptet),
+        dict(drafts=[{**ga, "state": "NY"}], elections=[["NY", 5_000, 0, 50_000]]),
+        dict(drafts=[ga], elections=[["GA", 5_000, 0, 0]]),
+        dict(drafts=[ga], elections=[["GA", 0, 0, 50_000]]),
+        dict(drafts=[{**ga, "worldwide": 100}], elections=[["GA", 1, 0, 1]]),
+        dict(drafts=[{**ga, "source": -50_000}], elections=ptet),
+        dict(drafts=[{**ga, "source": -60_000}], elections=ptet),
+        dict(drafts=[{**ga, "worldwide": -50_000}], elections=ptet),
+        dict(drafts=[{**ga, "worldwide": -60_000}], elections=ptet),
+        dict(drafts=[{**ga, "source": 70_000, "worldwide": 50_000}], elections=ptet),
+        dict(drafts=[{**ga, "state": "NC", "source": 70_000, "worldwide": 50_000}], elections=[["NC", 5_000, 0, 50_000]]),
+        dict(drafts=[{**ga, "state": "NC", "source": 0, "worldwide": -50_000}], elections=[["NC", 5_000, 0, 50_000]]),
+        dict(drafts=[{**ga, "source": -50_000, "worldwide": -50_000}], elections=ptet),
+        dict(drafts=[{**ga, "state": "NC", "source": 1, "worldwide": 0}], elections=[["NC", 1, 0, 1]]),
+    ]
+    return [*base, *pre]
 
 
 def _both_modes(rows: list[dict]) -> list[dict]:

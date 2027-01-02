@@ -1,8 +1,7 @@
 import { type ReactNode, type RefObject, useEffect, useRef } from "react";
+import { getVisibleFocusableElements, lockBodyScroll, trapModalTabKey } from "./modal-isolation.js";
 import "./dialog.css";
 
-const FOCUSABLE =
-  'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 const INITIAL_FIELD = "input:not([disabled]):not([type=hidden]), textarea:not([disabled]):not([readonly]), select:not([disabled])";
 
 interface InertHold {
@@ -86,17 +85,17 @@ export function Dialog({
     if (panel.current?.closest("[inert]")) return;
     const active = document.activeElement;
     const previous = active instanceof HTMLElement || active instanceof SVGElement ? active : null;
-    const overflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
+    const releaseScrollLock = lockBodyScroll();
     const releaseInert = panel.current ? holdBackgroundInert(panel.current) : null;
+    const visibleFocusable = panel.current ? getVisibleFocusableElements(panel.current) : [];
     const target =
       initialFocusRef?.current ??
-      panel.current?.querySelector<HTMLElement>(INITIAL_FIELD) ??
-      panel.current?.querySelector<HTMLElement>(FOCUSABLE) ??
+      visibleFocusable.find((element) => element.matches(INITIAL_FIELD)) ??
+      visibleFocusable[0] ??
       panel.current;
     target?.focus();
     return () => {
-      document.body.style.overflow = overflow;
+      releaseScrollLock();
       releaseInert?.();
       restoreFocus(previous);
     };
@@ -112,23 +111,7 @@ export function Dialog({
         return;
       }
       if (event.key !== "Tab" || !panel.current) return;
-      const focusable = Array.from(panel.current.querySelectorAll<HTMLElement>(FOCUSABLE));
-      if (focusable.length === 0) {
-        event.preventDefault();
-        panel.current.focus();
-        return;
-      }
-      const first = focusable[0];
-      const last = focusable[focusable.length - 1];
-      if (first === undefined || last === undefined) return;
-      const outside = !panel.current.contains(document.activeElement);
-      if (event.shiftKey && (document.activeElement === first || document.activeElement === panel.current || outside)) {
-        event.preventDefault();
-        last.focus();
-      } else if (!event.shiftKey && (document.activeElement === last || outside)) {
-        event.preventDefault();
-        first.focus();
-      }
+      trapModalTabKey(event, panel.current);
     }
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
