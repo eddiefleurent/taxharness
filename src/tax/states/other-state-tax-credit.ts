@@ -212,13 +212,7 @@ export function computeOtherStateTaxCredits(
   const singleNr = incomeNonresidents.length === 1;
   const singleRes = incomeResidents.length === 1;
   const computeResNrOverlap = (res: OstcDraftRow, nr: OstcDraftRow, reverseCredit: boolean): Rational => {
-    if (
-      EXCISE_ONLY_OSTC_EXCLUDED_SOURCES.has(res.entry.state) ||
-      EXCISE_ONLY_OSTC_EXCLUDED_SOURCES.has(nr.entry.state) ||
-      nr.reciprocity?.exempt === true
-    ) {
-      return ZERO;
-    }
+    if (EXCISE_ONLY_OSTC_EXCLUDED_SOURCES.has(res.entry.state)) return ZERO;
     const claimingState = reverseCredit ? nr.entry.state : res.entry.state;
     const allowPtet = ptetOstcCreditabilityFor(claimingState) !== "disallowed";
     const resRatioOf = (row: OstcDraftRow) => (allowPtet && reverseCredit ? (row.ostcPreExclusionRatio ?? row.ratio) : row.ratio);

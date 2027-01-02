@@ -96,7 +96,8 @@ export function buildApportionmentDraftRow(
           ? math.applyRationalRate(base.ostcEligibleTaxCents, ratio.num, ratio.den)
           : apportionedTaxBeforeCreditsCents;
   const worldwideIncomeCents = base?.apportionment?.worldwideIncomeCents(entry) ?? federal.agiCents;
-  const fullYearOstcIncome = base?.ostcIncomeBaseCents ?? base?.stateIncomeCents ?? worldwideIncomeCents;
+  const fullYearOstcIncome =
+    base?.ostcIncomeBaseCents ?? base?.stateIncomeCents ?? base?.apportionment?.worldwideIncomeCents(entry) ?? federal.agiCents;
   const ostcIncomeBaseCents = isFull
     ? fullYearOstcIncome
     : (statutory?.ostcIncomeBaseCents ??

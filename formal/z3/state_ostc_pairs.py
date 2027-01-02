@@ -72,7 +72,7 @@ class Ledger:
         if double is not None:
             shown = self.explicit_income(claimant, other, double, paid, net, form, rate)
         elif overlap > 0:
-            shown = self.ratio_income(claimant, other, overlap, paid, net, form)
+            shown = self.ratio_income(claimant, other, overlap, paid, net, form, eligible)
         else:
             return
         resident_tax, other_tax, share = shown
@@ -112,9 +112,9 @@ class Ledger:
             resident_tax = kernel.claiming_tax(claimant, other["state"], double, form, facts)
         return resident_tax, other_tax, kernel.ratio_float(double, kernel.denominator(claimant, form, facts))
 
-    def ratio_income(self, claimant, other, overlap, paid, net, form):
+    def ratio_income(self, claimant, other, overlap, paid, net, form, eligible=0):
         facts, mode = self.facts, self.facts["mode"]
-        income = kernel.income_on_form(claimant, other, form, facts)
+        income = kernel.income_on_form(claimant, other, form, facts, eligible)
         if income is None:
             resident_tax = kernel.tax_on_overlap(claimant, overlap, mode)
         else:
@@ -142,11 +142,31 @@ def _taxes_income(rows: list[dict]) -> list[dict]:
     return [row for row in rows if row["state"] not in EXCISE_ONLY]
 
 
+def _res_nr_overlap(residents: list[dict], nonresidents: list[dict], res: dict, nr: dict, reverse: bool) -> Fraction:
+    if res["state"] in EXCISE_ONLY:
+        return Fraction(0)
+    claiming_state = nr["state"] if reverse else res["state"]
+    allow_ptet = claiming_state not in kernel.PTET_BARRED
+
+    def res_ratio(row: dict) -> Fraction:
+        return Fraction(*row["preExclusionRatio"]) if allow_ptet and reverse and "preExclusionRatio" in row else ratio_of(row)
+
+    def nr_ratio(row: dict) -> Fraction:
+        return Fraction(*row["preExclusionRatio"]) if allow_ptet and not reverse and "preExclusionRatio" in row else ratio_of(row)
+
+    r_val, n_val = res_ratio(res), nr_ratio(nr)
+    if r_val <= 0 or n_val <= 0:
+        return Fraction(0)
+    resident_share = sum(map(res_ratio, _taxes_income(residents)), Fraction(0))
+    other_share = sum((nr_ratio(row) for row in _taxes_income(nonresidents) if not row.get("exempt")), Fraction(0))
+    counted_twice = min(max(resident_share + other_share - 1, Fraction(0)), resident_share, other_share)
+    if counted_twice <= 0:
+        return Fraction(0)
+    return counted_twice * r_val / resident_share * n_val / other_share
+
+
 def _nonresident_pairs(ledger: Ledger, residents: list[dict], nonresidents: list[dict], wage_only: bool) -> None:
     facts = ledger.facts
-    resident_share = sum(map(ratio_of, _taxes_income(residents)), Fraction(0))
-    other_share = sum((ratio_of(row) for row in _taxes_income(nonresidents) if not row.get("exempt")), Fraction(0))
-    counted_twice = min(max(resident_share + other_share - 1, Fraction(0)), resident_share, other_share)
     for res in residents:
         form = kernel.form_for(res["state"], ledger.year)
         together = (
@@ -159,9 +179,7 @@ def _nonresident_pairs(ledger: Ledger, residents: list[dict], nonresidents: list
             agreement = frozenset((res["state"], nr["state"])) in WAGE_AGREEMENTS or nr["state"] == "DC"
             if agreement and (wage_only or nr.get("exempt")) and all(value is None for value in explicit.values()):
                 continue
-            overlap = Fraction(0)
-            if counted_twice > 0 and res["state"] not in EXCISE_ONLY:
-                overlap = counted_twice * ratio_of(res) / resident_share * ratio_of(nr) / other_share
+            overlap = _res_nr_overlap(residents, nonresidents, res, nr, reverse)
             if together:
                 item = kernel.candidate(res, nr, explicit, overlap, ledger.nonresident_tax, facts, form, ledger.warnings)
                 found += [item] if item else []
@@ -175,8 +193,6 @@ def _nonresident_pairs(ledger: Ledger, residents: list[dict], nonresidents: list
 
 def _part_year_pairs(ledger: Ledger, part_years: list[dict], wage_shares: dict) -> None:
     counted = _taxes_income(part_years)
-    shares = [Fraction(*wage_shares[row["state"]]) if row["state"] in wage_shares else ratio_of(row) for row in counted]
-    excess = max(sum(shares, Fraction(0)) - 1, Fraction(0))
     tax = ledger.resident_tax
     for a, b in combinations(part_years, 2):
         listed = [(a, b, _listed(a, b["state"])), (b, a, _listed(b, a["state"]))]
@@ -190,10 +206,20 @@ def _part_year_pairs(ledger: Ledger, part_years: list[dict], wage_shares: dict) 
             other = b if claimant is a else a
             explicit = {key: claimant.get(key, other.get(key)) for key in ("double", "paid")}
             ledger.pair(claimant, other, tax, tax, explicit, False, Fraction(0))
-        elif not {a["state"], b["state"]} & EXCISE_ONLY and excess > SMALLEST_PART_YEAR_OVERLAP:
+        elif not {a["state"], b["state"]} & EXCISE_ONLY:
             reverse = is_reverse(a["state"], b["state"])
             claimant, other = (b, a) if reverse else (a, b)
-            ledger.pair(claimant, other, tax, tax, {}, reverse, min(excess, ratio_of(a), ratio_of(b)))
+            allow_ptet = claimant["state"] not in kernel.PTET_BARRED
+            shares = [
+                Fraction(*wage_shares[row["state"]]) if row["state"] in wage_shares
+                else Fraction(*row["preExclusionRatio"]) if allow_ptet and row["state"] != claimant["state"] and "preExclusionRatio" in row
+                else ratio_of(row)
+                for row in counted
+            ]
+            excess = max(sum(shares, Fraction(0)) - 1, Fraction(0))
+            if excess > SMALLEST_PART_YEAR_OVERLAP:
+                other_ratio = Fraction(*other["preExclusionRatio"]) if allow_ptet and "preExclusionRatio" in other else ratio_of(other)
+                ledger.pair(claimant, other, tax, tax, {}, reverse, min(excess, ratio_of(claimant), other_ratio))
 
 
 def drafts_expected(facts: dict) -> list[dict]:
@@ -224,7 +250,7 @@ def shares_expected(row: dict, mutant: str | None = None):
     if kind == "claiming":
         return kernel.claiming_tax(row["row"], row["otherState"], row["double"], form, row)
     if kind == "formIncome":
-        return kernel.income_on_form(row["row"], row["other"], form, row)
+        return kernel.income_on_form(row["row"], row["other"], form, row, row.get("eligiblePtet", 0))
     if kind == "prorate":
         return kernel.tax_on_income(row["cents"], row["double"], row["total"], mode, row["scale"])
     if kind == "liability":

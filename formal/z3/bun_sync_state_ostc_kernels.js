@@ -46,6 +46,9 @@ function draftRow(d) {
     ...optional("hasFormIncomeBase", d.formBase),
     ...optional("enteredShareIncomeCents", d.enteredShare),
     ...optional("taxPaidCents", d.taxPaid),
+    ...optional("ostcPtetExclusionCents", d.ptetExclusion),
+    ...optional("ostcPreExclusionRatio", d.preExclusionRatio && rational(d.preExclusionRatio)),
+    ...optional("ostcPreExclusionSourceIncomeCents", d.preExclusionSource),
     ...optional("nc", d.treasury === undefined ? undefined : { usTreasuryDeductionCents: d.treasury }),
     ...optional("reciprocity", d.exempt === undefined ? undefined : { exempt: d.exempt }),
     ...optional("otherStateIncomeTaxCents", d.ownForm && ((income, state) => income * d.ownForm.perCent + (d.ownForm.flat[state] ?? 0))),
@@ -130,7 +133,7 @@ const SHARE_ROWS = {
     ),
   claiming: (c, math) =>
     claimingTaxOnIncomeCents(draftRow(c.row), c.otherState, c.double, certifiedRule(c), c.year ?? 2025, federalContext(c), math),
-  formIncome: (c, math) => formIncomeCents(draftRow(c.row), draftRow(c.other), certifiedRule(c), math) ?? null,
+  formIncome: (c, math) => formIncomeCents(draftRow(c.row), draftRow(c.other), certifiedRule(c), math, c.eligiblePtet) ?? null,
   prorate: (c, math) => prorateCentsByIncome(c.cents, c.double, c.total, math, BigInt(c.scale)),
   liability: (c) => hasOtherStateTaxLiability(draftRow(c.other), c.paid, c.entity),
   ptet: (c, math) => {

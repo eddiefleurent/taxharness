@@ -267,6 +267,16 @@ def _nonresident_returns() -> list[dict]:
         _return(full("AR", formBase=True), away("NY"), away("GA", (3, 10), tax=90_000)),
         _return(part("AR", (9, 10), formBase=True, group=arkansas["group"]), away("NY"), away("GA", (3, 10), tax=90_000)),
         _return(full("CA", formBase=True, group=arkansas["group"]), away("NY"), away("GA", (3, 10), tax=90_000)),
+        _return(
+            full("NY", formBase=True),
+            away("NC", (0, 1), tax=0, taxable=0, source=0, ptetExclusion=4_000_000, preExclusionRatio=[4, 10], preExclusionSource=4_000_000),
+            elections=[["NC", 180_000, 0]],
+        ),
+        _return(
+            full("AR", formBase=True),
+            away("NC", (0, 1), tax=0, taxable=0, source=0, ptetExclusion=4_000_000, preExclusionRatio=[4, 10], preExclusionSource=4_000_000),
+            elections=[["NC", 180_000, 0]],
+        ),
     ]
 
 

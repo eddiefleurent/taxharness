@@ -76,7 +76,8 @@ def _draft(full, exempt, local_exempt, calculated, no_tax, form, explicit, sourc
     return dict(
         taxableIncomeCents=taxable, apportionedTaxBeforeCreditsCents=tax,
         withholdingCents=withholding, estimatedPaymentsCents=estimated, refundableCreditsCents=refundable,
-        ostcEligibleTaxCents=ostc, ostcIncomeBaseCents=ostc_income, ptetCreditEligibleTaxCents=ptet,
+        ostcEligibleTaxCents=ostc, ostcIncomeBaseCents=ostc_income, worldwideIncomeCents=worldwide,
+        ptetCreditEligibleTaxCents=ptet,
         absorbedRefundableCreditsCents=absorbed, stateIncomeCents=base_value("stateIncomeCents", taxable),
         enteredShareIncomeCents=If(explicit, share(worldwide), MISSING),
         hasFormIncomeBase=And(value(base, "ostcIncomeBaseCents") != MISSING, Not(base["omits"])),

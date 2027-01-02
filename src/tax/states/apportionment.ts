@@ -212,14 +212,7 @@ export function calculateApportionedStateReturns(
   };
   let ptetOstcWarnings = new Map<FilingStateCode, EngineWarning[]>();
   const computeCredits = () => {
-    const credits = computeOtherStateTaxCredits(
-      ostcDraftRows(drafts, input, math, federal),
-      input,
-      federal,
-      math,
-      ptetOstcWarnings,
-      wageShares,
-    );
+    const credits = computeOtherStateTaxCredits(ostcDraftRows(drafts, input, math), input, federal, math, ptetOstcWarnings, wageShares);
     for (const row of drafts) if (row.barsOtherStateCredit) credits.delete(row.entry.state);
     return credits;
   };
