@@ -19,6 +19,7 @@ import { stateMuniInterestSummary } from "../muni-interest.js";
 import { percentCreditCents } from "../northeast-helpers.js";
 import { ptetAddbackForStateCents } from "../ptet-settlement.js";
 import { structuredScheduleEStateAmounts } from "../schedule-e-structured.js";
+import { stateTreasuryDividendSummary } from "../treasury-dividends.js";
 import type { StateModule } from "../types.js";
 import { NJ_PROP_TAX_PRINCIPAL_RESIDENCE_WARNING, njPartYearOutcome, njPropertyTaxOutcome } from "./nj-credits.js";
 import { njMedicalDeductionCents, njMedicalExpenses, njNetProfitsFromBusinessCents, njTaxableOtherIncomeCents } from "./nj-income.js";
@@ -99,10 +100,11 @@ export const NJ_STATE_MODULE: StateModule<"NJ"> = {
     const useJointSchedule = input.filingStatus === "mfj" || input.filingStatus === "hoh";
     const wagesCents = njWagesCents(input, federal, math);
     const muni = stateMuniInterestSummary(input, "NJ", math);
+    const treasuryDividends = stateTreasuryDividendSummary(input, "NJ", federal.usTreasuryDividendCents);
     const interestCents = line(sumSafeCents([...input.form1099Ints.map((form) => form.box1InterestCents), muni.taxableIntCents]));
     const dividendsCents = taxableAfter(
       line(sumSafeCents([...input.form1099Divs.map((form) => form.box1aOrdinaryDividendsCents), muni.taxableDivCents])),
-      line(federal.usTreasuryDividendCents),
+      line(treasuryDividends.deductibleDividendCents),
     );
     const gainsCents = currentYearDispositionGainCents(input, math);
     const imported = summarizeNecAndMisc(
@@ -209,7 +211,7 @@ export const NJ_STATE_MODULE: StateModule<"NJ"> = {
       taxBeforeCreditsCents,
       sumSafeCents([cdccCents, eitcCents, ctcCents, propTaxCreditCents]),
     );
-    const warnings: EngineWarning[] = [...muni.muniInterestWarnings];
+    const warnings: EngineWarning[] = [...muni.muniInterestWarnings, ...treasuryDividends.warnings];
     if (njResidency === "part_year" && njMonthsAreEstimated(njEntry, input.taxYear) && (fedEicCents > 0 || ctcFullYearCents > 0)) {
       warnings.push(NJ_PART_YEAR_MONTHS_ESTIMATED_WARNING);
     }
