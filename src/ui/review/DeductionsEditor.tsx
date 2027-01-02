@@ -5,6 +5,7 @@ import { formatCents } from "../shared/format-cents.js";
 import {
   MFS_LIVED_APART_ANCHOR,
   MFS_SPOUSE_ITEMIZING_ANCHOR,
+  NON_ITEMIZER_CHARITABLE_ANCHOR,
   SCHEDULE_A_ANCHOR,
   STATE_REFUND_WORKSHEET_ANCHOR,
   STATE_REFUND_WORKSHEET_ID,
@@ -89,7 +90,7 @@ function comparisonSummary({ used, standardCents, itemizedCents, deductionCents 
   }
   return itemizedCents < standardCents
     ? `Standard deduction: ${formatCents(deductionCents)}. Itemized deductions would need ${gap} more to beat it.`
-    : `Standard deduction: ${formatCents(deductionCents)}. With Schedule 1-A charitable gifts it still beats itemizing.`;
+    : `Standard deduction: ${formatCents(deductionCents)}. With the Form 1040 line 12f charitable deduction it still beats itemizing.`;
 }
 
 function ComparisonCard({ comparison }: { comparison: DeductionComparison }) {
@@ -197,6 +198,40 @@ function MfsLivedApartChoice({ input, onChange }: EditorProps) {
   );
 }
 
+function NonItemizerCharitableFields({ input, comparison, onChange }: EditorProps & { comparison: DeductionComparison | null }) {
+  if (input.taxYear < NON_ITEMIZER_CHARITY_FIRST_TAX_YEAR) return null;
+  return (
+    <fieldset
+      id={NON_ITEMIZER_CHARITABLE_ANCHOR}
+      className="deductions-group"
+      tabIndex={-1}
+      data-testid="deductions-non-itemizer-charitable"
+    >
+      <legend>Charitable deduction for non-itemizers (Form 1040 line 12f)</legend>
+      <p className="field-hint">
+        Starting in 2026 (IRC § 170(p)), filers taking the standard deduction can deduct qualifying cash gifts separately from Schedule 1-A.
+      </p>
+      <div className="deductions-grid">
+        <MoneyInput
+          id="deductions-nonItemizerCharitableCashCents"
+          label="Cash gifts to charity if you take the standard deduction"
+          optional
+          value={input.obbbDeductions?.nonItemizerCharitableCashCents}
+          onChange={(cents) => onChange(setObbbMoney(input, "nonItemizerCharitableCashCents", cents))}
+        />
+      </div>
+      {comparison && (
+        <dl className="deductions-lines" data-testid="deductions-12f-results">
+          <div data-testid="deductions-12f-total" data-cents={comparison.nonItemizerCharitableCents}>
+            <dt>Form 1040 line 12f charitable deduction</dt>
+            <dd>{formatCents(comparison.nonItemizerCharitableCents)}</dd>
+          </div>
+        </dl>
+      )}
+    </fieldset>
+  );
+}
+
 function Schedule1AFields({ input, comparison, onChange }: EditorProps & { comparison: DeductionComparison | null }) {
   if (input.taxYear < OBBB_FIRST_TAX_YEAR) {
     return <p className="field-hint">Schedule 1-A deductions for tips, overtime, car loan interest and seniors start in 2025.</p>;
@@ -226,15 +261,6 @@ function Schedule1AFields({ input, comparison, onChange }: EditorProps & { compa
             onChange={(cents) => onChange(setObbbMoney(input, field, cents))}
           />
         ))}
-        {input.taxYear >= NON_ITEMIZER_CHARITY_FIRST_TAX_YEAR && (
-          <MoneyInput
-            id="deductions-nonItemizerCharitableCashCents"
-            label="Cash gifts to charity if you take the standard deduction"
-            optional
-            value={obbb?.nonItemizerCharitableCashCents}
-            onChange={(cents) => onChange(setObbbMoney(input, "nonItemizerCharitableCashCents", cents))}
-          />
-        )}
       </div>
       {flags.map(([field, label]) => {
         const age = field === "primaryAge65OrOlder" ? input.primaryAge : input.spouseAge;
@@ -343,6 +369,7 @@ export function DeductionsEditor({ input, result, onChange }: EditorProps & { re
       <SpouseItemizingChoice input={input} onChange={onChange} />
       <MfsLivedApartChoice input={input} onChange={onChange} />
       <StateRefundWorksheetFields input={input} onChange={onChange} />
+      <NonItemizerCharitableFields input={input} comparison={comparison} onChange={onChange} />
       <Schedule1AFields input={input} comparison={comparison} onChange={onChange} />
       <DependentCareFields input={input} onChange={onChange} />
       {issues.length > 0 && (

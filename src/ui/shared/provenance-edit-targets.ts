@@ -11,6 +11,7 @@ import {
   FORM_8962_ANCHOR,
   HSA_FORM_8889_ANCHOR,
   JSON_ONLY_FIELD_ANCHOR,
+  NON_ITEMIZER_CHARITABLE_ANCHOR,
   QBI_ANCHOR,
   recordAnchorId,
   SCHEDULE_A_ANCHOR,
@@ -24,6 +25,13 @@ interface ProvenanceEditTarget {
   anchor: string;
   label: string;
 }
+
+const NON_ITEMIZER_CHARITABLE_TARGET: ProvenanceEditTarget = {
+  anchor: NON_ITEMIZER_CHARITABLE_ANCHOR,
+  label: "Edit non-itemizer charitable deduction in Review",
+};
+const SCHEDULE_1A_TARGET: ProvenanceEditTarget = { anchor: "review-section-obbb", label: "Edit Schedule 1-A deductions in Review" };
+const QBI_TARGET: ProvenanceEditTarget = { anchor: QBI_ANCHOR, label: "Edit QBI in Review" };
 
 const INDEXED_GROUPS: Readonly<Record<string, { kind: RecordKind; groupAnchor: string; groupLabel: string }>> = {
   w2s: { kind: "w2s", groupAnchor: "review-group-w2s", groupLabel: "Edit W-2s in Review" },
@@ -128,10 +136,10 @@ const LINE_FALLBACKS: Readonly<Record<string, ProvenanceEditTarget>> = {
   "Form 1040::10": { anchor: "review-section-breaks", label: "Edit adjustments in Review" },
   "Form 1040::12": { anchor: "review-section-obbb", label: "Edit deductions in Review" },
   "Form 1040::12e": { anchor: "review-section-obbb", label: "Edit deductions in Review" },
-  "Form 1040::12f": { anchor: "review-section-obbb", label: "Edit charitable deduction in Review" },
-  "Form 1040::13": { anchor: QBI_ANCHOR, label: "Edit QBI in Review" },
-  "Form 1040::13a": { anchor: QBI_ANCHOR, label: "Edit QBI in Review" },
-  "Form 1040::13b": { anchor: "review-section-obbb", label: "Edit Schedule 1-A deductions in Review" },
+  "Form 1040::12f": NON_ITEMIZER_CHARITABLE_TARGET,
+  "Form 1040::13": QBI_TARGET,
+  "Form 1040::13a": SCHEDULE_1A_TARGET,
+  "Form 1040::13b": QBI_TARGET,
   "Form 1040::19": { anchor: "review-section-dependents", label: "Edit dependents in Review" },
   "Form 1040::20": { anchor: "review-section-breaks", label: "Edit credits in Review" },
   "Form 1040::26": { anchor: "review-section-manual", label: "Edit estimated payments in Review" },
@@ -174,9 +182,14 @@ function parseSource(source: string): { key: string; index?: number } | null {
   return match[2] !== undefined ? { key: match[1], index: Number(match[2]) } : { key: match[1] };
 }
 
+function isNonItemizerCharitableFact(fact: ProvenanceFact): boolean {
+  return fact.source.includes("nonItemizerCharitable") || fact.id.endsWith(".charity") || /charit/i.test(fact.label);
+}
+
 export function factEditTarget(fact: ProvenanceFact): ProvenanceEditTarget | null {
   const parsed = parseSource(fact.source);
   if (!parsed) return null;
+  if (parsed.key === "obbbDeductions" && isNonItemizerCharitableFact(fact)) return NON_ITEMIZER_CHARITABLE_TARGET;
   const indexed = INDEXED_GROUPS[parsed.key];
   if (indexed) {
     return parsed.index !== undefined
@@ -189,15 +202,30 @@ export function factEditTarget(fact: ProvenanceFact): ProvenanceEditTarget | nul
 function groupTargetForFact(fact: ProvenanceFact): ProvenanceEditTarget | null {
   const parsed = parseSource(fact.source);
   if (!parsed) return null;
+  if (parsed.key === "obbbDeductions" && isNonItemizerCharitableFact(fact)) return NON_ITEMIZER_CHARITABLE_TARGET;
   const indexed = INDEXED_GROUPS[parsed.key];
   if (indexed) return { anchor: indexed.groupAnchor, label: indexed.groupLabel };
   return SOURCE_TARGETS[parsed.key] ?? null;
 }
 
-function form1040DeductionFallback(line: LineProvenance): ProvenanceEditTarget | null {
-  if (line.form !== "Form 1040") return null;
-  if (line.label.startsWith("Qualified business income deduction")) return LINE_FALLBACKS["Form 1040::13"] ?? null;
-  if (line.label.startsWith("Additional deductions (Schedule 1-A)")) return LINE_FALLBACKS["Form 1040::13b"] ?? null;
+function isTy2025Form1040(allLines: readonly LineProvenance[]): boolean {
+  const lines = new Set(allLines.filter((entry) => entry.form === "Form 1040").map((entry) => entry.line));
+  return lines.has("12e") && lines.has("24") && !lines.has("12f") && !lines.has("24c") && !lines.has("32c");
+}
+
+const FORM_1040_DEDUCTION_LINES = new Set(["12f", "13", "13a", "13b"]);
+
+function form1040DeductionFallback(line: LineProvenance, allLines: readonly LineProvenance[]): ProvenanceEditTarget | null {
+  if (line.form !== "Form 1040" || !FORM_1040_DEDUCTION_LINES.has(line.line)) return null;
+  const descriptors = [line.label, ...line.steps.flatMap((step) => [step.ruleId, step.citation, step.statement])].join(" ");
+  if (/non-itemizer.*charit|charitable.*non-itemizer|\.charity\b|170\(p\)/i.test(descriptors)) {
+    return NON_ITEMIZER_CHARITABLE_TARGET;
+  }
+  if (/qualified business income|\bqbi\b|8995|199a/i.test(descriptors)) return QBI_TARGET;
+  if (/schedule 1-a|additional deductions|\.schedule1a\b/i.test(descriptors)) return SCHEDULE_1A_TARGET;
+  if ((line.line === "13a" || line.line === "13b") && isTy2025Form1040(allLines)) {
+    return line.line === "13a" ? QBI_TARGET : SCHEDULE_1A_TARGET;
+  }
   return null;
 }
 
@@ -218,6 +246,10 @@ export function lineEditTargets(
   for (const fact of line.given) add(groupTargetForFact(fact));
 
   if (targets.size === 0) {
+    add(form1040DeductionFallback(line, allLines));
+  }
+
+  if (targets.size === 0) {
     const relations = traceRelations(line, allLines);
     for (const fact of relations.facts) {
       add(groupTargetForFact(fact));
@@ -229,7 +261,7 @@ export function lineEditTargets(
     add({ anchor: fallbackAnchor, label: "Review inputs" });
   }
   if (targets.size === 0) {
-    add(form1040DeductionFallback(line) ?? LINE_FALLBACKS[`${line.form}::${line.line}`] ?? formFallbackTarget(line.form));
+    add(LINE_FALLBACKS[`${line.form}::${line.line}`] ?? formFallbackTarget(line.form));
   }
   if (targets.size === 0 && isVerifiedStateTrace(line)) {
     add({ anchor: "review-section-multistate", label: "Edit state details in Review" });

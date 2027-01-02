@@ -1,9 +1,10 @@
 import { sumSafeCents } from "../../tax/core/money.js";
 import { form1040DeductionLines, form1040Line38PenaltyCents, form1040LineLabels, form1040NetBalanceCents } from "../../tax/index.js";
 import type { Federal1040Result } from "../../tax/results.js";
+import { NON_ITEMIZER_CHARITABLE_ANCHOR } from "../shared/review-anchor-registry.js";
 
 const DEDUCTION_STEPS = {
-  nonItemizerCharitable: { label: "Charitable deduction (non-itemizers)", editor: "review-section-obbb" },
+  nonItemizerCharitable: { label: "Charitable deduction (non-itemizers)", editor: NON_ITEMIZER_CHARITABLE_ANCHOR },
   scheduleOneA: { label: "Schedule 1-A deductions", editor: "review-section-obbb" },
   qbi: { label: "Qualified business income deduction", editor: "review-section-business-rentals" },
 } as const;
