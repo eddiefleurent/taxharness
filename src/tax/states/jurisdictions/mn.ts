@@ -15,6 +15,7 @@ import {
   stateLines,
   taxableAfter,
 } from "../brackets.js";
+import { preObbbaDependentCareAdditionCents } from "../dependent-care-benefits.js";
 import {
   isMnDependentFiler,
   MN_AGE65_ADDITIONAL_DEDUCTION_CENTS,
@@ -128,6 +129,7 @@ export const MN_STATE_MODULE: StateModule<"MN"> = {
     const ssSubtractionCents = math.line(mnSocialSecuritySubtractionCents(input, federal, math.applyRationalRate));
     const stateRefundCents = math.line(federal.taxableStateTaxRefundCents ?? 0);
     const ptetAddbackCents = ptetAddbackForStateCents(input, "MN", math);
+    const dependentCareAddbackCents = preObbbaDependentCareAdditionCents(input, federal, math);
     const muni = stateMuniInterestSummary(input, "MN", math);
     const blindCount = Number(!!input.primaryBlind) + Number(isJointSpouseReturn(input) && !!input.spouseBlind);
     const age65AdditionalCents =
@@ -155,6 +157,7 @@ export const MN_STATE_MODULE: StateModule<"MN"> = {
       sumSafeCents([
         federal.agiCents,
         ptetAddbackCents,
+        dependentCareAddbackCents,
         muni.outOfStateMuniInterestCents,
         -treasuryCents,
         -ssSubtractionCents,
@@ -191,7 +194,7 @@ export const MN_STATE_MODULE: StateModule<"MN"> = {
       olderChildReview,
       olderCount,
     } = mnChildAndWorkingFamilyCredit(input, federal, totalEarned, math.applyRationalRate);
-    const mnCdccCents = mnDependentCareCreditCents(input, federal, math.applyRationalRate);
+    const mnCdccCents = mnDependentCareCreditCents(input, federal, math);
     const rentersAdditionsCents = mnRentersAdditionsCents(input, federal, math.line);
     const rentersCreditCents = mnRentersCreditCents(input, federal.agiCents, math, rentersAdditionsCents);
     const refundableCreditsTotal = sumSafeCents([cwfcCents, mnCdccCents, rentersCreditCents]);
@@ -219,6 +222,9 @@ export const MN_STATE_MODULE: StateModule<"MN"> = {
     const additionLines = [
       ...(muni.outOfStateMuniInterestCents > 0
         ? [["M1M-1", "Out-of-state municipal bond interest (Schedule M1M Line 1)", muni.outOfStateMuniInterestCents] as const]
+        : []),
+      ...(dependentCareAddbackCents > 0
+        ? [["M1M-129", "Dependent care benefits above Minnesota exclusion limit (Schedule M1M)", dependentCareAddbackCents] as const]
         : []),
       ...(ptetAddbackCents > 0 ? [["PTET-ADD", "Minnesota PTET add-back", ptetAddbackCents] as const] : []),
     ];
@@ -264,6 +270,7 @@ export const MN_STATE_MODULE: StateModule<"MN"> = {
           sumSafeCents([
             federal.agiCents,
             ptetAddbackCents,
+            dependentCareAddbackCents,
             muni.outOfStateMuniInterestCents,
             -treasuryCents,
             input.taxYear < 2024 ? -ssSubtractionCents : 0,

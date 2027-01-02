@@ -405,4 +405,159 @@ describe("State child and dependent care provisions with employer benefits (W-2 
       },
     });
   });
+
+  it("TY2026 CA, MN, HI, and AR apply pre-OBBBA $5,000 ($2,500 MFS) IRC 129 add-back and credit cap", () => {
+    const caZeroedFederal = calculateReturn({
+      taxYear: 2026,
+      filingStatus: "mfj",
+      state: "CA",
+      roundingMode: "wholeDollar",
+      w2s: [
+        w2("CA", 50_000, { id: "p", owner: "primary", box10DependentCareBenefitsCents: d(6_000) }),
+        w2("CA", 40_000, { id: "s", owner: "spouse" }),
+      ],
+      dependentCareExpensesCents: d(6_000),
+      dependentCareQualifyingPersons: 2,
+      federalDependentCredits: { primaryTin: "work_ssn", dependents: [child(5), child(8)] },
+    });
+    expect(caZeroedFederal.invariants).toEqual([]);
+    expect(caZeroedFederal.federal.childAndDependentCareCreditCents).toBe(0);
+    expect(lineCents(caZeroedFederal.state.lines, "40")).toBe(d(68));
+    expect(lineCents(caZeroedFederal.state.lines, "Sch CA 1e")).toBe(d(1_000));
+
+    const mnZeroedFederal = calculateReturn({
+      taxYear: 2026,
+      filingStatus: "mfj",
+      state: "MN",
+      roundingMode: "wholeDollar",
+      w2s: [
+        w2("MN", 30_000, { id: "p", owner: "primary", box10DependentCareBenefitsCents: d(7_500) }),
+        w2("MN", 30_000, { id: "s", owner: "spouse" }),
+      ],
+      dependentCareExpensesCents: d(7_500),
+      dependentCareQualifyingPersons: 2,
+    });
+    expect(mnZeroedFederal.invariants).toEqual([]);
+    expect(mnZeroedFederal.federal.childAndDependentCareCreditCents).toBe(0);
+    expect(lineCents(mnZeroedFederal.state.lines, "M1M-129")).toBe(d(2_500));
+    expect(lineCents(mnZeroedFederal.state.lines, "22")).toBe(d(200));
+
+    const hiZeroedFederal = calculateReturn({
+      taxYear: 2026,
+      filingStatus: "mfj",
+      state: "HI",
+      roundingMode: "wholeDollar",
+      w2s: [
+        w2("HI", 45_000, { id: "p", owner: "primary", box10DependentCareBenefitsCents: d(7_500) }),
+        w2("HI", 45_000, { id: "s", owner: "spouse" }),
+      ],
+      dependentCareExpensesCents: d(12_000),
+      dependentCareQualifyingPersons: 2,
+      federalDependentCredits: { primaryTin: "work_ssn", dependents: [child(5), child(8)] },
+    });
+    expect(hiZeroedFederal.invariants).toEqual([]);
+    expect(hiZeroedFederal.federal.childAndDependentCareCreditCents).toBe(0);
+    expect(lineCents(hiZeroedFederal.state.lines, "IRC129-ADD")).toBe(d(2_500));
+    expect(lineCents(hiZeroedFederal.state.lines, "CDCC")).toBe(d(1_050));
+
+    const arZeroedFederal = calculateReturn({
+      taxYear: 2026,
+      filingStatus: "mfj",
+      state: "AR",
+      roundingMode: "wholeDollar",
+      w2s: [
+        w2("AR", 45_000, { id: "p", owner: "primary", box10DependentCareBenefitsCents: d(7_500) }),
+        w2("AR", 45_000, { id: "s", owner: "spouse" }),
+      ],
+      dependentCareExpensesCents: d(7_500),
+      dependentCareQualifyingPersons: 2,
+      federalDependentCredits: { primaryTin: "work_ssn", dependents: [child(5), child(8)] },
+    });
+    expect(arZeroedFederal.invariants).toEqual([]);
+    expect(arZeroedFederal.federal.childAndDependentCareCreditCents).toBe(0);
+    expect(lineCents(arZeroedFederal.state.lines, "IRC129-ADD")).toBe(d(2_500));
+    expect(lineCents(arZeroedFederal.state.lines, "7")).toBe(d(29 * 4 + 40));
+
+    runProperty({
+      name: "TY2026 CA, MN, HI, AR match $5,000/$2,500-cap equivalent across MFJ, Single, and MFS",
+      runs: 60,
+      baseSeed: 0x2026_0129,
+      generate: (rng) => {
+        const state = rng.pick(["CA", "MN", "HI", "AR"] as const);
+        const mode = rng.pick(["mfj", "single", "mfs", "mfs_exception"] as const);
+        const filingStatus = mode === "mfs_exception" ? "mfs" : mode;
+        const mfsException = mode === "mfs_exception";
+        const preObbbaCap = filingStatus === "mfs" && !mfsException ? 2_500 : 5_000;
+        const federalCap = filingStatus === "mfs" && !mfsException ? 3_750 : 7_500;
+        const excessDollars = rng.int(50, Math.floor((federalCap - preObbbaCap) / 2)) * 2;
+        const box10Dollars = preObbbaCap + excessDollars;
+        const persons = rng.pick([1, 2] as const);
+        const expensesDollars = rng.int(box10Dollars, box10Dollars + 8_000);
+        const primaryWagesDollars = state === "MN" ? rng.int(26_000, 30_000) : rng.int(42_000, 52_000);
+        const spouseWagesDollars = filingStatus === "mfj" ? (state === "MN" ? rng.int(26_000, 30_000) : rng.int(34_000, 40_000)) : 0;
+        return {
+          state,
+          filingStatus,
+          mfsException,
+          preObbbaCap,
+          box10Dollars,
+          persons,
+          expensesDollars,
+          primaryWagesDollars:
+            filingStatus === "mfj" ? primaryWagesDollars : state === "MN" ? rng.int(52_000, 60_000) : rng.int(76_000, 90_000),
+          spouseWagesDollars,
+        };
+      },
+      check: ({
+        state,
+        filingStatus,
+        mfsException,
+        preObbbaCap,
+        box10Dollars,
+        persons,
+        expensesDollars,
+        primaryWagesDollars,
+        spouseWagesDollars,
+      }) => {
+        const excessDollars = box10Dollars - preObbbaCap;
+        const buildW2s = (box10: number) => [
+          w2(state, primaryWagesDollars, { id: "p", owner: "primary", box10DependentCareBenefitsCents: d(box10) }),
+          ...(filingStatus === "mfj" ? [w2(state, spouseWagesDollars, { id: "s", owner: "spouse" })] : []),
+        ];
+        const shared: Omit<TaxReturnInputDraft, "w2s"> = {
+          taxYear: 2026,
+          filingStatus,
+          state,
+          roundingMode: "wholeDollar",
+          dependentCareExpensesCents: d(expensesDollars),
+          dependentCareQualifyingPersons: persons,
+          dependentCareMfsException: mfsException,
+          ...(state === "MN"
+            ? {}
+            : { federalDependentCredits: { primaryTin: "work_ssn", dependents: Array.from({ length: persons }, () => child(6)) } }),
+        };
+        const withExcessFsa = calculateReturn({ ...shared, w2s: buildW2s(box10Dollars) });
+        const cappedEquivalent = calculateReturn({
+          ...shared,
+          w2s: buildW2s(preObbbaCap),
+          form1099Ints: [
+            {
+              id: "i1",
+              owner: filingStatus === "mfj" ? "joint" : "primary",
+              payer: "Bank",
+              box1InterestCents: d(excessDollars),
+              box3UsTreasuryInterestCents: 0,
+              box4FedWithheldCents: 0,
+              box8TaxExemptInterestCents: 0,
+            },
+          ],
+        });
+        expect(withExcessFsa.invariants).toEqual([]);
+        expect(cappedEquivalent.invariants).toEqual([]);
+        expect(withExcessFsa.state.taxableIncomeCents).toBe(cappedEquivalent.state.taxableIncomeCents);
+        expect(withExcessFsa.state.totalTaxCents).toBe(cappedEquivalent.state.totalTaxCents);
+        expect(withExcessFsa.state.refundableCreditsCents ?? 0).toBe(cappedEquivalent.state.refundableCreditsCents ?? 0);
+      },
+    });
+  });
 });

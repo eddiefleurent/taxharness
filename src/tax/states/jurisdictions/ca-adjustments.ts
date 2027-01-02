@@ -1,7 +1,9 @@
 import type { EngineWarning } from "../../core/engine-warning.js";
 import { d } from "../../core/index.js";
+import type { LineMath } from "../../core/line-math.js";
 import { formatUsd, sumSafeCents } from "../../core/money.js";
-import type { FilingStatus } from "../../core/schemas.js";
+import type { FilingStatus, TaxReturnInput } from "../../core/schemas.js";
+import { preObbbaDependentCareAdditionCents } from "../dependent-care-benefits.js";
 import type { StateFederalContext } from "../types.js";
 
 const CA_CAPITAL_LOSS_LIMIT_DOLLARS: Record<FilingStatus, number> = { single: 3_000, mfj: 3_000, hoh: 3_000, mfs: 1_500 };
@@ -49,12 +51,14 @@ function federalDifferenceWarnings(federal: StateFederalContext): EngineWarning[
   ];
 }
 
-export function caFederalDifferences(filingStatus: FilingStatus, federal: StateFederalContext): CaFederalDifferences {
+export function caFederalDifferences(input: TaxReturnInput, federal: StateFederalContext, math: LineMath): CaFederalDifferences {
   const stateRefundCents = federal.taxableStateTaxRefundCents ?? 0;
-  const capitalGainCents = capitalGainAdditionCents(filingStatus, federal);
+  const dependentCareCents = preObbbaDependentCareAdditionCents(input, federal, math);
+  const capitalGainCents = capitalGainAdditionCents(input.filingStatus, federal);
   const netOperatingLossCents = federal.netOperatingLossDeductionCents ?? 0;
   const section911Cents = sumSafeCents([federal.section911ExclusionCents ?? 0, federal.foreignHousingDeductionCents ?? 0]);
   const rows: ReadonlyArray<readonly [string, string, number]> = [
+    ["Sch CA 1e", "Dependent care benefits above California exclusion limit", dependentCareCents],
     ["Sch CA B1", "State income tax refund not taxed by California", stateRefundCents],
     ["Sch CA 7a", "Gain excluded or deferred only under federal law", capitalGainCents],
     ["Sch CA 8a", "Federal net operating loss deduction add-back", netOperatingLossCents],
@@ -62,7 +66,7 @@ export function caFederalDifferences(filingStatus: FilingStatus, federal: StateF
   ];
   return {
     stateRefundCents,
-    additionsCents: sumSafeCents([capitalGainCents, netOperatingLossCents, section911Cents]),
+    additionsCents: sumSafeCents([dependentCareCents, capitalGainCents, netOperatingLossCents, section911Cents]),
     claimsSection911: section911Cents > 0,
     lines: rows.filter(([, , amountCents]) => amountCents > 0),
     warnings: federalDifferenceWarnings(federal),

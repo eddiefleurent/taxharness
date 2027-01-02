@@ -2,6 +2,7 @@ import { computeForm2441RatePercent, taxParamsFor } from "../../core/index.js";
 import type { LineMath } from "../../core/line-math.js";
 import { sumSafeCents } from "../../core/money.js";
 import type { TaxReturnInput } from "../../core/schemas.js";
+import { preObbbaForm2441EligibleExpensesCents } from "../dependent-care-benefits.js";
 import type { StateFederalContext } from "../types.js";
 import { caCdccMultiplierPercent } from "./ca-helpers.js";
 import { caSourcedEarnedIncomeCents } from "./ca-nr-credits.js";
@@ -17,7 +18,7 @@ export function caChildCareCreditCents(
   math: LineMath,
   californiaEarnedIncomeCents = Number.MAX_SAFE_INTEGER,
 ): number {
-  const eligibleCents = Math.max(0, Math.min(federal.form2441EligibleExpensesCents ?? 0, californiaEarnedIncomeCents));
+  const eligibleCents = Math.max(0, Math.min(preObbbaForm2441EligibleExpensesCents(input, federal, math), californiaEarnedIncomeCents));
   const line8Cents = math.applyRationalRate(eligibleCents, BigInt(californiaRatePercent(input, federal)), 100n);
   return math.applyRationalRate(line8Cents, caCdccMultiplierPercent(federal.agiCents), 100n);
 }
