@@ -249,7 +249,7 @@ eval:
 eval-tcb:
 	$(Q)$(BUN) scripts/eval/taxcalcbench/run-tcb.ts --tcb "$(TCB)" $(TCB_ARGS)
 
-serve:
+serve: build
 	$(BUN) src/server/local-server.ts
 
 dev: build
