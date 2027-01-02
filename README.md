@@ -41,12 +41,13 @@ Say you changed jobs, moved states and sold stock. Give your agent access to the
 
 ## Get started
 
-Use [Bun](https://bun.sh/) 1.5.0 or newer on Linux, macOS or WSL. TaxHarness requires no account or API key.
+Use [Bun](https://bun.sh/) `1.5.0` or newer (`bun upgrade`) for contributing and running the full test/typecheck suites on Linux, macOS or WSL. The filing-only local MCP runtime uses no 1.5-only APIs and works on Bun `1.4+` in constrained sandboxes. TaxHarness requires no account or API key.
 
 ```bash
 git clone https://github.com/eddiefleurent/taxharness.git
 cd taxharness
-bun install
+bun install              # contributors, tests, and local UI
+# bun install --production   # filing-only / constrained-disk sandboxes (skips ~166 MB of Biome/Vitest devDependencies)
 ```
 
 <details>
@@ -121,7 +122,7 @@ Run `bun run dev` and open [the workbench](http://127.0.0.1:8787) to enter amoun
 ## Coverage and filing limits
 
 - **Calculations** cover federal Form 1040 and supported schedules for 2022–2026, with rules for all 50 states and DC. Coverage varies by year, form and jurisdiction. [Some 2026 state figures remain provisional](docs/VERIFICATION_GAPS.md).
-- **Exports** include transfer sheets, TXF files and workpapers. For supported **2025** official PDFs, run `make fetch-forms` to download templates. Some states get calculation worksheets only. **2026** filled official PDFs are pending final templates and verification.
+- **Exports** include transfer sheets, TXF files and workpapers. For supported **2025** official PDFs, run `make fetch-forms YEAR=2025 STATE=<CODE>` (or `STATE=none` for federal-only) instead of downloading all years and all states by default. Some states get calculation worksheets only. **2026** filled official PDFs are pending final templates and verification.
 - **Filing** stays with you. TaxHarness does not transmit returns to the IRS or states. Review figures against official instructions before filing or sharing them with your preparer. This software does not provide tax advice. [Filing options and FAQ](docs/FAQ.md)
 
 [Roadmap](docs/ROADMAP.md) · [Changelog](CHANGELOG.md) · [Code of conduct](CODE_OF_CONDUCT.md) · [AGPL-3.0-only](LICENSE) · [Notice](NOTICE) · [Third-party licenses](THIRD_PARTY_NOTICES.md)

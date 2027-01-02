@@ -9,14 +9,15 @@ Follow these steps to help a first-time user install TaxHarness locally, verify 
 
 ## 1. Prerequisites, Clone & Install
 
-1. Check Bun `>= 1.5.0` (`bun --version`; pinned in `.bun-version`).
+1. Check Bun version (`bun --version`): `>= 1.5.0` (`bun upgrade`; pinned in `.bun-version`) is required for contributors and the full test/typecheck suites, while the filing-only local MCP runtime uses no 1.5-only APIs and works on Bun `1.4+` in constrained sandboxes.
 2. If not already inside a checkout, clone and install dependencies:
    ```bash
    git clone https://github.com/eddiefleurent/taxharness.git
    cd taxharness
-   bun install
+   bun install              # contributors, tests, and local UI
+   # bun install --production   # filing-only / constrained-disk sandboxes (skips ~166 MB of Biome/Vitest devDependencies)
    ```
-3. Confirm that **no hosted account, cloud database, or API key is required** for manual entry, sample returns, structured CSV/TXF/Excel imports, local MCP, or cross-checks. Run `make fetch-forms` once only if the user also wants filled official 2025 IRS/state AcroForm PDFs.
+3. Confirm that **no hosted account, cloud database, or API key is required** for manual entry, sample returns, structured CSV/TXF/Excel imports, local MCP, or cross-checks. Only if the user also wants filled official 2025 IRS/state AcroForm PDFs, run a scoped fetch such as `make fetch-forms YEAR=2025 STATE=<CODE>` (or `STATE=none` for federal-only) instead of downloading all years and all states by default.
 
 ## 2. Explain the Privacy Model Clearly
 
