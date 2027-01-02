@@ -33,8 +33,8 @@ from state_anchor_definitions import STATE_ITEMIZED_DEDUCTIONS_ANCHORS
 CHARITY_POOLS = ("cash", "nc30", "nc50", "cons")
 CHARITY_MUTANTS = ("skip_floor", "skip_cash_ceiling", "noncash30_ignores_shared_room")
 SUM_MUTANTS = (
-    "drop_investment_interest", "ignore_federal_charity", "ignore_no_floor_charity", "require_entered_schedule_a", "skip_total_cap",
-    "drop_casualty_loss", "medical_floor_kept_in_cents",
+    "drop_investment_interest", "ignore_federal_charity", "ignore_no_floor_charity", "ignore_entered_charitable_cash",
+    "require_entered_schedule_a", "skip_total_cap", "drop_casualty_loss", "medical_floor_kept_in_cents",
 )
 SUM_FIELDS = (
     "gross", "ltc", "mortgage", "beforeMcc", "interest", "otherTaxes", "charity",
@@ -101,7 +101,12 @@ def state_itemized_sum_model(v, flags, caps, agi, floor_bps, mutant: str | None 
         interest = IntVal(0)
     base_charity = v["charity"] if mutant == "ignore_federal_charity" else flags.get("federalCharity", v["charity"])
     charity_agi = zmax(0, flags.get("federalAgi", agi))
-    no_floor_charity = zmin(nonnegative_line(v["scheduleACash"], mode), rate_nonnegative(charity_agi, 3, 5, mode))
+    no_floor_cash = (
+        v["scheduleACash"]
+        if mutant == "ignore_entered_charitable_cash"
+        else flags.get("enteredCharitableCash", v["scheduleACash"])
+    )
+    no_floor_charity = zmin(nonnegative_line(no_floor_cash, mode), rate_nonnegative(charity_agi, 3, 5, mode))
     use_no_floor = BoolVal(False) if mutant == "ignore_no_floor_charity" else And(flags["noFloorCharity"], has_sch)
     charity_source = If(use_no_floor, no_floor_charity, base_charity)
     total = (
@@ -162,8 +167,12 @@ def _symbolic_sum_inputs():
 
 def _prove_sum() -> None:
     v, flags = _symbolic_sum_inputs()
-    agi, cap, federal_interest, federal_charity = Ints("sis_agi sis_cap sis_fed_interest sis_fed_charity")
-    domain = [*(term >= 0 for term in v.values()), agi >= 0, cap >= 0, federal_interest >= 0, federal_charity >= 0]
+    agi, cap, federal_interest, federal_charity, entered_cash = Ints(
+        "sis_agi sis_cap sis_fed_interest sis_fed_charity sis_entered_cash",
+    )
+    domain = [
+        *(term >= 0 for term in v.values()), agi >= 0, cap >= 0, federal_interest >= 0, federal_charity >= 0, entered_cash >= 0,
+    ]
     base = state_itemized_sum_model(v, flags, {}, agi, 750)
     without = state_itemized_sum_model(v, {**flags, "includeInterest": BoolVal(False)}, {}, agi, 750)
     capped = state_itemized_sum_model(v, flags, {"total": cap}, agi, 750)
@@ -191,14 +200,16 @@ def _prove_sum() -> None:
     expect_counterexample("state itemized mutant medical_floor_kept_in_cents", [*worksheet, kept != 810_200])
     fixed = [
         *domain, v["interest"] == 700, v["casualty"] == 800, v["charity"] == 900, v["scheduleACash"] == 1_200,
-        federal_charity == 400, agi == 10_000, cap == 100,
+        federal_charity == 400, entered_cash == 600, agi == 10_000, cap == 100,
     ]
     fed_flags = {**flags, "federalCharity": federal_charity}
     no_floor_flags = {**fed_flags, "noFloorCharity": BoolVal(True)}
+    entered_cash_flags = {**no_floor_flags, "enteredCharitableCash": entered_cash}
     for mutant, use_flags, use_caps in (
         ("drop_investment_interest", flags, {}),
         ("ignore_federal_charity", fed_flags, {}),
         ("ignore_no_floor_charity", no_floor_flags, {}),
+        ("ignore_entered_charitable_cash", entered_cash_flags, {}),
         ("require_entered_schedule_a", absent, {}),
         ("skip_total_cap", flags, {"total": cap}),
         ("drop_casualty_loss", flags, {}),
@@ -243,6 +254,8 @@ def _sum_row(vec: dict, mutant: str | None = None) -> int:
     for name in ("federalInterest", "federalCharity", "federalAgi"):
         if name in vec["federal"]:
             flags[name] = IntVal(vec["federal"][name])
+    if "enteredCharitableCash" in vec:
+        flags["enteredCharitableCash"] = IntVal(vec["enteredCharitableCash"])
     caps = {name: IntVal(value) for name, value in vec["caps"].items()}
     total = state_itemized_sum_model(
         values, flags, caps, IntVal(vec["agi"]), IntVal(vec["floorBps"]), mutant=mutant, mode=vec["mode"],
@@ -287,6 +300,8 @@ def _sum_vectors() -> list[dict]:
         {**base, "flags": {**on, "useBeforeMcc": True, "uncapped90": True}, "floorBps": 1000},
         {**base, "federal": dict(federalInterest=123_400, federalCharity=222_200)},
         {**base, "flags": {**on, "noFloorCharity": True}, "values": {**values, "scheduleACash": 2_000_000}, "federal": dict(federalCharity=1_950_000)},
+        {**base, "flags": {**on, "noFloorCharity": True}, "values": {**values, "scheduleACash": 2_000_000}, "enteredCharitableCash": 1_000_000, "federal": dict(federalCharity=950_000)},
+        {**base, "flags": {**on, "noFloorCharity": True}, "values": {**values, "scheduleACash": 2_000_000}, "enteredCharitableCash": 0, "federal": dict(federalCharity=0)},
         {**base, "flags": {**on, "noFloorCharity": True}, "values": {**values, "scheduleACash": 7_000_000}, "federal": dict(federalAgi=5_000_000, federalCharity=2_975_000)},
         {**base, "flags": {**on, "hasScheduleA": False, "noFloorCharity": True}, "federal": dict(federalCharity=222_200)},
         {**base, "caps": dict(mortgage=500_000, realEstate=400_000, mortgageAndProperty=850_000, salt=100_000)},

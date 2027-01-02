@@ -345,7 +345,7 @@ export function stateItemizedDeductionCents(input: TaxReturnInput, agiCents: num
       ? 0
       : opts?.charitableMode === "noFloor" && input.scheduleA
         ? cappedCharitableDeductionCents(
-            input.scheduleA,
+            { ...input.scheduleA, charitableCashCents: components.enteredCharitableCashCents ?? input.scheduleA.charitableCashCents },
             opts?.federal?.agiCents ?? agiCents,
             0,
             taxParamsFor(input.taxYear, input.filingStatus, input.qualifyingSurvivingSpouse),

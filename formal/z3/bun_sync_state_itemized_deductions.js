@@ -64,6 +64,7 @@ function itemized(vector) {
       gamblingLossesUncappedBy90PctCents: v.gamblingUncapped,
       otherItemizedCents: v.other,
       casualtyAndTheftLossCents: v.casualty,
+      ...(vector.enteredCharitableCash !== undefined ? { enteredCharitableCashCents: vector.enteredCharitableCash } : {}),
     },
     federal: {
       ...(federal.federalAgi !== undefined ? { agiCents: federal.federalAgi } : {}),

@@ -188,4 +188,83 @@ describe("Arkansas charitable floor decoupling (Ark. Code Ann. § 26-51-419)", (
     expect(federalModeTotal).toBe(d(18_000));
     expect(noFloorModeTotal).toBe(d(20_000));
   });
+
+  it("does not double-count excluded IRA QCDs in Arkansas itemized deductions across TY2025 and TY2026", () => {
+    fc.assert(
+      fc.property(
+        fc.constantFrom<TaxYear>(2025, 2026),
+        fc.integer({ min: 100, max: 300 }).map((k) => d(k * 1_000)),
+        fc.integer({ min: 2, max: 20 }).map((k) => d(k * 1_000)),
+        fc.integer({ min: 3, max: 25 }).map((k) => d(k * 1_000)),
+        fc.integer({ min: 5, max: 15 }).map((k) => d(k * 1_000)),
+        (taxYear, wagesCents, qcdCents, separateGiftCents, mortgageCents) => {
+          const baseDraft: TaxReturnInputDraft = {
+            taxYear,
+            filingStatus: "single",
+            state: "AR",
+            primaryAge: 75,
+            w2s: [
+              {
+                id: "w1",
+                owner: "primary",
+                employer: "Employer",
+                box1WagesCents: wagesCents,
+                box2FedWithheldCents: 0,
+                state: "AR",
+                box17StateWithheldCents: 0,
+              },
+            ],
+            form1099Rs: [
+              {
+                id: "ira1",
+                payer: "Custodian",
+                owner: "primary",
+                box1GrossDistributionCents: qcdCents,
+                box2aTaxableAmountCents: qcdCents,
+                box4FedWithheldCents: 0,
+                box7DistributionCode: "7",
+                iraSepSimple: true,
+              },
+            ],
+            qcd: { primary: { distributionCents: qcdCents } },
+          };
+          const combined = calculateReturn({
+            ...baseDraft,
+            scheduleA: { mortgageInterestCents: mortgageCents, charitableCashCents: qcdCents + separateGiftCents },
+          });
+          expect(combined.federal.individualBreaks?.qcd?.excludedQcdCents).toBe(qcdCents);
+          expect(combined.federal.agiCents).toBe(wagesCents);
+          const expectedSeparateCharity = oracleNoFloorCharitableCents(wagesCents, separateGiftCents, 0, 0, false);
+          expect(lineCents(combined, "3")).toBe(mortgageCents + expectedSeparateCharity);
+          const expectedFedCharity =
+            taxYear >= 2026 ? Math.max(0, separateGiftCents - Math.floor((wagesCents + 100) / 200)) : separateGiftCents;
+          expect(combined.federal.scheduleA?.charitableCashDeductibleCents).toBe(expectedFedCharity);
+
+          const separate = calculateReturn({
+            ...baseDraft,
+            qcd: { primary: { distributionCents: qcdCents }, charitableCashIncludesQcd: false },
+            scheduleA: { mortgageInterestCents: mortgageCents, charitableCashCents: separateGiftCents },
+          });
+          expect(lineCents(separate, "3")).toBe(lineCents(combined, "3"));
+          expect(separate.state.taxableIncomeCents).toBe(combined.state.taxableIncomeCents);
+          expect(separate.state.totalTaxCents).toBe(combined.state.totalTaxCents);
+
+          const separateLarger = calculateReturn({
+            ...baseDraft,
+            qcd: { primary: { distributionCents: qcdCents }, charitableCashIncludesQcd: false },
+            scheduleA: { mortgageInterestCents: mortgageCents, charitableCashCents: qcdCents + separateGiftCents },
+          });
+          const expectedFullCharity = oracleNoFloorCharitableCents(wagesCents, qcdCents + separateGiftCents, 0, 0, false);
+          expect(lineCents(separateLarger, "3")).toBe(mortgageCents + expectedFullCharity);
+
+          const onlyQcd = calculateReturn({
+            ...baseDraft,
+            scheduleA: { mortgageInterestCents: mortgageCents, charitableCashCents: qcdCents },
+          });
+          expect(lineCents(onlyQcd, "3")).toBe(mortgageCents);
+        },
+      ),
+      { numRuns: 40 },
+    );
+  });
 });
