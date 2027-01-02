@@ -179,6 +179,8 @@ def expected(c):
                 if overlap or ambiguous:
                     warn(1, issue)
         if amounts and not overlap and not ambiguous:
+            if not a[4] and a[1] is None:
+                warn(0, "unresolved Form 8949 category")
             keep(0, s, a)
     return dict(
         identities=[[] for _ in sales],
@@ -217,19 +219,25 @@ def multiple(c):
         result["sales"] = [[1, "summary", "1234", "short", None, None, None, None, None]]
         if pages[0]["page"]["form1099BSummaries"][0]["basisCents"] == 100:
             result["confirmed"] = result["rounded"] = [0]
+            result["reasons"] = {"1": ["unresolved Form 8949 category"]}
+            result["conflicts"] = [1]
         else:
-            result["reasons"] = {"0": ["broker subtotal basis"], "1": ["broker subtotal basis"]}
+            result["reasons"] = {"0": ["broker subtotal basis"], "1": ["broker subtotal basis", "unresolved Form 8949 category"]}
             result["conflicts"] = [0, 1]
     elif c["kind"] == "payer":
         result["conflicts"] = [0, 1, 2]
-        result["reasons"] = {str(i): ["ambiguous broker payer for a statement continuation"] for i in range(3)}
+        result["reasons"] = {
+            "0": ["ambiguous broker payer for a statement continuation", "unresolved Form 8949 category"],
+            "1": ["ambiguous broker payer for a statement continuation", "unresolved Form 8949 category"],
+            "2": ["ambiguous broker payer for a statement continuation"],
+        }
         result["sales"] = [[i, "summary", "", "short", None, None, None, None, None] for i in (0, 1)]
     elif c["kind"] == "shared":
         result["sales"] = [[1, "detail", "", "unknown", None, None, "1099-b", None, None]]
         if c["field"] == "source":
             result["confirmed"] = [0]
-            result["conflicts"] = [1]
-            result["reasons"] = {"1": ["unresolved Form 8949 category"]}
+            result["conflicts"] = [0, 1]
+            result["reasons"] = {"0": ["unresolved Form 8949 category"], "1": ["unresolved Form 8949 category"]}
             result["sales"].append([0, "summary", "", "short", None, None, "crypto", None, None])
         else:
             result["conflicts"] = [0, 1]
@@ -285,6 +293,8 @@ def multiple(c):
             reasons.setdefault(0, [])
         if detail and parent.get("rowCount", 1) == 1 and not result["confirmed"]:
             result["confirmed"].append(0)
+        if not detail:
+            reasons.setdefault(1, []).append("unresolved Form 8949 category")
         if not detail and "rowCount" in child:
             reasons.setdefault(1, []).extend(["basis", "proceeds", "row count"])
         if detail:

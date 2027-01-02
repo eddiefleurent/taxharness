@@ -129,6 +129,8 @@ def cases():
         rows.append(case(dict(BASE, accountLast4="1234"), dict(DETAIL, accountLast4="1234"), inherit=inherited))
     rows.append(case(dict(BASE, rowCount=1, term="long"), DETAIL))
     rows.append(case(dict(BASE, corrected=False), None))
+    rows.append(case(dict(BASE, source="crypto", covered=False), None))
+    rows.append(case(dict(BASE, covered=True), None))
     rows.append(
         dict(
             kind="separate",
