@@ -1,4 +1,4 @@
-import { schedule2LineLabels } from "./core/index.js";
+import { schedule2AdditionalMedicareCents, schedule2LineLabels } from "./core/index.js";
 import { roundToWholeDollarsCents } from "./core/money.js";
 import type { TaxReturnInput } from "./core/schemas.js";
 import { form1040CrossCheckLineSpecs } from "./cross-check-1040.js";
@@ -10,7 +10,6 @@ import {
 } from "./family-filing-readiness.js";
 import { allocateForm8949Lots, form8949Lots, sumColumns } from "./form-8949-allocation.js";
 import { homeSaleForm8949Lots } from "./provenance/home-sale-form-8949.js";
-import { schedule2AdditionalMedicareCents } from "./provenance/line-provenance-business.js";
 import type { TaxCalculationResult } from "./results.js";
 
 export const PACKET_FORMS = [
