@@ -103,7 +103,7 @@ function paOf(draft: TaxReturnInputDraft): {
 
 const SCENARIOS = [
   { name: "partial OSTC", other: "NY", wages: 120_000_00, source: 30_000_00, expect: "partial" },
-  { name: "positive OSTC", other: "CA", wages: 90_000_00, source: 60_000_00, expect: "partial" },
+  { name: "positive OSTC", other: "CA", wages: 90_000_00, source: 40_000_00, expect: "partial" },
   { name: "OSTC covers all PA tax", other: "CA", wages: 400_000_00, source: 400_000_00, expect: "full" },
   { name: "zero OSTC", other: undefined, wages: 90_000_00, source: 0, expect: "none" },
 ] as const;
