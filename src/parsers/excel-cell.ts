@@ -111,15 +111,29 @@ export function parseMoneyOrNull(text: string, roundFractionalCents = false): nu
 }
 
 const NUMERIC_BOX_RE = /^[1-9]\d?$/;
-const BOX_TOKEN_RE = /^(?:box\s*)?\d{1,2}[a-f]?$/i;
-const STATE_LABEL_ONLY_RE = /^state(?:\s+code|\s*1)?\s*:?$/i;
+const BARE_BOX_RE = /^\d{1,2}[a-f]?$/;
+const STATE_LABEL_ONLY_RE = /^state(?:\s+code)?(?:\s*[12])?\s*:?$/i;
+
+export function normalizeBoxPrefix(label: string): string {
+  return label
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/^box\s*/, "")
+    .replace(/^(\w{1,3})[.:)-]\s*/, "$1 ")
+    .trim();
+}
+
+function isBareBoxToken(label: string): boolean {
+  return BARE_BOX_RE.test(normalizeBoxPrefix(label));
+}
 
 type ParsedStateCell = { kind: "empty" } | { kind: "valid"; code: string } | { kind: "invalid" };
 
 export function parseIncomeStateCell(label: string, raw: string): ParsedStateCell {
   const trimmed = raw.trim();
   if (!trimmed || OPTIONAL_PLACEHOLDER.test(trimmed)) return { kind: "empty" };
-  if (BOX_TOKEN_RE.test(label) && STATE_LABEL_ONLY_RE.test(trimmed)) return { kind: "empty" };
+  if (isBareBoxToken(label) && STATE_LABEL_ONLY_RE.test(trimmed)) return { kind: "empty" };
   const code = trimmed.toUpperCase();
   return isW2Jurisdiction(code) ? { kind: "valid", code } : { kind: "invalid" };
 }
@@ -138,7 +152,7 @@ export function incomeRow(row: string[]): { label: string; amount: string } | un
   if (labelIndex < 0) return undefined;
   let label = (row[labelIndex] ?? "").trim();
   let next = labelIndex + 1;
-  if (BOX_TOKEN_RE.test(label)) {
+  if (isBareBoxToken(label)) {
     while (next < row.length && (row[next] ?? "").trim() === "") next++;
     const nextCell = row[next];
     if (nextCell && parseMoneyOrNull(nextCell) === undefined) {
