@@ -54,7 +54,11 @@ interface CustomOoxmlWorkbookOptions {
   stylesRelTarget?: string;
   stylesRelType?: string;
   stylesTargetMode?: string;
+  contentTypesXml?: string;
+  worksheetZipPath?: string;
+  worksheetRelTarget?: string;
   worksheetRelType?: string;
+  extraEntries?: ZipFixtureEntry[];
   acquired: [number, number, number];
   sold: [number, number, number];
   description: string;
@@ -119,7 +123,7 @@ function buildBrokerOoxmlXlsx(opts: CustomOoxmlWorkbookOptions): Uint8Array {
     "</sheets></workbook>";
 
   const relTags: string[] = [
-    `<Relationship Id="rId1" Type="${opts.worksheetRelType ?? TRANSITIONAL_WORKSHEET_TYPE}" Target="worksheets/sheet1.xml"/>`,
+    `<Relationship Id="rId1" Type="${opts.worksheetRelType ?? TRANSITIONAL_WORKSHEET_TYPE}" Target="${opts.worksheetRelTarget ?? "worksheets/sheet1.xml"}"/>`,
   ];
   if (opts.sharedStringsRelTarget !== undefined) {
     const mode = opts.sharedStringsTargetMode ? ` TargetMode="${opts.sharedStringsTargetMode}"` : "";
@@ -146,7 +150,7 @@ function buildBrokerOoxmlXlsx(opts: CustomOoxmlWorkbookOptions): Uint8Array {
     '<cellXfs><xf numFmtId="0"/><xf numFmtId="164"/></cellXfs></styleSheet>';
 
   const entries: ZipFixtureEntry[] = [
-    { name: "[Content_Types].xml", content: "<Types/>", method: 0 },
+    { name: "[Content_Types].xml", content: opts.contentTypesXml ?? "<Types/>", method: 0 },
     { name: "xl/workbook.xml", content: workbookXml, method: 0 },
     {
       name: "xl/_rels/workbook.xml.rels",
@@ -156,10 +160,11 @@ function buildBrokerOoxmlXlsx(opts: CustomOoxmlWorkbookOptions): Uint8Array {
     { name: opts.sharedStringsZipPath ?? "xl/sharedStrings.xml", content: sstXml, method: 0 },
     { name: opts.stylesZipPath ?? "xl/styles.xml", content: stylesXml, method: 0 },
     {
-      name: "xl/worksheets/sheet1.xml",
+      name: opts.worksheetZipPath ?? "xl/worksheets/sheet1.xml",
       content: `<?xml version="1.0" encoding="UTF-8"?><worksheet><sheetData>${sheetData}</sheetData></worksheet>`,
       method: 0,
     },
+    ...(opts.extraEntries ?? []),
   ];
   return makeZip(entries);
 }
@@ -314,20 +319,27 @@ describe("property: OOXML relationship namespace prefixes and workbook part targ
   });
 
   it("rejects external, empty, and path-traversal targets on sharedStrings and styles relationships", async () => {
-    const badCases: ReadonlyArray<Partial<CustomOoxmlWorkbookOptions>> = [
-      { sharedStringsRelTarget: "https://example.com/strings.xml", sharedStringsTargetMode: "External" },
-      { stylesRelTarget: "https://example.com/styles.xml", stylesTargetMode: "External" },
-      { sharedStringsRelTarget: "strings.xml", sharedStringsTargetMode: "external" },
-      { stylesRelTarget: "styles.xml", stylesTargetMode: "external" },
-      { sharedStringsRelTarget: "" },
-      { sharedStringsRelTarget: "   " },
-      { stylesRelTarget: "" },
-      { stylesRelTarget: "   " },
-      { sharedStringsRelTarget: "../../etc/passwd" },
-      { stylesRelTarget: "../../etc/passwd" },
+    const badCases: ReadonlyArray<{ opts: Partial<CustomOoxmlWorkbookOptions>; pattern: RegExp }> = [
+      {
+        opts: { sharedStringsRelTarget: "https://example.com/strings.xml", sharedStringsTargetMode: "External" },
+        pattern: /Invalid sharedStrings relationship/,
+      },
+      { opts: { stylesRelTarget: "https://example.com/styles.xml", stylesTargetMode: "External" }, pattern: /Invalid styles relationship/ },
+      {
+        opts: { sharedStringsRelTarget: "strings.xml", sharedStringsTargetMode: "external" },
+        pattern: /Invalid sharedStrings relationship/,
+      },
+      { opts: { stylesRelTarget: "styles.xml", stylesTargetMode: "external" }, pattern: /Invalid styles relationship/ },
+      { opts: { sharedStringsRelTarget: "" }, pattern: /Invalid sharedStrings relationship/ },
+      { opts: { sharedStringsRelTarget: "   " }, pattern: /Invalid sharedStrings relationship/ },
+      { opts: { stylesRelTarget: "" }, pattern: /Invalid styles relationship/ },
+      { opts: { stylesRelTarget: "   " }, pattern: /Invalid styles relationship/ },
+      { opts: { sharedStringsRelTarget: "../../etc/passwd" }, pattern: /Invalid sharedStrings target path/ },
+      { opts: { stylesRelTarget: "../../etc/passwd" }, pattern: /Invalid styles target path/ },
+      { opts: { worksheetRelTarget: "../../etc/passwd" }, pattern: /Invalid worksheet target path/ },
     ];
 
-    for (const bad of badCases) {
+    for (const { opts: bad, pattern } of badCases) {
       const bytes = buildBrokerOoxmlXlsx({
         nsUri: TRANSITIONAL_NS,
         prefix: "rel",
@@ -340,6 +352,112 @@ describe("property: OOXML relationship namespace prefixes and workbook part targ
         ...bad,
       });
       await expect(readXlsx(bytes)).rejects.toThrow(WorkbookError);
+      await expect(readXlsx(bytes)).rejects.toThrow(pattern);
     }
+  });
+
+  it("loads referenced non-.xml parts with content-type overrides while enforcing zip budgets", async () => {
+    const contentTypesXml =
+      '<?xml version="1.0" encoding="UTF-8"?>' +
+      '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' +
+      '<Override PartName="/xl/strings.data" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml"/>' +
+      '<Override PartName="/xl/styles.part" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>' +
+      '<Override PartName="/xl/worksheets/sheet1.dat" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>' +
+      "</Types>";
+
+    const bytes = buildBrokerOoxmlXlsx({
+      nsUri: TRANSITIONAL_NS,
+      prefix: "rel",
+      declareOn: "workbook",
+      contentTypesXml,
+      sharedStringsZipPath: "xl/strings.data",
+      sharedStringsRelTarget: "strings.data",
+      stylesZipPath: "xl/styles.part",
+      stylesRelTarget: "styles.part",
+      worksheetZipPath: "xl/worksheets/sheet1.dat",
+      worksheetRelTarget: "worksheets/sheet1.dat",
+      acquired: [2024, 5, 10],
+      sold: [2025, 6, 12],
+      description: "15 sh VTI NonXmlPart",
+      proceedsDollars: 4100,
+      basisDollars: 3500,
+    });
+
+    const parsed = await parseExcel1099(bytes, { broker: "Wealthfront" });
+    expect(parsed.capitalLots).toHaveLength(1);
+    expect(parsed.capitalLots[0]?.description).toBe("15 sh VTI NonXmlPart");
+    expect(parsed.capitalLots[0]?.dateAcquired).toBe("05/10/2024");
+    expect(parsed.capitalLots[0]?.dateSold).toBe("06/12/2025");
+
+    await expect(
+      readXlsx(bytes, { zipBudget: { maxEntries: 3, maxTotalBytes: 1_000_000, usedEntries: 0, usedBytes: 0, exceeded: false } }),
+    ).rejects.toThrow(/Invalid \.xlsx container/i);
+  });
+
+  it("trims surrounding whitespace on relationship targets and falls back to standard paths for stale links", async () => {
+    const padded = buildBrokerOoxmlXlsx({
+      nsUri: TRANSITIONAL_NS,
+      prefix: "rel",
+      declareOn: "workbook",
+      sharedStringsZipPath: "xl/strings.xml",
+      sharedStringsRelTarget: "  strings.xml\t",
+      stylesZipPath: "xl/styles1.xml",
+      stylesRelTarget: "\n /xl/styles1.xml  ",
+      worksheetZipPath: "xl/worksheets/sheet1.xml",
+      worksheetRelTarget: "  worksheets/sheet1.xml  ",
+      acquired: [2024, 2, 14],
+      sold: [2025, 3, 18],
+      description: "8 sh QQQ PaddedTarget",
+      proceedsDollars: 3600,
+      basisDollars: 3000,
+    });
+    const paddedParsed = await parseExcel1099(padded, { broker: "Wealthfront" });
+    expect(paddedParsed.capitalLots[0]?.description).toBe("8 sh QQQ PaddedTarget");
+    expect(paddedParsed.capitalLots[0]?.dateAcquired).toBe("02/14/2024");
+    expect(paddedParsed.capitalLots[0]?.dateSold).toBe("03/18/2025");
+
+    const staleBoth = buildBrokerOoxmlXlsx({
+      nsUri: TRANSITIONAL_NS,
+      prefix: "rel",
+      declareOn: "workbook",
+      sharedStringsZipPath: "xl/sharedStrings.xml",
+      sharedStringsRelTarget: "missing-strings.xml",
+      stylesZipPath: "xl/styles.xml",
+      stylesRelTarget: "styles1.xml",
+      acquired: [2024, 8, 1],
+      sold: [2025, 9, 2],
+      description: "12 sh IVV StaleLinks",
+      proceedsDollars: 5200,
+      basisDollars: 4700,
+    });
+    const staleParsed = await parseExcel1099(staleBoth, { broker: "Wealthfront" });
+    expect(staleParsed.capitalLots[0]?.description).toBe("12 sh IVV StaleLinks");
+    expect(staleParsed.capitalLots[0]?.dateAcquired).toBe("08/01/2024");
+    expect(staleParsed.capitalLots[0]?.dateSold).toBe("09/02/2025");
+
+    const wrongFallbackStyles =
+      '<?xml version="1.0" encoding="UTF-8"?><styleSheet><cellXfs><xf numFmtId="0"/><xf numFmtId="0"/></cellXfs></styleSheet>';
+    const preferredBeatsFallback = buildBrokerOoxmlXlsx({
+      nsUri: TRANSITIONAL_NS,
+      prefix: "rel",
+      declareOn: "workbook",
+      sharedStringsZipPath: "xl/strings-live.xml",
+      sharedStringsRelTarget: "strings-live.xml",
+      stylesZipPath: "xl/styles-live.xml",
+      stylesRelTarget: "styles-live.xml",
+      extraEntries: [
+        { name: "xl/sharedStrings.xml", content: "<sst/>", method: 0 },
+        { name: "xl/styles.xml", content: wrongFallbackStyles, method: 0 },
+      ],
+      acquired: [2024, 1, 20],
+      sold: [2025, 1, 25],
+      description: "5 sh VTI LivePreferred",
+      proceedsDollars: 1500,
+      basisDollars: 1200,
+    });
+    const preferredParsed = await parseExcel1099(preferredBeatsFallback, { broker: "Wealthfront" });
+    expect(preferredParsed.capitalLots[0]?.description).toBe("5 sh VTI LivePreferred");
+    expect(preferredParsed.capitalLots[0]?.dateAcquired).toBe("01/20/2024");
+    expect(preferredParsed.capitalLots[0]?.dateSold).toBe("01/25/2025");
   });
 });

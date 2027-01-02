@@ -231,7 +231,7 @@ export async function streamXlsx(
   const workbookBudget = options.workbookBudget ?? createWorkbookBudget();
   let reader: ZipArchiveReader;
   try {
-    reader = openZipReader(bytes, {}, (name) => /\.(?:xml|rels)$/i.test(name), false, options.zipBudget);
+    reader = openZipReader(bytes, {}, () => true, false, options.zipBudget);
   } catch (error) {
     if (error instanceof ZipSafetyError) throw new WorkbookError(`Invalid .xlsx container: ${error.message}`);
     throw error;
@@ -254,10 +254,18 @@ export async function streamXlsx(
   const relsXml = await readText("xl/_rels/workbook.xml.rels");
   const rels = relsXml ? parseRelsPart(relsXml, seenSheetRids, reader) : { sheets: new Map<string, string>() };
 
-  const sharedXml = await readText(rels.sharedStringsPath ?? "xl/sharedStrings.xml");
+  const readPartWithFallback = async (preferred: string | undefined, fallback: string): Promise<string | undefined> => {
+    if (preferred && preferred !== fallback) {
+      const content = await readText(preferred);
+      if (content !== undefined) return content;
+    }
+    return readText(fallback);
+  };
+
+  const sharedXml = await readPartWithFallback(rels.sharedStringsPath, "xl/sharedStrings.xml");
   const shared = sharedXml ? parseSharedStringsPart(sharedXml, workbookBudget.maxCellChars) : [];
 
-  const stylesXml = await readText(rels.stylesPath ?? "xl/styles.xml");
+  const stylesXml = await readPartWithFallback(rels.stylesPath, "xl/styles.xml");
   const isDate = stylesXml ? parseStylesPart(stylesXml) : () => false;
 
   const seenTargets = new Set<string>();

@@ -24,10 +24,11 @@ interface WorkbookRelationships {
 }
 
 function resolveRelTarget(target: string | undefined, targetMode: string | undefined, label: string, reader: ZipArchiveReader): string {
-  if (!target || target.trim() === "" || targetMode?.trim().toLowerCase() === "external") {
+  const trimmed = target?.trim();
+  if (!trimmed || targetMode?.trim().toLowerCase() === "external") {
     throw new WorkbookError(`Invalid ${label} relationship`);
   }
-  const path = resolvePath("xl/workbook.xml", target);
+  const path = resolvePath("xl/workbook.xml", trimmed, label);
   if (!path) throw new WorkbookError(`Invalid ${label} relationship`);
   const fallback = /^xl\/xl\//i.test(path) && !reader.has(path);
   return fallback ? path.slice(3) : path;

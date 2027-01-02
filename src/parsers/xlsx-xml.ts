@@ -348,12 +348,12 @@ export function cellRef(ref: string): [number, number] | undefined {
   return [Number(m[2]) - 1, col - 1];
 }
 
-export function resolvePath(base: string, target: string): string {
+export function resolvePath(base: string, target: string, label = "worksheet"): string {
   const path = target.replace(/\\/g, "/");
   const parts = path.startsWith("/") ? [] : base.split("/").slice(0, -1);
   for (const part of path.split("/")) {
     if (part === "..") {
-      if (!parts.length) throw new WorkbookError("Invalid worksheet target path");
+      if (!parts.length) throw new WorkbookError(`Invalid ${label} target path`);
       parts.pop();
     } else if (part && part !== ".") parts.push(part);
   }
