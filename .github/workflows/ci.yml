@@ -791,6 +791,7 @@ jobs:
         with:
           path: ~/.cache/taxharness-formal
           key: formal-cache-${{ github.job }}-${{ runner.os }}-${{ hashFiles('.bun-version', 'bun.lock', 'tsconfig.json', 'package.json', 'formal/**/*.ts', 'src/tax/**', 'src/export/**', 'scripts/verify/formal-cache*.ts', 'scripts/verify/run-formal-states-txf.ts') }}
+          restore-keys: formal-cache-${{ github.job }}-${{ runner.os }}-
 
       - name: Verify state tax and TXF properties
         run: make verify-formal-states-txf
@@ -839,6 +840,7 @@ jobs:
         with:
           path: ~/.cache/taxharness-formal
           key: formal-cache-${{ github.job }}-${{ runner.os }}-${{ hashFiles('.bun-version', 'bun.lock', 'tsconfig.json', 'package.json', 'config/forms-*.manifest.json', 'scripts/dev/form-manifest.ts', 'scripts/dev/forms-*.sha256', 'formal/**/*.ts', 'src/tax/**', 'src/export/**', 'src/mcp/**', 'scripts/verify/formal-cache*.ts', 'scripts/verify/run-export-gates.ts', 'scripts/verify/check-2026-schema-parity.ts') }}
+          restore-keys: formal-cache-${{ github.job }}-${{ runner.os }}-
 
       - name: Verify export gates
         run: make verify-export-gates
@@ -1142,6 +1144,7 @@ jobs:
         with:
           path: ~/.cache/taxharness-formal
           key: formal-cache-${{ github.job }}-${{ runner.os }}-${{ hashFiles('.bun-version', 'bun.lock', 'tsconfig.json', 'package.json', 'formal/**', 'src/tax/**', 'src/pipeline/**', 'src/ai/**', 'src/ui/draft/return-merge.ts', 'src/mcp/ingest/merge.ts', 'src/mcp/submit/**', 'src/mcp/workspace/merge.ts', 'src/workspace/three-way-merge.ts', 'src/security/**', 'src/parsers/**', 'config/**', 'scripts/verify/formal-cache*.ts', 'scripts/verify/run-formal-z3.ts') }}
+          restore-keys: formal-cache-${{ github.job }}-${{ runner.os }}-
 
       - name: Detect Python version and patch level
         id: python-version
@@ -1171,7 +1174,7 @@ jobs:
         env:
           TAXHARNESS_BUN_SYNC_CAPTURE: ${{ runner.temp }}/taxharness-replay-oracle.json
           TAXHARNESS_GAPS_SWEEP_CAPTURE: ${{ runner.temp }}/taxharness-gap-oracle.json
-          TAXHARNESS_PROOF_CACHE: ${{ github.event_name == 'schedule' && 'write-only' || 'read-write' }}
+          TAXHARNESS_PROOF_CACHE: read-write
         run: make verify-formal-z3
 
       - name: Verify mutation coverage manifest and docs

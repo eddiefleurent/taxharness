@@ -351,10 +351,14 @@ describe("formal verdict cache: content-addressed key & PASS-only caching", () =
     const workflow = parse(readFileSync(path.join(process.cwd(), ".github/workflows/ci.yml"), "utf8")) as {
       jobs: Record<
         string,
-        { env?: Record<string, string>; steps?: Array<{ name?: string; if?: string; uses?: string; with?: Record<string, string> }> }
+        {
+          env?: Record<string, string>;
+          steps?: Array<{ name?: string; if?: string; uses?: string; with?: Record<string, string>; env?: Record<string, string> }>;
+        }
       >;
     };
 
+    const restorePrefix = `formal-cache-${expr("github.job")}-${expr("runner.os")}-`;
     for (const jobId of ["formal-and-eval", "export-gates", "formal-verify"]) {
       const job = workflow.jobs[jobId];
       expect(job, `${jobId} job missing from ci.yml`).not.toBeUndefined();
@@ -366,11 +370,16 @@ describe("formal verdict cache: content-addressed key & PASS-only caching", () =
       expect(cacheStep?.if).toBeUndefined();
       expect(cacheStep?.uses).toBe("actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9");
       expect(cacheStep?.with?.path).toBe("~/.cache/taxharness-formal");
-      expect(cacheStep?.with?.key).toContain(`formal-cache-${expr("github.job")}-${expr("runner.os")}-`);
+      expect(cacheStep?.with?.key).toContain(restorePrefix);
       expect(cacheStep?.with?.key).toContain("hashFiles(");
       expect(cacheStep?.with?.key).not.toContain("github.run_id");
       expect(cacheStep?.with?.key).not.toContain("github.run_attempt");
+      expect(cacheStep?.with?.["restore-keys"]).toBe(restorePrefix);
     }
+
+    const z3Step = workflow.jobs["formal-verify"]?.steps?.find((step) => step.name === "Verify Z3 and state-graph models");
+    expect(z3Step, "formal-verify missing Z3 verification step").not.toBeUndefined();
+    expect(z3Step?.env?.TAXHARNESS_PROOF_CACHE).toBe("read-write");
 
     expect(workflow.jobs["formal-mutation"]?.env?.TAXHARNESS_FORMAL_NOCACHE).toBe("1");
   });
