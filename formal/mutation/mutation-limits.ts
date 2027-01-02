@@ -165,6 +165,7 @@ export const AST_CHECK_KILL_CEILINGS: Readonly<Record<string, number>> = {
   "src/tax/states/casualty-loss.ts": 0,
   "src/tax/states/community-property.ts": 0,
   "src/tax/states/dependent-care-benefits.ts": 0,
+  "src/tax/states/pre-obbba-dependent-care.ts": 0,
   "src/tax/states/itemized-deductions.ts": 0,
   "src/tax/states/estimated-payments.ts": 0,
   "src/tax/states/state-withholding.ts": 0,

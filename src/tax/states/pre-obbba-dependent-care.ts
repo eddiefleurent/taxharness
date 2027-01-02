@@ -11,8 +11,10 @@ export function preObbbaDependentCareExclusionLimitCents(input: TaxReturnInput):
 }
 
 export function preObbbaDependentCareAdditionCents(input: TaxReturnInput, federal: StateFederalContext, math: LineMath): number {
-  const excludedCents = Math.max(0, math.line(federal.form2441ExcludedEmployerBenefitsCents ?? 0));
-  return sumSafeCents([excludedCents, -Math.min(excludedCents, preObbbaDependentCareExclusionLimitCents(input))]);
+  const limitCents = preObbbaDependentCareExclusionLimitCents(input);
+  const rawExcludedCents = federal.form2441ExcludedEmployerBenefitsCents;
+  if (!Number.isFinite(limitCents) || rawExcludedCents === undefined) return 0;
+  return Math.max(0, sumSafeCents([math.line(rawExcludedCents), -limitCents]));
 }
 
 function form2441QualifyingPersons(input: TaxReturnInput): number {
@@ -30,19 +32,17 @@ function form2441QualifyingPersons(input: TaxReturnInput): number {
 }
 
 export function preObbbaForm2441EligibleExpensesCents(input: TaxReturnInput, federal: StateFederalContext, math: LineMath): number {
-  if (input.taxYear < 2026 || preObbbaDependentCareAdditionCents(input, federal, math) <= 0) {
+  if (preObbbaDependentCareAdditionCents(input, federal, math) <= 0) {
     return Math.max(0, federal.form2441EligibleExpensesCents ?? 0);
   }
   if (input.filingStatus === "mfs" && !input.dependentCareMfsException) return 0;
-  const qualifyingPersons = form2441QualifyingPersons(input);
-  const dollarLimitCents = qualifyingPersons >= 2 ? d(6_000) : qualifyingPersons === 1 ? d(3_000) : 0;
+  if (form2441QualifyingPersons(input) < 2) return 0;
   const qualifyingExpensesCents = math.line(input.dependentCareExpensesCents);
-  if (dollarLimitCents <= 0 || qualifyingExpensesCents <= 0) return 0;
   const earnedIncomeLimitCents = federal.form2441EarnedIncomeLimitCents ?? Number.MAX_SAFE_INTEGER;
   const excludedCents = Math.min(
     excludedDependentCareBenefitsCents(input, federal, qualifyingExpensesCents, earnedIncomeLimitCents, math),
     preObbbaDependentCareExclusionLimitCents(input),
   );
-  const reducedDollarLimitCents = Math.max(0, sumSafeCents([dollarLimitCents, -excludedCents]));
+  const reducedDollarLimitCents = sumSafeCents([d(6_000), -excludedCents]);
   return Math.max(0, Math.min(sumSafeCents([qualifyingExpensesCents, -excludedCents]), reducedDollarLimitCents, earnedIncomeLimitCents));
 }
