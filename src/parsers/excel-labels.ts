@@ -1,5 +1,6 @@
 import { type Form1099Div, Form1099DivSchema, type Form1099Int, Form1099IntSchema } from "../tax/core/schemas.js";
-import { incomeRow, parseMoneyOrNull } from "./excel-cell.js";
+import { incomeRow, parseIncomeStateCell, parseMoneyOrNull } from "./excel-cell.js";
+import { IncomeIdentityCollector, isIgnoredIncomeLabel, type PendingWorkbookIdentity, sheetIncomeIdentity } from "./excel-identity.js";
 import { type IncomeIdentities, incomeIdentity, normalizePayer } from "./income-identity.js";
 import type { RowBudget } from "./row-limit.js";
 import type { ZipBudget } from "./zip.js";
@@ -10,6 +11,7 @@ export {
   sectionBox,
   unsupportedFormLabel,
 } from "./excel-banners.js";
+export { IncomeIdentityCollector, type PendingWorkbookIdentity, sheetIncomeIdentity };
 
 type DivBox =
   | "ordinary"
@@ -23,8 +25,20 @@ type DivBox =
   | "foreignTax"
   | "exemptInterest"
   | "privateActivityBond"
+  | "state"
+  | "stateId"
   | "stateWithheld";
-type IntBox = "interest" | "penalty" | "treasury" | "withheld" | "foreignTax" | "taxExempt" | "privateActivityBond" | "stateWithheld";
+type IntBox =
+  | "interest"
+  | "penalty"
+  | "treasury"
+  | "withheld"
+  | "foreignTax"
+  | "taxExempt"
+  | "privateActivityBond"
+  | "state"
+  | "stateId"
+  | "stateWithheld";
 
 export const DIV_LABELS: Array<[RegExp, DivBox | "unsupported"]> = [
   [/^1a\b|(?:total\s+)?ordinary dividends/, "ordinary"],
@@ -39,7 +53,9 @@ export const DIV_LABELS: Array<[RegExp, DivBox | "unsupported"]> = [
   [/^12\b|exempt[\s-]*interest dividends/, "exemptInterest"],
   [/^13\b|private activity/, "privateActivityBond"],
   [/^16\b|state(?:\s+income)?\s+tax\s+withheld/, "stateWithheld"],
-  [/^(?:2[cef]|6|8|9|1[0145])\b|1202|investment expenses|liquidation|section 897/, "unsupported"],
+  [/^15\b|\bstate\s+(?:id(?:entification)?|tax\s+id|no|number)\b|\bpayer['’]?s\s+state\s+(?:id|no|number)\b/, "stateId"],
+  [/^14\b|^state(?:\s+code|\s*1)?\s*:?$/, "state"],
+  [/^(?:2[cef]|6|8|9|1[01])\b|1202|investment expenses|liquidation|section 897/, "unsupported"],
 ];
 export const INT_LABELS: Array<[RegExp, IntBox | "unsupported"]> = [
   [/^1\b|^interest income\b|^taxable interest\b/, "interest"],
@@ -50,15 +66,10 @@ export const INT_LABELS: Array<[RegExp, IntBox | "unsupported"]> = [
   [/^8\b|tax[\s-]*exempt interest/, "taxExempt"],
   [/^9\b|private activity/, "privateActivityBond"],
   [/^17\b|state(?:\s+income)?\s+tax\s+withheld/, "stateWithheld"],
-  [/^(?:5|7|1[0-6])\b|investment expenses|market discount|bond premium/, "unsupported"],
+  [/^16\b|\bstate\s+(?:id(?:entification)?|tax\s+id|no|number)\b|\bpayer['’]?s\s+state\s+(?:id|no|number)\b/, "stateId"],
+  [/^15\b|^state(?:\s+code|\s*1)?\s*:?$/, "state"],
+  [/^(?:5|7|1[0-4])\b|investment expenses|market discount|bond premium/, "unsupported"],
 ];
-
-const IGNORED_INCOME_LABEL_RE =
-  /^(?:(?:tax|calendar|statement)\s+)?year$|^tin(?:\s+(?:number|no\.?|#))?$|^payer(?:['’]s)?(?:\s+(?:name|tin|id|federal\s+id(?:entification)?(?:\s+number)?|phone|telephone))?$|^recipient(?:['’]s)?(?:\s+(?:name|tin|id|account(?:\s+(?:number|no\.?|id|#))?))?$|^(?:account|acct)(?:\s+(?:number|no\.?|id|#))?$|^(?:grand\s+|sub[\s-]*)?totals?(?:\s+(?:1099[\s-]*(?:div|int)|amount|income))?$|^page(?:\s+(?:number|no\.?|#))?$/i;
-
-function isIgnoredIncomeLabel(label: string): boolean {
-  return IGNORED_INCOME_LABEL_RE.test(label.replace(/\s+/g, " ").trim().replace(/\s*:$/, "").trim());
-}
 
 export function labelBox<T extends string>(label: string, table: Array<[RegExp, T | "unsupported"]>): T | "unsupported" | undefined {
   const normalized = label
@@ -74,6 +85,7 @@ export interface IncomeBlock {
   context: "div" | "int";
   title: number;
   boxes: Map<string, number>;
+  state: string | undefined;
   unsupported: number;
   identity: IncomeIdentityCollector;
   preBannerIdentity: IncomeIdentityCollector | undefined;
@@ -86,12 +98,6 @@ interface IncomeSectionAccumulator {
   pendingIdentity: IncomeIdentityCollector;
   preBannerIdentity: IncomeIdentityCollector | undefined;
   incomeRowsSeen: number;
-}
-
-export interface PendingWorkbookIdentity {
-  record: object;
-  payer: string | undefined;
-  account: string | undefined;
 }
 
 export function createIncomeSectionAccumulator(): IncomeSectionAccumulator {
@@ -131,6 +137,25 @@ export function closeIncomeBlock(acc: IncomeSectionAccumulator, resetPending: bo
   if (hadBlock || resetPending || preservePreBanner) acc.pendingIdentity = new IncomeIdentityCollector();
 }
 
+function ensureIncomeBlock(acc: IncomeSectionAccumulator, context: "div" | "int", rowIndex: number): IncomeBlock {
+  if (!acc.block || acc.block.context !== context) {
+    acc.block = {
+      context,
+      title: rowIndex,
+      boxes: new Map(),
+      state: undefined,
+      unsupported: acc.pendingUnsupported,
+      identity: acc.pendingIdentity,
+      preBannerIdentity: acc.preBannerIdentity,
+    };
+    acc.pendingUnsupported = 0;
+    acc.pendingIdentity = new IncomeIdentityCollector();
+    acc.preBannerIdentity = undefined;
+    acc.blocks.push(acc.block);
+  }
+  return acc.block;
+}
+
 export function processIncomeBoxRow(
   acc: IncomeSectionAccumulator,
   context: "div" | "int",
@@ -159,42 +184,47 @@ export function processIncomeBoxRow(
     }
     return;
   }
-  acc.incomeRowsSeen++;
-  if (!acc.block || acc.block.context !== context) {
-    acc.block = {
-      context,
-      title: rowIndex,
-      boxes: new Map(),
-      unsupported: acc.pendingUnsupported,
-      identity: acc.pendingIdentity,
-      preBannerIdentity: acc.preBannerIdentity,
-    };
-    acc.pendingUnsupported = 0;
-    acc.pendingIdentity = new IncomeIdentityCollector();
-    acc.preBannerIdentity = undefined;
-    acc.blocks.push(acc.block);
+  if (target === "stateId") return;
+  if (target === "state") {
+    const parsed = parseIncomeStateCell(income.label, income.amount);
+    if (parsed.kind === "empty") return;
+    if (parsed.kind === "invalid") {
+      warnings.push(`${label} row ${rowIndex + 1}: invalid 1099-${context.toUpperCase()} state code requires review`);
+      return;
+    }
+    acc.incomeRowsSeen++;
+    const block = ensureIncomeBlock(acc, context, rowIndex);
+    if (block.state === undefined) {
+      block.state = parsed.code;
+    } else if (block.state !== parsed.code) {
+      block.unsupported++;
+      warnings.push(`${label} row ${rowIndex + 1}: multiple 1099-${context.toUpperCase()} state codes require review`);
+    }
+    return;
   }
   const cents = parseMoneyOrNull(income.amount);
-  if (cents === undefined) throw new Error(`${label} row ${rowIndex + 1}: invalid dollar amount`);
+  if (cents === undefined) return;
+  acc.incomeRowsSeen++;
+  const block = ensureIncomeBlock(acc, context, rowIndex);
   if (cents === null) return;
   if (target === "unsupported") {
     if (cents !== 0) {
-      acc.block.unsupported++;
+      block.unsupported++;
       warnings.push(`${label} row ${rowIndex + 1}: unsupported 1099-${context.toUpperCase()} box requires review`);
     }
     return;
   }
-  if (acc.block.boxes.has(target)) {
+  if (block.boxes.has(target)) {
     if (target === "stateWithheld") {
       if (cents !== 0) {
-        acc.block.unsupported++;
+        block.unsupported++;
         warnings.push(`${label} row ${rowIndex + 1}: unsupported 1099-${context.toUpperCase()} box requires review`);
       }
       return;
     }
     throw new Error(`${label} row ${rowIndex + 1}: duplicate 1099-${context.toUpperCase()} box`);
   }
-  acc.block.boxes.set(target, cents);
+  block.boxes.set(target, cents);
 }
 
 function buildIncomeRecord(b: IncomeBlock, id: string, payer: string, label: string): Form1099Div | Form1099Int {
@@ -220,6 +250,7 @@ function buildIncomeRecord(b: IncomeBlock, id: string, payer: string, label: str
       exemptInterestDividendsCents: value("exemptInterest"),
       box13SpecifiedPrivateActivityBondInterestCents: value("privateActivityBond"),
       box16StateWithholdingCents: value("stateWithheld", true),
+      ...(b.state ? { state: b.state } : {}),
     });
   }
   const treasury = value("treasury");
@@ -234,6 +265,7 @@ function buildIncomeRecord(b: IncomeBlock, id: string, payer: string, label: str
     box8TaxExemptInterestCents: value("taxExempt"),
     box9PrivateActivityBondInterestCents: value("privateActivityBond"),
     box17StateWithholdingCents: value("stateWithheld", true),
+    ...(b.state ? { state: b.state } : {}),
   });
 }
 
@@ -243,72 +275,6 @@ export interface ExcelImportOptions {
   filename?: string;
   rowBudget?: RowBudget;
   zipBudget?: ZipBudget;
-}
-
-const PAYER_LABEL_RE = /^payer(?:['’]s)?(?: name)?\s*(?::\s*(.*))?$/i;
-const ACCOUNT_LABEL_RE = /^(?:account|acct)\s+(?:number|no\.?|id|#)\s*(?::\s*(.*))?$/i;
-
-export class IncomeIdentityCollector {
-  private readonly payers = new Set<string>();
-  private readonly accounts = new Set<string>();
-
-  observeRow(row: readonly string[]): void {
-    let first = "";
-    let second = "";
-    for (let i = 0; i < row.length; i++) {
-      const cell = row[i];
-      if (!cell) continue;
-      if (!first) first = cell;
-      else {
-        second = cell;
-        break;
-      }
-    }
-    if (!first) return;
-    const secondText = second.trim();
-    const adjacentValue = isIgnoredIncomeLabel(secondText) ? "" : secondText;
-    if (this.payers.size <= 1) {
-      const match = PAYER_LABEL_RE.exec(first);
-      const value = match && (match[1]?.trim() || adjacentValue);
-      if (value) this.payers.add(value);
-    }
-    if (this.accounts.size <= 1) {
-      const match = ACCOUNT_LABEL_RE.exec(first);
-      const value = match && (match[1]?.trim() || adjacentValue);
-      if (value) this.accounts.add(value);
-    }
-  }
-
-  resolvePayer(): string | undefined {
-    if (this.payers.size !== 1) return undefined;
-    const [payer] = this.payers;
-    return payer?.trim() || undefined;
-  }
-
-  resolveAccount(): string | undefined {
-    if (this.accounts.size !== 1) return undefined;
-    const [account] = this.accounts;
-    return account?.trim() || undefined;
-  }
-
-  resolveSharedAccount(): string | undefined {
-    return this.hasPayerConflict() ? undefined : this.resolveAccount();
-  }
-
-  hasPayerConflict(): boolean {
-    return this.payers.size > 1;
-  }
-
-  hasAccountConflict(): boolean {
-    return this.accounts.size > 1;
-  }
-
-  resolve() {
-    if (this.payers.size !== 1 || this.accounts.size !== 1) return undefined;
-    const [payer] = this.payers;
-    const [account] = this.accounts;
-    return incomeIdentity(account ?? "", payer ?? "");
-  }
 }
 
 export function finalizeSheetIncomeBlocks(
@@ -384,10 +350,4 @@ export function finalizeWorkbookIncomeIdentities(
       if (identity) incomeIdentities.set(pending.record, identity);
     }
   }
-}
-
-export function sheetIncomeIdentity(rows: readonly string[][]) {
-  const collector = new IncomeIdentityCollector();
-  for (const row of rows) collector.observeRow(row);
-  return collector.resolve();
 }
