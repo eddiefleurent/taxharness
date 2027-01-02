@@ -348,7 +348,10 @@
   color: var(--muted-foreground);
 }
 
-.tab-unsaved-conflict,
-.tabs button.active .tab-unsaved-conflict {
+.tab-unsaved-conflict {
   color: var(--badge-warning-fg);
+}
+
+.tabs button.active .tab-unsaved-conflict {
+  color: #fde68a;
 }
