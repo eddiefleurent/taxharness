@@ -30,6 +30,15 @@ export function buildTxfManualSteps(
       });
       continue;
     }
+    if (step.key === "schedule-a" && categories.has("schedule_a") && (coverage.uncoveredScheduleAItems?.length ?? 0) > 0) {
+      const itemsList = (coverage.uncoveredScheduleAItems ?? []).map((item) => item.label).join("; ");
+      manual.push({
+        key: "schedule-a-manual",
+        title: "Remaining itemized deductions (Schedule A)",
+        body: `TXF imported core Schedule A deductions. Enter the remaining Schedule A items manually: ${itemsList}. TaxHarness itemized total: ${formatUsd(f.deductionCents)}.`,
+      });
+      continue;
+    }
     if (step.key === "schedule-e" && (categories.has("schedule_e") || categories.has("k1")) && (input.passiveActivities?.length ?? 0) > 0) {
       const count = input.passiveActivities?.length ?? 0;
       const disallowed = f.passiveLossDisallowedCents;

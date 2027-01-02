@@ -66,6 +66,32 @@ Synthetic W-2s carry box 3, because TaxHarness reads a blank box 3 as no Social
 Security wages while PolicyEngine derives them from employment income. The sweep
 exits nonzero for any scope gap or unexplained difference.
 
+## OBBB and federal depth sweep
+
+The standalone TY2025–2026 sweep covers qualified tips, FLSA overtime
+premiums, qualified auto loan interest, the enhanced senior deduction, SALT,
+QBI, CTC/ODC, EITC, NIIT, Additional Medicare Tax, and preferential-rate
+stacking of long-term gains and qualified dividends.
+
+```sh
+uv venv --python 3.12 reports/oracle-venv
+uv pip install --python reports/oracle-venv/bin/python policyengine-us==2.178.0
+bun scripts/oracles/oracle-obbb.ts --live
+bun scripts/oracles/oracle-obbb.ts --external reports/oracle-obbb/policyengine-output.json
+```
+
+Without `--live` or `--external`, it only writes synthetic inputs and the
+profile manifest. The live run uses the shared bridge for federal income tax
+(including NIIT, net of refundable credits) and EITC. A separate measurement
+queries Additional Medicare Tax because that liability is excluded from the
+shared bridge's federal income tax field. Offline replay takes the live run's
+combined output JSON. Use `--out` to select a different report directory and
+`--python` or `POLICYENGINE_PYTHON` to select an interpreter.
+
+`comparison.json` shows cent-level exact matches and compares each field at a
+$1 tolerance. Deltas are PolicyEngine minus TaxHarness. A difference larger
+than $1 fails unless it matches a cited divergence in `divergences-obbb.ts`.
+
 ## Part-year and nonresident sweep
 
 PolicyEngine-US models full-year residents only. `oracle-multi-state.ts` gets an

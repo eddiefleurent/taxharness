@@ -10,6 +10,7 @@ import {
   txfScheduleEWithDepreciation,
   txfTaxableStateRefundCents,
 } from "../federal/txf-deductions.js";
+import { classifyTxfScheduleACoverage, type TxfScheduleAUncoveredItem } from "../federal/txf-schedule-a.js";
 import { txfScheduleCManualEntryNotices } from "../federal/txf-schedule-c.js";
 import { txfScheduleEEntries } from "../federal/txf-schedule-e.js";
 import { buildTxfUnexportedManifest, type TxfUnexportedDescriptor } from "../federal/txf-unexported.js";
@@ -25,6 +26,7 @@ export interface TxfCoverage {
   coveredFormStepKeys: string[];
   manualEntryNotices: string[];
   unexportedItems?: readonly TxfUnexportedDescriptor[];
+  uncoveredScheduleAItems?: readonly TxfScheduleAUncoveredItem[];
 }
 
 const TXF_CATEGORY_ORDER: readonly TxfCategoryId[] = [
@@ -79,6 +81,12 @@ const TXF_FALLBACK_KEYS: readonly (keyof TaxReturnInputDraft)[] = [
   "scheduleA",
   "itemizedDeductionsCents",
   "form1098s",
+  "investmentInterestExpenseCents",
+  "priorYearInvestmentInterestCarryforwardCents",
+  "qualifiedDisasterLossCents",
+  "form4684",
+  "form2106",
+  "irc1341Repayment",
   "scheduleEOrdinaryIncomeCents",
   "scheduleEProperties",
   "passiveActivities",
@@ -193,6 +201,7 @@ export function describeTxfCoverage(
   const hasK1 = recordsByCategory.k1.length > 0;
 
   const scheduleCAdjustments = txfScheduleCAdjustments(result, includesSpouse);
+  const scheduleACoverage = classifyTxfScheduleACoverage(expandedInput, result);
   const hydratedScheduleE = txfScheduleEWithDepreciation(expandedInput, result);
   const scheduleEEntries = txfScheduleEEntries(hydratedScheduleE.properties, result?.federal.roundingMode ?? expandedInput.roundingMode);
 
@@ -203,7 +212,7 @@ export function describeTxfCoverage(
   if (has1099R && !hasForm8606) coveredFormStepKeys.push("form-1099-r");
   if (has1099Nec) coveredFormStepKeys.push("form-1099-nec");
   if (has1099Misc) coveredFormStepKeys.push("form-1099-misc");
-  if (hasScheduleA) coveredFormStepKeys.push("schedule-a");
+  if (hasScheduleA && scheduleACoverage.uncoveredItems.length === 0) coveredFormStepKeys.push("schedule-a");
   if ((hasScheduleE || hasK1) && (input.passiveActivities?.length ?? 0) === 0 && hydratedScheduleE.additionalRentalCents === 0)
     coveredFormStepKeys.push("schedule-e");
 
@@ -337,6 +346,7 @@ export function describeTxfCoverage(
   manualEntryNotices.push(
     ...txfScheduleCManualEntryNotices(expandedInput, includesSpouse, result?.federal.roundingMode ?? expandedInput.roundingMode, result),
   );
+  manualEntryNotices.push(...scheduleACoverage.manualEntryNotices);
   const unexportedManifest = buildTxfUnexportedManifest(expandedInput, result);
   manualEntryNotices.push(...unexportedManifest.items.map((item) => item.notice));
   return {
@@ -346,5 +356,6 @@ export function describeTxfCoverage(
     coveredFormStepKeys,
     manualEntryNotices,
     unexportedItems: unexportedManifest.items,
+    uncoveredScheduleAItems: scheduleACoverage.uncoveredItems,
   };
 }
