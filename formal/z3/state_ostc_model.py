@@ -147,9 +147,10 @@ def claiming_tax(row: dict, other: str, income: int, form: Form | None, facts: d
     return tax_on_income(row["tax"], income, denominator(row, form, facts), facts["mode"], **limits)
 
 
-def income_on_form(row: dict, other: dict, form: Form | None, facts: dict) -> int | None:
+def income_on_form(row: dict, other: dict, form: Form | None, facts: dict, eligible_ptet: int = 0) -> int | None:
     entered = "enteredRatio" in other
-    source = other.get("enteredShare" if entered else "source")
+    use_pre = not entered and eligible_ptet > 0 and "preExclusionSource" in other
+    source = other["preExclusionSource"] if use_pre else other.get("enteredShare" if entered else "source")
     basis = facts.get("denominator", form.basis if form else None)
     has_worksheet = row.get("formBase", False) or "ownForm" in row or basis == "taxable_income"
     if source is None or row["residency"] != "full_year" or not has_worksheet or other.get("exempt", False):
@@ -158,9 +159,11 @@ def income_on_form(row: dict, other: dict, form: Form | None, facts: dict) -> in
         return None
     if not form.compares_taxable or other.get("status", "calculated") != "calculated":
         return source
-    if other["taxable"] <= source:
-        return other["taxable"]
-    return least(source, times(other["taxable"], ratio_of(other), facts["mode"]))
+    taxable = other["taxable"] + other.get("ptetExclusion", 0) if use_pre else other["taxable"]
+    other_ratio = Fraction(*other["preExclusionRatio"]) if use_pre and "preExclusionRatio" in other else ratio_of(other)
+    if taxable <= source:
+        return taxable
+    return least(source, times(taxable, other_ratio, facts["mode"]))
 
 
 def ptet_paid(claimant: str, other: dict, entity: int | None, facts: dict, warnings: dict) -> tuple[int, int]:
@@ -218,7 +221,7 @@ def candidate(row: dict, draft: dict, explicit: dict, overlap: Fraction, remaini
     if not owes_other_state(other, explicit.get("paid"), eligible):
         return None
     paid = None if explicit.get("paid") is None else line(explicit["paid"], mode) + eligible
-    income = double if double is not None else income_on_form(row, other, form, facts) if overlap > 0 else None
+    income = double if double is not None else income_on_form(row, other, form, facts, eligible) if overlap > 0 else None
     if income is None or income <= 0:
         return None
     raw = tax_on_overlap(other, overlap, mode) if double is None else tax_on_income(other["tax"], income, income_base(other, facts), mode)

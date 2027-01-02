@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { TaxReturnInputDraft } from "../../src/tax/core/schemas.js";
 import {
   HSA_FORM_8889_ANCHOR,
+  JSON_ONLY_FIELD_ANCHOR,
   MFS_SPOUSE_ITEMIZING_ANCHOR,
   QBI_ANCHOR,
   SCHEDULE_A_ANCHOR,
@@ -30,6 +31,6 @@ describe("Warning anchor mappings for Schedule A, HSA, QSBS, and QBI", () => {
     expect(warningAnchor("QSBS_EXCLUSION_REVIEW", BASE)).toBe("review-group-capitalLots");
 
     expect(warningAnchor("FORM_8995_REQUIRED", BASE)).toBe(QBI_ANCHOR);
-    expect(warningAnchor("QBI_AGGREGATION_SSTB_REJECTED", BASE)).toBe(QBI_ANCHOR);
+    expect(warningAnchor("QBI_AGGREGATION_SSTB_REJECTED", BASE)).toBe(JSON_ONLY_FIELD_ANCHOR);
   });
 });
