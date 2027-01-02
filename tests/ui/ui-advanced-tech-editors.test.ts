@@ -70,7 +70,14 @@ describe("advanced forms and tech edits", () => {
   it("adds and clears Form 2210, Form 8962, Form 8606 and passive activity facts", () => {
     const prior = valid(setForm2210Field(setPriorYearTax(BASE, dollars(9_000)), "letIrsCalculatePenalty", true));
     expect(prior.form2210).toEqual({ priorYearTaxCents: dollars(9_000), letIrsCalculatePenalty: true });
-    expect(setPriorYearTax(prior, undefined)).not.toHaveProperty("form2210");
+    const billingOnly = valid(setPriorYearTax(prior, undefined));
+    expect(billingOnly.form2210).toEqual({ letIrsCalculatePenalty: true });
+    expect(valid(setForm2210Field(billingOnly, "letIrsCalculatePenalty", undefined))).not.toHaveProperty("form2210");
+    const agiOnly = valid(
+      setPriorYearTax(setForm2210Field(setPriorYearTax(BASE, dollars(9_000)), "priorYearAgiCents", dollars(120_000)), undefined),
+    );
+    expect(agiOnly.form2210).toEqual({ priorYearAgiCents: dollars(120_000) });
+    expect(valid(setForm2210Field(agiOnly, "priorYearAgiCents", undefined))).not.toHaveProperty("form2210");
     const dated: TaxReturnInputDraft = {
       ...prior,
       form2210: { priorYearTaxCents: 1, penaltyTiming: { asOfDate: "2026-04-15", estimatedPayments: [] } },
@@ -87,6 +94,53 @@ describe("advanced forms and tech edits", () => {
     const passive = valid(setPassiveField(addPassiveActivity(BASE), 0, "currentIncomeOrLossCents", -500));
     expect(passive.passiveActivities?.[0]).toMatchObject({ name: "Activity 1", currentIncomeOrLossCents: -500 });
     expect(removePassiveActivity(passive, 0)).not.toHaveProperty("passiveActivities");
+  });
+
+  it("supports Form 2210 edits from an empty draft, prunes zero-only drafts, and preserves imported JSON-only keys", () => {
+    const billed = valid(setForm2210Field(BASE, "letIrsCalculatePenalty", true));
+    expect(billed.form2210).toEqual({ letIrsCalculatePenalty: true });
+    expect(valid(setForm2210Field(billed, "letIrsCalculatePenalty", undefined))).not.toHaveProperty("form2210");
+    expect(valid(setForm2210Field(billed, "letIrsCalculatePenalty", false))).not.toHaveProperty("form2210");
+
+    const negativeAgi = valid(setForm2210Field(BASE, "priorYearAgiCents", -dollars(5_000)));
+    expect(negativeAgi.form2210).toEqual({ priorYearAgiCents: -dollars(5_000) });
+    expect(valid(setForm2210Field(negativeAgi, "priorYearAgiCents", 0))).not.toHaveProperty("form2210");
+    expect(valid(setForm2210Field(BASE, "priorYearAgiCents", 0))).not.toHaveProperty("form2210");
+
+    const zeroAgiWithTax = valid(setForm2210Field(setPriorYearTax(BASE, dollars(4_000)), "priorYearAgiCents", 0));
+    expect(valid(setPriorYearTax(zeroAgiWithTax, undefined))).not.toHaveProperty("form2210");
+
+    const importedFilingStatus: TaxReturnInputDraft = {
+      ...BASE,
+      form2210: { priorYearAgiCents: dollars(100_000), priorYearFilingStatus: "mfj" },
+    };
+    expect(valid(setForm2210Field(importedFilingStatus, "priorYearAgiCents", 0))).not.toHaveProperty("form2210");
+    expect(valid(setForm2210Field(importedFilingStatus, "priorYearAgiCents", undefined))).not.toHaveProperty("form2210");
+    expect(valid(setPriorYearTax(importedFilingStatus, dollars(5_000))).form2210).toEqual({
+      priorYearTaxCents: dollars(5_000),
+      priorYearAgiCents: dollars(100_000),
+      priorYearFilingStatus: "mfj",
+    });
+
+    const rolledForwardZeroAgi: TaxReturnInputDraft = {
+      ...BASE,
+      form2210: { priorYearTaxCents: dollars(5_000), priorYearAgiCents: 0, priorYearFilingStatus: "mfj" },
+    };
+    const clearedRolled = valid(setPriorYearTax(rolledForwardZeroAgi, undefined));
+    expect(clearedRolled).not.toHaveProperty("form2210");
+    expect(calculateReturn(clearedRolled).federal.form2210).toBeUndefined();
+
+    const importedAllocation: TaxReturnInputDraft = {
+      ...BASE,
+      form2210: { priorYearTaxCents: dollars(5_000), priorYearJointTaxAllocationRatio: 0.5 },
+    };
+    expect(valid(setPriorYearTax(importedAllocation, undefined))).not.toHaveProperty("form2210");
+
+    const importedSpouseTax: TaxReturnInputDraft = {
+      ...BASE,
+      form2210: { letIrsCalculatePenalty: true, priorYearSpouseSeparateTaxCents: dollars(2_000) },
+    };
+    expect(valid(setForm2210Field(importedSpouseTax, "letIrsCalculatePenalty", undefined))).not.toHaveProperty("form2210");
   });
 
   it("flags 1095-A advance payments without premiums and an oversized bond exclusion", () => {
@@ -182,6 +236,23 @@ describe("advanced forms and tech editor rendering and routing", () => {
     }
     expect(inspector).toContain(`data-testid="tech-impact-total-tax" data-cents="${result.federal.totalTaxCents}"`);
     expect(inspector).toContain(`data-testid="tech-result-required" data-cents="${result.federal.form2210?.requiredAnnualPaymentCents}"`);
+  });
+
+  it("renders prior-year AGI and IRS penalty billing controls even when form2210 is undefined", () => {
+    const emptyHtml = renderToStaticMarkup(createElement(TechInvestorEditor, { input: BASE, onChange: () => undefined }));
+    expect(emptyHtml).toContain('id="tech-prior-year-agi"');
+    expect(emptyHtml).toContain('data-testid="tech-irs-penalty"');
+    expect(emptyHtml).toContain("Enter last year&#x27;s tax to check the safe harbor or choose IRS penalty billing.");
+
+    const billedOnly = setForm2210Field(BASE, "letIrsCalculatePenalty", true);
+    const billedHtml = renderToStaticMarkup(createElement(TechInvestorEditor, { input: billedOnly, onChange: () => undefined }));
+    expect(billedHtml).toContain('id="tech-prior-year-agi"');
+    expect(billedHtml).toContain('data-testid="tech-irs-penalty"');
+    expect(billedHtml).not.toContain("Enter last year&#x27;s tax to check the safe harbor or choose IRS penalty billing.");
+
+    const withPriorTax = setPriorYearTax(BASE, dollars(10_000));
+    const priorTaxHtml = renderToStaticMarkup(createElement(TechInvestorEditor, { input: withPriorTax, onChange: () => undefined }));
+    expect(priorTaxHtml).not.toContain("Enter last year&#x27;s tax to check the safe harbor or choose IRS penalty billing.");
   });
 
   it("shows spouse IRA basis only on joint returns and the bond confirmation only when bonds exist", () => {
