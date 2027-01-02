@@ -132,7 +132,9 @@ function runPlanStep(base: string): { status: number | null; outputs: Record<str
       .filter(Boolean)
       .map((line) => {
         const at = line.indexOf("=");
-        return [line.slice(0, at), JSON.parse(line.slice(at + 1))];
+        const key = line.slice(0, at);
+        const value = line.slice(at + 1);
+        return [key, key === "affected_tests" ? value : JSON.parse(value)];
       }),
   );
   return { status: run.status, outputs };
