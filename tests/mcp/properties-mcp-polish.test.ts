@@ -92,6 +92,34 @@ describe("MCP ergonomics round 2 polish", () => {
     expect(text).toContain("includeInput: false");
   });
 
+  it("includes cloud-LLM privacy reminder, pre-download filing-plan choice, and formatted-dollar guidance in prompts", () => {
+    for (const name of ["tax_interview", "folder_to_filed"] as const) {
+      const prompt = getMcpPrompt(name, { taxYear: 2025 });
+      expect(prompt.ok).toBe(true);
+      if (!prompt.ok) continue;
+      const text = prompt.prompt.messages.map((m) => (m.content.type === "text" ? m.content.text : "")).join("\n");
+      const privacyIndex = text.search(/cloud-backed assistant.*zero network calls.*provider/i);
+      const stepOneIndex = text.indexOf("Step 1");
+      expect(privacyIndex).toBeGreaterThan(-1);
+      expect(privacyIndex).toBeLessThan(stepOneIndex);
+      expect(text).toMatch(/summaryUsd\s*\/\s*taxharness_transfer_sheet/);
+      expect(text).toMatch(/hand-converting integer cents/i);
+    }
+    const folder = getMcpPrompt("folder_to_filed", { taxYear: 2025 });
+    expect(folder.ok).toBe(true);
+    if (!folder.ok) return;
+    const folderText = folder.prompt.messages.map((m) => (m.content.type === "text" ? m.content.text : "")).join("\n");
+    expect(folderText).toMatch(/taxharness_filing_plan with compact: false/);
+    for (const option of [
+      "eligible free and low-cost e-file options (such as Cash App Taxes, FreeTaxUSA, or OLT) with their federal/state costs",
+      "taxharness_txf",
+      "taxharness_filing_packet",
+    ]) {
+      expect(folderText).toContain(option);
+    }
+    expect(folderText).toMatch(/chooses their filing path before downloading paper PDF templates/i);
+  });
+
   it("keeps compact tools/list payload strictly within byte budget", () => {
     const compactBytes = Buffer.byteLength(JSON.stringify(compactToolDefinitions(DISCOVERY_TOOLS)));
     expect(compactBytes).toBeLessThan(4_500);

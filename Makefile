@@ -13,11 +13,14 @@ SEMGUARD_VERSION := 0.11.0
 SEMGUARD_INSTALL_DIR ?= $(HOME)/.local/bin
 SEMGUARD := $(shell ([ -x "$(SEMGUARD_INSTALL_DIR)/semguard" ] && echo "$(SEMGUARD_INSTALL_DIR)/semguard") || command -v semguard 2>/dev/null || echo "$(SEMGUARD_INSTALL_DIR)/semguard")
 
-.PHONY: install install-hooks install-ruff install-gitleaks install-semguard secret-scan secret-scan-staged typecheck check-biome lint lint-python lint-semguard format format-check lint-comments lint-duplicates lint-filesize lint-filesize-near lint-exports lint-schema-reachability lint-app-mount lint-wall-clock anchored-files build bundle-budget build-release test golden check check-static check-fast check-active-docs check-coverage-tracker check-proof-sync-gate evidence-rollover verify-all verify-release verify-export-gates verify-formal-states-txf verify-formal-z3 verify-formal-mutation eval eval-tcb serve dev e2e stage-forms fetch-forms cleanup-worktrees oracle-taxsim audit-pdf-visuals
+.PHONY: install install-runtime install-hooks install-ruff install-gitleaks install-semguard secret-scan secret-scan-staged typecheck check-biome lint lint-python lint-semguard format format-check lint-comments lint-duplicates lint-filesize lint-filesize-near lint-exports lint-schema-reachability lint-app-mount lint-wall-clock anchored-files build bundle-budget build-release test golden check check-static check-fast check-active-docs check-coverage-tracker check-proof-sync-gate evidence-rollover verify-all verify-release verify-export-gates verify-formal-states-txf verify-formal-z3 verify-formal-mutation eval eval-tcb serve dev e2e stage-forms fetch-forms cleanup-worktrees oracle-taxsim audit-pdf-visuals
 
 install:
 	$(BUN) install
 	$(MAKE) install-hooks
+
+install-runtime:
+	$(Q)$(BUN) install --production
 
 install-hooks:
 	git config core.hooksPath .githooks
@@ -288,7 +291,7 @@ oracle-taxsim:
 	$(BUN) scripts/taxsim/oracle-taxsim.ts $(ORACLE_TAXSIM_ARGS)
 
 fetch-forms:
-	bash scripts/dev/fetch-forms.sh
+	bash scripts/dev/fetch-forms.sh $(if $(YEAR),--year "$(YEAR)") $(if $(STATE),--state "$(STATE)")
 
 cleanup-worktrees:
 	$(Q)bash scripts/dev/cleanup-worktrees.sh $(if $(filter 1,$(DRY_RUN)),--dry-run,)

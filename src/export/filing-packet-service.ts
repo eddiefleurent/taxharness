@@ -10,9 +10,11 @@ import { countForm8949Sheets } from "./federal/f8949-fields.js";
 import { loadSupportingTemplates } from "./federal/supporting-forms.js";
 import { generateValidatedFilingPacket } from "./filing-pack.js";
 import {
+  formatFetchFormsCommand,
   type MappedFilingPacketError,
   mapFilingPacketError,
   requiredCoreIrsTemplates,
+  returnStateCodes,
   tooManyForm8949SheetsError,
 } from "./filing-packet-errors.js";
 import { loadStateTemplatesForReturn, stateExportFallbackCodes } from "./states/state-acroform-registry.js";
@@ -33,8 +35,15 @@ export interface RenderFullFilingPacketOptions {
 export type RenderFullFilingPacketError =
   | { ok: false; code: typeof EXPORT_BLOCKED_ERROR; status: 422; readiness: FilingReadiness; message: string }
   | { ok: false; code: "too_many_form_8949_sheets"; status: 413; sheetCount: number; maxSheets: number; message: string }
-  | { ok: false; code: "schedule_8812_template_missing"; status: 503; message: string }
-  | { ok: false; code: "irs_template_unavailable"; status: 503; missingTemplates: OfficialIrsFormKey[]; message: string }
+  | { ok: false; code: "schedule_8812_template_missing"; status: 503; suggestedCommand: string; message: string }
+  | {
+      ok: false;
+      code: "irs_template_unavailable";
+      status: 503;
+      missingTemplates: OfficialIrsFormKey[];
+      suggestedCommand: string;
+      message: string;
+    }
   | { ok: false; code: "export_validation_failed"; status: 422; detailCode: string; details: unknown; message: string }
   | { ok: false; code: "export_reconciliation_failed"; status: 422; detailCode: string; details: unknown; message: string }
   | { ok: false; code: "pdf_packet_limit"; status: 413; payload: Record<string, unknown>; message: string };
@@ -150,20 +159,24 @@ export async function renderFullFilingPacketPdf(
       };
     }
     if (missingCore.length === 1 && missingCore[0] === "f1040s8") {
+      const suggestedCommand = formatFetchFormsCommand(input.taxYear, returnStateCodes(input));
       return {
         ok: false,
         code: "schedule_8812_template_missing",
         status: 503,
-        message: `Official IRS Schedule 8812 template not found for ${input.taxYear}.`,
+        suggestedCommand,
+        message: `Official IRS Schedule 8812 template not found for ${input.taxYear}. Run ${suggestedCommand}.`,
       };
     }
     if (missingCore.length > 0) {
+      const suggestedCommand = formatFetchFormsCommand(input.taxYear, returnStateCodes(input));
       return {
         ok: false,
         code: "irs_template_unavailable",
         status: 503,
         missingTemplates: missingCore,
-        message: `Official IRS templates not found locally for ${input.taxYear}. Run make fetch-forms.`,
+        suggestedCommand,
+        message: `Official IRS templates not found locally for ${input.taxYear}. Run ${suggestedCommand}.`,
       };
     }
 
