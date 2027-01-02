@@ -1,36 +1,8 @@
 import type { FilingStateCode } from "../../src/tax/states/registry.js";
+import { borderMethodFor, minnesotaWisconsinCredit } from "./multi-state-border-methods.js";
+import type { ApportionedResidency, CitedMethod } from "./multi-state-method-types.js";
 
-export type ApportionedResidency = "nonresident" | "part_year";
-
-export type OracleMethod =
-  | { kind: "resident"; refundableCredits?: readonly string[]; unproratedTaxes?: readonly string[]; scopeGapReason?: string }
-  | {
-      kind: "ratio_of_tax";
-      residentOnlyCredits?: readonly string[];
-      unproratedTaxes?: readonly string[];
-      roundedRate?: { taxableVariable: string; taxVariable: string; decimals: number };
-      surtax?: { taxableVariable: string; rate: number };
-    }
-  | {
-      kind: "apportioned_income";
-      entity: "person" | "tax_unit";
-      taxableVariable: string;
-      taxVariable: string;
-      deductions: "prorated" | "full";
-      deductionRatio?: number;
-      timeBasedDeductions?: { variables: readonly string[]; ratio: number };
-      creditRatio?: number;
-      refundableCredits?: readonly string[];
-      limitedResidentCredits?: readonly string[];
-      residentOnlyCredits?: readonly string[];
-      unproratedTaxes?: readonly string[];
-    }
-  | { kind: "scope_gap"; reason: string };
-
-export interface CitedMethod {
-  method: OracleMethod;
-  citation: string;
-}
+export type { ApportionedResidency, CitedMethod, OracleMethod } from "./multi-state-method-types.js";
 
 const RATIO_OF_TAX: CitedMethod = {
   method: { kind: "ratio_of_tax" },
@@ -40,7 +12,15 @@ const RATIO_OF_TAX: CitedMethod = {
 function apportioned(
   state: string,
   citation: string,
-  options: { deductions?: "prorated" | "full"; before?: string; taxable?: string; person?: string } = {},
+  options: {
+    deductions?: "prorated" | "full";
+    before?: string;
+    taxable?: string;
+    person?: string;
+    incomeVariable?: string;
+    incomeAddbacks?: readonly string[];
+    ratioDecimals?: number;
+  } = {},
 ): CitedMethod {
   return {
     method: {
@@ -49,6 +29,9 @@ function apportioned(
       taxableVariable: options.person ?? options.taxable ?? `${state}_taxable_income`,
       taxVariable: options.before ?? `${state}_income_tax_before_non_refundable_credits`,
       deductions: options.deductions ?? "prorated",
+      ...(options.incomeVariable === undefined ? {} : { incomeVariable: options.incomeVariable }),
+      ...(options.incomeAddbacks === undefined ? {} : { incomeAddbacks: options.incomeAddbacks }),
+      ...(options.ratioDecimals === undefined ? {} : { ratioDecimals: options.ratioDecimals }),
     },
     citation,
   };
@@ -165,8 +148,13 @@ const STATE_METHODS: Partial<Record<FilingStateCode, Partial<Record<ApportionedR
   OR: {
     nonresident: apportioned(
       "or",
-      "2025 Oregon Form OR-40-N instructions: deductions multiplied by the Oregon percentage (line 42), tax from the rate charts (line 46)",
-      { before: "or_income_tax_before_credits" },
+      "Oregon Form OR-40-N lines 32–46: remove Social Security before forming the Oregon percentage, but prorate the federal tax subtraction and deductions on line 42",
+      {
+        before: "or_income_tax_before_credits",
+        incomeVariable: "or_agi",
+        incomeAddbacks: ["or_federal_tax_liability_subtraction"],
+        ratioDecimals: 3,
+      },
     ),
     part_year: {
       method: { kind: "ratio_of_tax" },
@@ -243,7 +231,7 @@ export function pairedMoverMethodFor(state: FilingStateCode, residentDays: numbe
         "2025 Massachusetts Form 1-NR/PY lines 3, 15, 22 and 50: MA wages in this profile reach the $2,000 FICA cap, while exemptions and Child and Family Tax Credit use the domicile-day fraction",
     };
   }
-  return methodFor(state, "part_year");
+  return borderMethodFor(state, "part_year") ?? methodFor(state, "part_year");
 }
 
 export function inheritedRatioCitation(state: FilingStateCode, residency: "full_year" | ApportionedResidency): string {
@@ -273,10 +261,23 @@ const RESIDENT_CREDIT_METHODS: Partial<Record<FilingStateCode, CitedMethod>> = {
     method: { kind: "resident", refundableCredits: ["id_grocery_credit"], unproratedTaxes: ["id_pbf"] },
     citation: "2025 Idaho Form 39R Part C line 1 limits the credit to Form 40 line 20 tax; the permanent building fund tax is line 31",
   },
+  IN: {
+    method: { kind: "resident", creditRateByYear: { 2025: 0.03, 2026: 0.0295 } },
+    citation: "Ind. Code §§ 6-3-2-1, 6-3-3-3; IT-40 Schedule 6 line 5 caps the credit at the state rate times income taxed by both states",
+  },
+  KS: {
+    method: { kind: "resident" },
+    citation:
+      "K.S.A. § 79-32,111; K-40 line 13 limits the credit to the other state's liability or Kansas tax allocated by the Kansas AGI share",
+  },
   KY: residentScopeGap(
     "Kentucky Form 740 Worksheet A computes Kentucky tax directly on the double-taxed income rather than prorating resident tax by the AGI share",
     "KRS § 141.070; 2025 Kentucky Form 740 Worksheet A instructions",
   ),
+  NJ: {
+    method: { kind: "resident", creditIncomeVariable: "nj_agi" },
+    citation: "New Jersey Schedule NJ-COJ lines 1–4: divide double-taxed income by NJ-1040 line 29, after retirement exclusions",
+  },
   MD: residentScopeGap(
     "Maryland Form 502CR Part A compares the other state's taxable income against Maryland taxable income and applies the state-tax-only formula rather than prorating total resident tax by AGI",
     "Md. Code, Tax-Gen. § 10-703; 2025 Form 502CR Part A instructions",
@@ -309,9 +310,16 @@ export function pairedCommuterMethods(
   if (home === "CA" && work === "OR") {
     const citation =
       "ORS 316.131; 2025 Oregon Publication OR-17 pp. 101–104, code 802, Nonresidents (Formulas I and II); 2025 California Schedule S instructions, General Information C";
-    return { home: { method: { kind: "resident" }, citation }, work: { ...methodFor(work, "nonresident"), citation }, credit: "work" };
+    return {
+      home: { method: { kind: "resident", creditIncomeVariable: "ca_agi" }, citation },
+      work: { ...methodFor(work, "nonresident"), citation },
+      credit: "work",
+    };
   }
-  const workMethod = methodFor(work, "nonresident");
+  if (home === "MN" && work === "WI") {
+    return { home: minnesotaWisconsinCredit, work: borderMethodFor(work, "nonresident") ?? methodFor(work, "nonresident"), credit: "home" };
+  }
+  const workMethod = borderMethodFor(work, "nonresident") ?? methodFor(work, "nonresident");
   return { home: residentCreditMethodFor(home), work: workMethod, ...(workMethod.method.kind === "scope_gap" ? {} : { credit: "home" }) };
 }
 
