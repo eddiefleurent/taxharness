@@ -290,6 +290,11 @@ describe("modeled tax form, OBBBA, and collision-guarded tool discovery", () => 
           "schedule a estimated payment",
           "schedule a call",
           "schedule a meeting",
+          "schedule a reminder",
+          "schedule a transfer",
+          "schedule a deposit",
+          "schedule a withdrawal",
+          "schedule a appointment",
         ),
         fc.boolean(),
         (query, headless) => {
@@ -318,6 +323,9 @@ describe("modeled tax form, OBBBA, and collision-guarded tool discovery", () => 
           "schedule a charitable",
           "schedule a salt",
           "schedule a line 17",
+          "Schedule A sales tax",
+          "Schedule A gambling losses",
+          "Schedule A investment interest",
         ),
         fc.boolean(),
         (query, headless) => {

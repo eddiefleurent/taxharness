@@ -188,56 +188,30 @@ export function indexField(text: string, splitCamel = true): FieldIndex {
   return { direct, derived };
 }
 
-const SCHEDULE_A_FOLLOWERS: ReadonlySet<string> = new Set([
-  "box",
-  "cap",
-  "casualty",
-  "charitable",
-  "charity",
-  "contribution",
-  "contributions",
-  "deduction",
-  "deductions",
-  "expense",
-  "expenses",
-  "federal",
-  "field",
-  "fields",
-  "floor",
-  "form",
-  "gap",
-  "gaps",
-  "input",
-  "interest",
-  "itemized",
-  "limit",
-  "line",
-  "medical",
-  "mortgage",
-  "part",
-  "pdf",
-  "property",
-  "return",
-  "salt",
-  "schema",
-  "state",
-  "taxes",
-  "theft",
-  "threshold",
-  "total",
-  "totals",
-  "worksheet",
+const SCHEDULE_A_VERB_OBJECTS: ReadonlySet<string> = new Set([
+  "appointment",
+  "call",
+  "check",
+  "deposit",
+  "estimated",
+  "filing",
+  "meeting",
+  "payment",
+  "reminder",
+  "transfer",
+  "withdrawal",
 ]);
 
 function isScheduleAArticle(rawWords: readonly string[], index: number): boolean {
   if (rawWords[index] !== "a" || rawWords[index - 1] !== "schedule") return false;
   const next = rawWords[index + 1];
-  if (next === undefined || PHRASE_FILLER_WORDS.has(next) || /^\d+$/.test(next)) return true;
+  if (next === undefined || PHRASE_FILLER_WORDS.has(next)) return true;
+  if (SCHEDULE_A_VERB_OBJECTS.has(next)) return false;
   if (next === "tax") {
     const afterTax = rawWords[index + 2];
-    return afterTax === undefined || SCHEDULE_A_FOLLOWERS.has(afterTax);
+    return afterTax === undefined || !SCHEDULE_A_VERB_OBJECTS.has(afterTax);
   }
-  return SCHEDULE_A_FOLLOWERS.has(next);
+  return true;
 }
 
 export function normalizePhrase(text: string): string {
