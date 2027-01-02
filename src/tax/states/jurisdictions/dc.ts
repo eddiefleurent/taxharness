@@ -17,6 +17,7 @@ import { daysInTaxYear, resolvePartYearResidentDays } from "../move-dates.js";
 import { jointSpouseAgiPortionsCents, stateAgiCents, treasuryInterestCents } from "../northeast-helpers.js";
 import { GENERIC_PAYMENT_LINES, proratedDeductionApportionment } from "../part-year-methods.js";
 import { provisional2026WarningsIf } from "../provisional-params.js";
+import { ptetAddbackForStateCents } from "../ptet-settlement.js";
 import type { StateFederalContext, StateModule, StatutoryStateApportionment } from "../types.js";
 import { dcEarnedIncomeCredit } from "./dc-eitc.js";
 import { dcItemizedDeductionCents } from "./dc-itemized.js";
@@ -59,10 +60,12 @@ function calculateDc(input: TaxReturnInput, federal: StateFederalContext, math: 
   const obbbSubtractionCents = input.taxYear >= 2026 ? Math.max(0, federal.obbbTotalDeductionCents ?? 0) : 0;
   const stateRefundCents = federal.taxableStateTaxRefundCents ?? 0;
   const unemploymentCents = federal.unemploymentCompensationCents ?? 0;
+  const ptetAddbackCents = ptetAddbackForStateCents(input, "DC", math);
   const agiCents = Math.max(
     0,
     sumSafeCents([
       stateAgiCents(federal, math),
+      ptetAddbackCents,
       -stateRefundCents,
       -(federal.socialSecurityTaxableCents ?? 0),
       -unemploymentCents,
@@ -139,6 +142,15 @@ function calculateDc(input: TaxReturnInput, federal: StateFederalContext, math: 
     warnings: [...provisional2026WarningsIf(input.taxYear, !usingItemized, "DC_STANDARD_DEDUCTION_2026_ESTIMATE"), ...eitc.warnings],
     lines: [
       { line: "1", label: "District of Columbia AGI", amountCents: agiCents },
+      ...(ptetAddbackCents > 0
+        ? [
+            {
+              line: "PTET-OOS-ADD",
+              label: "District of Columbia out-of-state PTET federal deduction add-back",
+              amountCents: ptetAddbackCents,
+            },
+          ]
+        : []),
       { line: "1t", label: "U.S. Treasury interest subtraction", amountCents: treasuryInterestCents(federal, math) },
       ...(stateRefundCents > 0
         ? [{ line: "9", label: "Taxable state income tax refunds subtraction", amountCents: stateRefundCents }]

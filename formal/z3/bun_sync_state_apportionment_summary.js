@@ -52,7 +52,7 @@ function evaluateDraft(v, math) {
 function confirmedPtet(v, math) {
   const entry = { state: v.state, residency: v.residency };
   const input = {
-    taxYear: 2025,
+    taxYear: v.taxYear ?? 2025,
     state: v.inputResident ? v.state : "UT",
     k1s: [{ ptetElections: Object.entries(v.elections).map(([state, entityPtetPaidCents]) => ({ state, entityPtetPaidCents })) }],
   };

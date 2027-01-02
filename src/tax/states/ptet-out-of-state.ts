@@ -3,7 +3,7 @@ import type { LineMath } from "../core/line-math.js";
 import { expectDefined, sumSafeCents } from "../core/money.js";
 import type { K1PtetElection, TaxReturnInput } from "../core/schemas.js";
 import { isJointSpouseReturn } from "./joint-spouse.js";
-import { ptetRuleFor } from "./ptet-rules.js";
+import { ptetOutOfStateAddbackTreatmentFor, ptetRuleFor } from "./ptet-rules.js";
 import type { FilingStateCode, StateReturnLine, StateReturnResult } from "./types.js";
 
 export type PtetSettlementInput = Pick<TaxReturnInput, "taxYear" | "k1s"> &
@@ -77,9 +77,11 @@ export function computeOutOfStatePtetAddback(
   confirmedOstcStates?: ReadonlySet<FilingStateCode>,
 ): OutOfStatePtetAddbackResolution {
   const rule = ptetRuleFor(stateCode);
+  const treatment = ptetOutOfStateAddbackTreatmentFor(stateCode, input.taxYear);
   const confirmed = confirmedOstcStates ?? confirmedOstcStatesByInput.get(input);
-  const unconditional = rule?.outOfStateAddbackTreatment === "all_out_of_state";
-  const conditional = rule?.outOfStateAddbackTreatment === "when_ostc_creditable" && rule.ostcCreditability !== "disallowed";
+  const unconditional = treatment === "all_out_of_state";
+  const conditional =
+    treatment === "when_ostc_claimed" || (treatment === "when_ostc_creditable" && rule?.ostcCreditability !== "disallowed");
   if ((!unconditional && !conditional) || !isPtetResidentOfState(input, stateCode)) {
     return { outOfStateAddbackCents: 0, ostcOnlyStates: [] };
   }
