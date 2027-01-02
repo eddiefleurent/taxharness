@@ -27,7 +27,7 @@ import {
   PA_40X_FORM_PAGE_INDICES,
   PA_40X_ROWS,
 } from "./state-amendment-pa-nc-maps.js";
-import { mandatoryPagesOf, STATE_AMENDMENT_PAGE_MANIFESTS } from "./state-amendment-page-manifests.js";
+import { mandatoryPagesOf, ok511AmendmentPagesForYear, STATE_AMENDMENT_PAGE_MANIFESTS } from "./state-amendment-page-manifests.js";
 import { residentAmendment, type StateAmendmentPlanArgs } from "./state-amendment-resident-maps.js";
 import { type OfficialAmendedFormEntry, RESIDENT_AMENDMENT_LINE_SUMS, reconcilePairs } from "./state-amendment-verify.js";
 import { planWiInIaKsKyOrAmendment } from "./state-amendment-wi-in-ia-ks-ky-or-maps.js";
@@ -38,6 +38,7 @@ export const NC_D400_AM_TEMPLATE_SHA256 = "9f696ba314ae3ef66d334ab1b48a0c4c3b3a4
 export const NC_D400_2025_TEMPLATE_SHA256 = "2bf6e0b44e628a05cc401d22f7cf6f8c7b39db529d345f4bcf7d93ccfe170d63";
 const MO_1040_2025_TEMPLATE_SHA256 = "912b43015ea273d93b0c25fe6268d1415496fbadbb048a97783849c5dd2a8c91";
 const OK_511_2025_TEMPLATE_SHA256 = "c90cf30381cca6262ec94050acde8db1ee58885360f0af4ec21e045d1cc5a572";
+const OK_511_2026_TEMPLATE_SHA256 = "97ac4b9fbcc6834081105c9318f11c49325752b6948f977f2c07a8810a4be1ab";
 
 const correctedColumns = (rows: Record<string, readonly [string, string, string]>): string[] => Object.values(rows).map((row) => row[2]);
 
@@ -82,7 +83,7 @@ export function planStateAmendmentEntries(args: StateAmendmentPlanArgs): Officia
   }
   if (code === "OK") {
     const values = mapOk511Fields(input, afterState, after, undefined, amendInput);
-    const manifest = STATE_AMENDMENT_PAGE_MANIFESTS.ok_511;
+    const manifest = ok511AmendmentPagesForYear(input.taxYear);
     return [
       {
         templateKey: "ok_511",
@@ -90,7 +91,7 @@ export function planStateAmendmentEntries(args: StateAmendmentPlanArgs): Officia
         values,
         pageIndices: mandatoryPagesOf(manifest),
         pageManifest: manifest,
-        expectedTemplateSha256: OK_511_2025_TEMPLATE_SHA256,
+        expectedTemplateSha256: input.taxYear >= 2026 ? OK_511_2026_TEMPLATE_SHA256 : OK_511_2025_TEMPLATE_SHA256,
         reconcileFields: [],
         reconcileCheckboxes: ["Amended"],
       },

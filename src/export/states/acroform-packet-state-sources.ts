@@ -16,7 +16,7 @@ import { NC_D400_FIELDS } from "./nc-field-maps.js";
 import { ND_ND1_FIELDS } from "./nd-ri-field-maps.js";
 import { NE_1040N_FIELDS } from "./ne-ky-in-field-maps.js";
 import { NY_IT201_FIELDS } from "./ny-field-maps.js";
-import { OK_511_FIELDS } from "./ok-sc-wv-field-maps.js";
+import { ok511FieldsForYear } from "./ok-sc-wv-field-maps.js";
 import { OR_40_FIELDS } from "./or-field-map.js";
 import { DC_D40_PART_YEAR_FIELDS } from "./pynr-mi-dc-field-maps.js";
 import { MT_FORM2_SCH2_FIELDS } from "./pynr-mt-ne-field-maps.js";
@@ -49,6 +49,14 @@ export const RESIDENCY_MARKERS = {
   vt_in111: { companion: "vt_in113" },
   nd_nd1: { companion: "nd_1nr" },
 } as const satisfies Record<string, ResidencyMarker>;
+
+function ok511Source(taxYear: number): FormSource {
+  return state("OK", "ok_511", ok511FieldsForYear(taxYear), [
+    ["1", "federalAgi"],
+    ["5", "taxableIncome"],
+    ["14g", "taxTable"],
+  ]);
+}
 
 export const STATE_FORM_SOURCES: readonly FormSource[] = [
   state("NC", "nc_d400", NC_D400_FIELDS, [
@@ -305,9 +313,9 @@ export const STATE_FORM_SOURCES: readonly FormSource[] = [
     ],
     { residency: fullYearUnless(RESIDENCY_MARKERS.mo_1040) },
   ),
-  state("OK", "ok_511", OK_511_FIELDS, [
-    ["1", "federalAgi"],
-    ["5", "taxableIncome"],
-    ["14g", "taxTable"],
-  ]),
+  ok511Source(2025),
 ];
+
+export function stateFormSourcesForYear(taxYear: number): readonly FormSource[] {
+  return taxYear < 2026 ? STATE_FORM_SOURCES : STATE_FORM_SOURCES.map((entry) => (entry.key === "ok_511" ? ok511Source(taxYear) : entry));
+}

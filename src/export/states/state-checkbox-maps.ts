@@ -191,7 +191,19 @@ export function ia1040Checkboxes(input: TaxReturnInputDraft): Record<string, boo
   };
 }
 
+export const OK_511_2026_FILING_STATUS: Readonly<Record<ResolvedFilingStatus, string>> = {
+  single: "Filing Status Single",
+  mfj: "Filing Status Married Filing Joint Return",
+  mfs: "Filing Status Married Filing Separate",
+  hoh: "Filing Status Head of Household with Qualifying Person",
+  qss: "Filing Status Qualifying Surviving Spouse with Depended Child",
+};
+
 export function ok511Checkboxes(input: TaxReturnInputDraft): Record<string, boolean | string> {
+  if (input.taxYear >= 2026) {
+    const selected = OK_511_2026_FILING_STATUS[resolveCheckboxStatus(input)];
+    return Object.fromEntries(Object.values(OK_511_2026_FILING_STATUS).map((field) => [field, field === selected]));
+  }
   return {
     "Filing Status": mapStatus(input, { single: "Single", mfj: "Married#20Joint", mfs: "Married#20Separate", hoh: "HoH", qss: "Widower" }),
   };

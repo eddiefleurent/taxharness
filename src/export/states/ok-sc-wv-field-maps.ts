@@ -83,6 +83,27 @@ export const OK_511_FIELDS = {
   amendedCheckbox: "Amended",
 } as const;
 
+const ok511Fields2026 = {
+  ...OK_511_FIELDS,
+  selfRegularExemption: "Exemptions Yourself Regular",
+  selfSpecialExemption: "Exemptions Yourself Special",
+  selfBlindExemption: "Exemptions Yourself Blind",
+  selfTotalExemptions: "Exemptions Yourself Total",
+  spouseRegularExemption: "Exemptions Spouse Regular",
+  spouseSpecialExemption: "Exemptions Spouse Special",
+  spouseBlindExemption: "Exemptions Spouse Blind",
+  spouseTotalExemptions: "Exemptions Spouse Total",
+  dependentsExemptionsCount: "Exemptions Number of Dependents",
+  totalExemptionsCount: "Exemptions Add the Totals",
+  federalAgi: "511 Part 1  Line 1 Federal Adjusted Gross Income",
+  age65PrimaryCheckbox: "511 65 Yourself",
+  age65SpouseCheckbox: "511 65 Spouse",
+} as const;
+
+export function ok511FieldsForYear(taxYear: number): Readonly<Record<keyof typeof OK_511_FIELDS, string>> {
+  return taxYear >= 2026 ? ok511Fields2026 : OK_511_FIELDS;
+}
+
 const w = wholeDollarDigits;
 const lineOf = (s: StateReturnResult, n: string): number => stateLineCents(s, n) ?? 0;
 const depCount = (input: TaxReturnInputDraft): number => input.federalDependentCredits?.dependents?.length ?? 0;
@@ -100,7 +121,7 @@ export function mapOk511Fields(
   _residency?: unknown,
   amendment?: StateAmendmentFieldInput,
 ): FormFieldValues {
-  const F = OK_511_FIELDS;
+  const F = ok511FieldsForYear(input.taxYear);
   const fedAgi = r.federal.agiCents;
   const treasury = lineOf(s, "2");
   const ssSubtraction = lineOf(s, "2b");
@@ -142,7 +163,9 @@ export function mapOk511Fields(
   }
   if (salesRelief > 0) {
     warnings.push(
-      "OK_538S_DETAIL_UNMAPPED: The Sales Tax Relief Credit amount is entered on Line 25 of this PDF export but Form 538-S household-income detail pages in the packet are not filled; complete Form 538-S before filing.",
+      input.taxYear >= 2026
+        ? "OK_538S_DETAIL_UNMAPPED: The Sales Tax Relief Credit amount is entered on Line 25 of this PDF export but Form 538-S is not included; complete Form 538-S before filing."
+        : "OK_538S_DETAIL_UNMAPPED: The Sales Tax Relief Credit amount is entered on Line 25 of this PDF export but Form 538-S household-income detail pages in the packet are not filled; complete Form 538-S before filing.",
     );
   }
   if (subtractions > 0) {

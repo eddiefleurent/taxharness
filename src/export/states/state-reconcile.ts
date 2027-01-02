@@ -13,6 +13,7 @@ import {
 import { MD_505_2026_FIELD_OVERRIDES, MD_505_FIELDS } from "./az-md-pynr-field-maps.js";
 import { MD_502_2026_FIELD_OVERRIDES, MD_502_FIELDS } from "./md-502-field-map.js";
 import { mtForm2FieldsForYear } from "./mt-form2-field-map.js";
+import { ok511FieldsForYear } from "./ok-sc-wv-field-maps.js";
 import { mtPyNrLines } from "./pynr-mountain-east-lines.js";
 import { MT_FORM2_2026_STATUS_RADIOS, MT_FORM2_SCH2_FIELDS } from "./pynr-mt-ne-field-maps.js";
 import { ga500Sch3FieldsForYear } from "./pynr-oh-ga-mi-dc-field-maps.js";
@@ -21,6 +22,8 @@ import {
   MD_505_2026_STANDARD_CHECKBOX,
   MD_505_ITEMIZED_CHECKBOX,
   MD_505_STANDARD_CHECKBOX,
+  OK_511_2026_FILING_STATUS,
+  resolveCheckboxStatus,
 } from "./state-checkbox-maps.js";
 import { muniAddbackCentsOf, stateLineCents } from "./state-field-map-kit.js";
 import type { StateAmountRounding, StateFieldRef, StateReconciliationDescriptor, StateTemplateSpec } from "./state-pdf-plan.js";
@@ -155,6 +158,22 @@ const MT_FORM2_2026_RECONCILE_DESCRIPTOR: StateReconciliationDescriptor = {
 
 function resolveStateReconcileDescriptor(spec: StateTemplateSpec, taxYear?: number): StateReconciliationDescriptor {
   const is2026OrLater = (taxYear ?? 2025) >= 2026;
+  if (spec.key === "ok_511" && is2026OrLater) {
+    const priorAgi = ok511FieldsForYear(2025).federalAgi;
+    const currentAgi = ok511FieldsForYear(2026).federalAgi;
+    return {
+      ...spec.reconcile,
+      fields: spec.reconcile.fields?.map((check) => (check.field === priorAgi ? { ...check, field: currentAgi } : check)),
+      arithmetic: spec.reconcile.arithmetic?.map((check) => ({
+        ...check,
+        add: check.add.map((field) => (field === priorAgi ? currentAgi : field)),
+      })),
+      checkboxes: Object.values(OK_511_2026_FILING_STATUS).map((field) => ({
+        field,
+        expected: (input) => OK_511_2026_FILING_STATUS[resolveCheckboxStatus(input)] === field,
+      })),
+    };
+  }
   if (spec.key === "mt_form2" && is2026OrLater) return MT_FORM2_2026_RECONCILE_DESCRIPTOR;
   if (spec.key === "md_502" && is2026OrLater) {
     return {

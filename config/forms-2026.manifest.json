@@ -11,7 +11,8 @@
     "MD": { "fullYear": "Form 502", "partYear": "Form 502", "nonresident": "Form 505" },
     "MT": { "fullYear": "Form 2", "partYear": "Form 2 (Schedule II)", "nonresident": "Form 2 (Schedule II)" },
     "AR": { "fullYear": "AR1000F", "partYear": "AR1000NR", "nonresident": "AR1000NR" },
-    "GA": { "fullYear": "Form 500", "partYear": "Form 500 (Schedule 3)", "nonresident": "Form 500 (Schedule 3)" }
+    "GA": { "fullYear": "Form 500", "partYear": "Form 500 (Schedule 3)", "nonresident": "Form 500 (Schedule 3)" },
+    "OK": { "fullYear": "Form 511", "partYear": "Form 511-NR", "nonresident": "Form 511-NR" }
   },
   "federal": {
     "core": {
@@ -100,7 +101,9 @@
       "mt_form2": "MT",
       "ar_ar1000f": "AR",
       "ar_ar1000nr": "AR",
-      "ga_500": "GA"
+      "ga_500": "GA",
+      "ok_511": "OK",
+      "ok_511nr": "OK"
     },
     "creditSchedules": {},
     "amendment": {
@@ -119,7 +122,8 @@
         "md_502",
         "mt_form2",
         "ar_ar1000f",
-        "ga_500"
+        "ga_500",
+        "ok_511"
       ],
       "residency": [
         "nj_1040",
@@ -136,7 +140,8 @@
         "md_505",
         "mt_form2",
         "ar_ar1000nr",
-        "ga_500"
+        "ga_500",
+        "ok_511nr"
       ]
     }
   },
@@ -693,6 +698,20 @@
       "category": "state_amendment",
       "url": "https://portal.dor.ga.gov/FillableFormsV2/webpdf/examples/2026GA500X.pdf",
       "sha256": "cd49bef86c557adcd1e6fb0893009f911e48d597156f0767af4f918dc2c92f9b"
+    },
+    "ok_511": {
+      "file": "states/ok_511.pdf",
+      "jurisdiction": "OK",
+      "category": "state_official",
+      "url": "https://oklahoma.gov/content/dam/ok/en/tax/documents/forms/individuals/current/511.pdf",
+      "sha256": "97ac4b9fbcc6834081105c9318f11c49325752b6948f977f2c07a8810a4be1ab"
+    },
+    "ok_511nr": {
+      "file": "states/ok_511nr.pdf",
+      "jurisdiction": "OK",
+      "category": "state_official",
+      "url": "https://oklahoma.gov/content/dam/ok/en/tax/documents/forms/individuals/current/511-NR.pdf",
+      "sha256": "f2a6b445a4899340bfd50c136c23d89ea811c67abd9becd970d1262a41bc8326"
     }
   }
 }
