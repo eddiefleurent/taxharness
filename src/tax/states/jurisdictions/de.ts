@@ -44,6 +44,12 @@ const DE_PYNR_SEPARATE_TAX_WARNING: EngineWarning = {
     "Delaware tax uses separate computation for spouses who file a joint federal return. Form PIT-NON has no combined status: file two Filing Status 3 returns. The estimate applies one household proration decimal; recompute each spouse's own decimal before filing.",
 };
 
+const DE_PART_YEAR_CREDITS_RESIDENT_ONLY_WARNING: EngineWarning = {
+  code: "DE_PART_YEAR_CREDITS_RESIDENT_ONLY",
+  message:
+    "Delaware Child and Dependent Care Credit and Earned Income Tax Credit apply only to resident Form PIT-RES returns (30 Del. C. §§ 1114(a), 1117, 1126) and are not claimed on Form PIT-NON (Form 200-02).",
+};
+
 function allocatePart(total: number, part: number, whole: number, math: LineMath) {
   return part === 0 || whole <= 0 ? 0 : part === whole ? total : math.roundRational(BigInt(total) * BigInt(part), BigInt(whole));
 }
@@ -272,7 +278,6 @@ function calculateDe(input: TaxReturnInput, federal: StateFederalContext, math: 
   const jointBeforeCreditCents = taxOn(taxableCents);
   let beforeCreditCents = jointBeforeCreditCents;
   const deResidency = input.partYearStates?.find((entry) => entry.state === "DE")?.residency ?? "full_year";
-  const deNonresident = deResidency === "nonresident";
   const fullYear = deResidency === "full_year";
   const creditCents = DE_PERSONAL_CREDIT_CENTS * (exemptionCount(input) + (pAge60 ? 1 : 0) + (sAge60 ? 1 : 0));
   const sep = computeDeSeparateSpouseTax({
@@ -298,15 +303,15 @@ function calculateDe(input: TaxReturnInput, federal: StateFederalContext, math: 
   const appliedPersonalCreditCents = Math.min(beforeCreditCents, effectiveCreditCents);
   const afterPersonalCreditCents = beforeCreditCents - appliedPersonalCreditCents;
   const fullCdccPotentialCents = math.applyRationalRate(federal.childAndDependentCareCreditCents ?? 0, 50n, 100n);
-  const cdccPotentialCents = deNonresident ? 0 : fullCdccPotentialCents;
+  const cdccPotentialCents = fullYear ? fullCdccPotentialCents : 0;
   const cdccCents = Math.min(afterPersonalCreditCents, cdccPotentialCents);
   const afterCdccCents = afterPersonalCreditCents - cdccCents;
   const federalEicCents = federal.earnedIncomeCreditCents ?? 0;
   const fullNonrefEitcPotentialCents = math.applyRationalRate(federalEicCents, 20n, 100n);
-  const nonrefEitcPotentialCents = deNonresident ? 0 : fullNonrefEitcPotentialCents;
+  const nonrefEitcPotentialCents = fullYear ? fullNonrefEitcPotentialCents : 0;
   const nonrefEitcCents = Math.min(afterCdccCents, nonrefEitcPotentialCents);
   const fullRefEitcCents = math.applyRationalRate(federalEicCents, 45n, 1_000n);
-  const refEitcCents = deNonresident ? 0 : fullRefEitcCents;
+  const refEitcCents = fullYear ? fullRefEitcCents : 0;
   const eitcCents = Math.max(nonrefEitcCents, refEitcCents);
   const {
     totalTaxCents: taxCents,
@@ -370,18 +375,10 @@ function calculateDe(input: TaxReturnInput, federal: StateFederalContext, math: 
         ratioScale: 10_000n,
         taxBeforeCredits: (_sourceTaxableCents, prorate) => prorate(taxCentsBase),
         ...(useSeparate && { warnings: [DE_PYNR_SEPARATE_TAX_WARNING] }),
-        credits: (taxBeforeCreditsCents, prorate, entry) => {
-          if (entry.residency === "nonresident") return { nonrefundableCents: creditsCentsBase, refundableCents: 0 };
-          const baseNonrefCents = sumSafeCents([creditsCentsBase, fullCdccPotentialCents]);
-          const afterBaseNonrefCents = Math.max(0, taxBeforeCreditsCents - Math.min(taxBeforeCreditsCents, prorate(baseNonrefCents)));
-          const partYearNonrefEitcCents = Math.min(afterBaseNonrefCents, prorate(fullNonrefEitcPotentialCents));
-          const partYearRefEitcCents = prorate(fullRefEitcCents);
-          const electRefundable = partYearRefEitcCents > partYearNonrefEitcCents;
-          return {
-            nonrefundableCents: sumSafeCents([baseNonrefCents, electRefundable ? 0 : fullNonrefEitcPotentialCents]),
-            refundableCents: electRefundable ? fullRefEitcCents : 0,
-          };
-        },
+        ...((fullCdccPotentialCents > 0 || fullNonrefEitcPotentialCents > 0) && {
+          partYearWarnings: [DE_PART_YEAR_CREDITS_RESIDENT_ONLY_WARNING],
+        }),
+        credits: { nonrefundableCents: creditsCentsBase, refundableCents: 0 },
         lines: { income: "1", deduction: "20", taxable: "21", tax: "28" },
       },
       math,
