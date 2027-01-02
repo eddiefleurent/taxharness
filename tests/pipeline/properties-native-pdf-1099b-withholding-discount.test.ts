@@ -40,6 +40,36 @@ async function submitNative(documents: Record<string, unknown>[]) {
 }
 
 describe("property: native PDF Form 1099-B Box 4 withholding and Box 1f market discount", () => {
+  it("preserves joint ownership even when the named recipient resolves to one spouse", async () => {
+    await fc.assert(
+      fc.property(
+        fc.constantFrom("Ada Example", "Mina Example"),
+        fc.integer({ min: 100, max: 120_000 }),
+        (recipientName, proceedsCents) => {
+          const page = normalizeNativePage({
+            form1099BSummaries: [
+              {
+                payerOrEmployerName: "Synthetic Brokerage",
+                recipientName,
+                ownerHint: "joint",
+                term: "long",
+                covered: true,
+                proceeds: usd(proceedsCents),
+                basis: "0",
+              },
+            ],
+          });
+          const result = reconcileNativeBrokerSales([{ pageIndex: 0, page }], 0, false, {
+            primaryNames: ["Ada Example"],
+            spouseNames: ["Mina Example"],
+          });
+          expect(result.kept.map(({ lot }) => [lot.owner, lot.proceedsCents])).toEqual([["joint", proceedsCents]]);
+        },
+      ),
+      { numRuns: 16 },
+    );
+  });
+
   it("preserves Box 4 federal and Box 16 state withholding on native PDF detail lots through calculateReturn", () => {
     fc.assert(
       fc.property(

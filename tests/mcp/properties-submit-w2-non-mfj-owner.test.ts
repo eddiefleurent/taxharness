@@ -321,6 +321,31 @@ describe("non-MFJ engine W-2 owner preservation", () => {
     }
   });
 
+  it("keeps one resolved W-2 when an unmatched copy was submitted in another batch", async () => {
+    await fc.assert(
+      fc.asyncProperty(
+        fc.constantFrom("single", "mfs"),
+        fc.constantFrom("primary", "spouse"),
+        fc.integer({ min: 10_000, max: 160_000 }),
+        fc.boolean(),
+        fc.boolean(),
+        async (filingStatus, owner, wagesCents, resolvedFirst, useNative) => {
+          const makeW2 = useNative ? makeNativeW2 : makeEngineW2;
+          const unmatched = makeW2("Synthetic Employer", wagesCents);
+          const resolved = { ...unmatched, ownerHint: owner };
+          const [first, second] = resolvedFirst ? [resolved, unmatched] : [unmatched, resolved];
+          const args = { taxYear: 2025, filingStatus, state: "none" };
+          const firstResult = parseBody(await dispatchLocalSubmitExtraction({ ...args, documents: [{ w2s: [first] }] }));
+          const result = parseBody(
+            await dispatchLocalSubmitExtraction({ ...args, draft: firstResult.draft, documents: [{ w2s: [second] }] }),
+          );
+          expect(result.draft).toMatchObject({ w2s: [{ owner, box1WagesCents: wagesCents }] });
+        },
+      ),
+      { numRuns: 16 },
+    );
+  });
+
   it("conserves non-MFJ tax against primary-only oracle with duplicate spouse W-2 copies in random order", async () => {
     await fc.assert(
       fc.asyncProperty(

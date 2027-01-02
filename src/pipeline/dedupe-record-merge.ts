@@ -52,7 +52,7 @@ function matchCompatibleIncoming<T>(
   incoming: readonly T[],
   keyOf: (record: T) => string,
   identityOf: (record: T) => CompatibleIdentity,
-): Set<number> {
+): Map<number, number> {
   const exact = new Map<string, number[]>();
   const acctOnly = new Map<string, number[]>();
   const recipOnly = new Map<string, number[]>();
@@ -79,11 +79,11 @@ function matchCompatibleIncoming<T>(
   });
   const claimed = new Uint8Array(existing.length);
   const incomingMeta = incoming.map((record) => ({ base: keyOf(record), id: identityOf(record) }));
-  const matched = new Set<number>();
+  const matched = new Map<number, number>();
   const claim = (i: number, index: number | undefined): void => {
     if (index === undefined) return;
     claimed[index] = 1;
-    matched.add(i);
+    matched.set(i, index);
   };
   incomingMeta.forEach(({ base, id }, i) => {
     claim(i, popUnclaimed(exact, exactIdentityKey(base, id), claimed));
@@ -148,9 +148,10 @@ export function mergeRecordsWithUniqueIds<T>(
   const keptIncoming: T[] = [];
   const skippedRecords: T[] = [];
   incoming.forEach((record, index) => {
+    const matchedIndex = compatibleMatched?.get(index);
     let isMatch = false;
     if (compatibleMatched) {
-      isMatch = compatibleMatched.has(index);
+      isMatch = matchedIndex !== undefined;
     } else if (available) {
       const key = keyOf(record);
       const remaining = available.get(key) ?? 0;
@@ -160,6 +161,13 @@ export function mergeRecordsWithUniqueIds<T>(
       }
     }
     if (isMatch && !options?.retainDuplicate?.(record)) {
+      if (matchedIndex !== undefined && options?.identityOf) {
+        const matched = records[matchedIndex];
+        if (matched && typeof matched === "object" && !Array.isArray(matched) && !options.identityOf(matched).accountLast4) {
+          const { accountLast4 } = options.identityOf(record);
+          if (accountLast4) records[matchedIndex] = { ...matched, accountLast4 };
+        }
+      }
       skipped += 1;
       skippedRecords.push(record);
       return;

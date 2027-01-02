@@ -71,7 +71,7 @@ export function attributeEngineRow(
   const { owner, uncertain, fallback } = resolveIndividualOwner({ recipientName, ownerHint }, hints, filingStatus);
   if (key === "w2s") {
     if (uncertain) return { row: { ...row, owner: "primary", ownerUncertain: true } };
-    return fallback ? { row: { ...row, owner }, ownerFallback: true } : { row: { ...row, owner } };
+    return fallback ? { row: { ...row, owner, ownerFallback: true }, ownerFallback: true } : { row: { ...row, owner } };
   }
   if (uncertain) return { row, notice: { formLabel, path: `${key}[${rowIndex}]`, message: uncertainOwnerWarningMessage(formLabel) } };
   return { row: owner === "spouse" ? { ...row, [field]: owner } : row };

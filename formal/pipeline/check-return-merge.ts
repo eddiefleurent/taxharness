@@ -26,6 +26,7 @@ import {
   verifyForm2210AndForm8606Carryforward,
   verifySaltSeedingConservation,
 } from "./carryforward-merge-checks.js";
+import { verifyIngestAlgebra } from "./ingest-algebra-checks.js";
 import { verifySubmitRecordMerge } from "./submit-record-merge.js";
 
 const ROOT = path.resolve(import.meta.dirname, "../..");
@@ -557,6 +558,7 @@ function main(): void {
   verifySaltSeedingConservation(minimalZeroScheduleA);
   verifyCarryforwardAndIdempotency();
   const submitKinds = verifySubmitRecordMerge();
+  console.log(`document-ingest algebra: ok (${verifyIngestAlgebra()} ordered sequences)`);
   runSelfTests(
     returnMergeScheduleASource,
     returnMergeDraftHelpersSource,

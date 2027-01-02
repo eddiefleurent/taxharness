@@ -309,4 +309,50 @@ describe("Cross-batch compatible identity matching and short mask normalization"
       },
     });
   });
+
+  it("never lets an unidentified 1099-INT absorb two distinct same-payer accounts", () => {
+    runProperty({
+      name: "compatible replay preserves known account identity for a later distinct account",
+      runs: 24,
+      baseSeed: 0xca11_0105,
+      generate: (rng) => ({ amount: rng.int(100, 30_000), a: String(rng.int(1000, 4999)), b: String(rng.int(5000, 9999)) }),
+      check: ({ amount, a, b }) => {
+        const rows = [undefined, a, b].map((accountLast4, index) =>
+          Form1099IntSchema.parse({ id: `int-${index}`, payer: "Synthetic Bank", box1InterestCents: amount, accountLast4 }),
+        );
+        const meta = { taxYear: 2025, filingStatus: "mfj", state: "none" } as const;
+        for (const order of [
+          [0, 1, 2],
+          [0, 2, 1],
+          [1, 0, 2],
+          [1, 2, 0],
+          [2, 0, 1],
+          [2, 1, 0],
+        ]) {
+          let submitted = draftOf();
+          let ingested = draftOf();
+          let pipeline = draftOf();
+          for (const index of order) {
+            const row = rows[index];
+            if (!row) throw new Error("Missing fixture");
+            submitted = {
+              ...submitted,
+              ...mergeReconciledWithDraft(submitted, emptyReconciled({ form1099Ints: [row] }), "primary").records,
+            };
+            ingested = TaxReturnInputSchema.parse(mergeStructuredIngest(ingested, makeIntSink([row]), [], meta).merged);
+            pipeline = TaxReturnInputSchema.parse(
+              mergeDraftBatch(
+                { taxInput: pipeline, audit: [], fileKeys: [], importWarnings: [], totalCostUsd: 0 },
+                { taxInput: draftOf({ form1099Ints: [row] }), fileKeys: [`statement-${index}.pdf:1`] },
+              ).taxInput,
+            );
+          }
+          for (const { form1099Ints } of [submitted, ingested, pipeline]) {
+            expect(form1099Ints.map((row) => row.accountLast4).sort()).toEqual([a, b]);
+            expect(form1099Ints.reduce((sum, row) => sum + row.box1InterestCents, 0)).toBe(2 * amount);
+          }
+        }
+      },
+    });
+  });
 });

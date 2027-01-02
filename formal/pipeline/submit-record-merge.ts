@@ -11,24 +11,31 @@ import { fmt, PARTY_A, PARTY_B, same, SOURCE_A, SOURCE_B, TAX_YEAR, type EngineR
 
 type RecordLists = Partial<Record<RecordKind, readonly EngineRecord[]>>;
 
-export function submitRecordMerge(draft: TaxReturnInput, incoming: Record<string, readonly unknown[]>): RecordLists {
-  const { reconciled } = assemblePostExtractionRecords({
-    sinks: createNativeRecordSinks(),
-    capitalLots: [],
-    educationHealth: [],
-    specialForms: [],
-    scheduleCOwner: "primary",
-    meta: createNativeAssemblyMeta(),
-  });
+const { reconciled } = assemblePostExtractionRecords({
+  sinks: createNativeRecordSinks(),
+  capitalLots: [],
+  educationHealth: [],
+  specialForms: [],
+  scheduleCOwner: "primary",
+  meta: createNativeAssemblyMeta(),
+});
+
+export function submitRecordMerge(
+  draft: TaxReturnInput,
+  incoming: Record<string, readonly unknown[]>,
+  documentDigest = "submit-merge",
+): ReturnType<typeof mergeReconciledWithDraft>["records"] & Pick<TaxReturnInput, "capitalLots"> {
   const batch = { ...reconciled, ...incoming };
-  const states = [{ pathDigest: "submit-merge", pageNumber: 1, extracted: batch.capitalLots }];
+  const states = [{ pathDigest: documentDigest, pageNumber: 1, extracted: batch.capitalLots }];
   return {
     ...mergeReconciledWithDraft(draft, batch, "primary").records,
     capitalLots: mergeSubmittedLots(draft.capitalLots, batch.capitalLots, states).lots,
   };
 }
 
-export function verifySubmitRecordMerge(merge: typeof submitRecordMerge = submitRecordMerge): number {
+export function verifySubmitRecordMerge(
+  merge: (draft: TaxReturnInput, incoming: Record<string, readonly unknown[]>) => RecordLists = submitRecordMerge,
+): number {
   const covered = new Set<RecordKind>();
   for (const spec of Object.values(CONSERVATION_REGISTRY)) {
     const { kind, recordKind } = spec;
