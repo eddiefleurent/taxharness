@@ -1226,7 +1226,7 @@ jobs:
   formal-mutation-oracles:
     name: Certify mutation Z3 oracles
     needs: [last-passed, formal-verify]
-    if: github.event_name != 'pull_request' && needs.last-passed.outputs.skip != 'true'
+    if: ${{ !cancelled() && github.event_name != 'pull_request' && needs.last-passed.result == 'success' && needs.last-passed.outputs.skip != 'true' }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 20
     permissions:
