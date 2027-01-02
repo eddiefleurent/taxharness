@@ -255,6 +255,86 @@ describe("MCP plainMessage blocker prompts", () => {
     const unmapped = enriched.find((entry) => entry.code === "UNMAPPED_SYNTHETIC_CODE");
     expect(unmapped?.message).toBe(technical);
     expect(Object.hasOwn(unmapped ?? {}, "plainMessage")).toBe(false);
+
+    const ftcPrompt = plainMessageFor(
+      "DEPENDENT_CREDIT_SPECIAL_SITUATIONS",
+      "A foreign tax credit above the direct-credit limit requires manual review of Schedule 8812.",
+    );
+    expect(ftcPrompt).toMatch(/foreign tax credit/i);
+    expect(ftcPrompt).not.toMatch(/custody/i);
+    expect(plainMessageFor("DEPENDENT_CREDIT_SPECIAL_SITUATIONS")).toMatch(/Puerto Rico.*foreign earned.*American Samoa/i);
+    expect(plainMessageFor("DEPENDENT_CREDIT_TAXPAYER_TIN")).toMatch(/valid for work.*another taxpayer ID.*do not share/i);
+    expect(plainMessageFor("W2_CODE_W_HSA_COVERAGE_MISSING")).toMatch(/self-only or family.*months.*eligible/i);
+    expect(plainMessageFor("W2_CODE_W_HSA_COVERAGE_MISSING")).not.toMatch(/medical expenses/i);
+    expect(plainMessageFor("FORM_1099SA_QUALIFIED_EXPENSES_UNCONFIRMED")).toMatch(/qualified medical expenses.*rolled over/i);
+    expect(plainMessageFor("MULTI_STATE_APPORTIONMENT_UNSUPPORTED")).toMatch(/full-year, part-year, or nonresident/i);
+    expect(plainMessageFor("MULTI_STATE_APPORTIONMENT_UNSUPPORTED")).not.toMatch(/W-2s cover more than one state/i);
+  });
+
+  it("uses context-specific plainMessage prompts for real diagnostic paths", () => {
+    const depExclusions = parseToolJson<{ blockingReasons: Blocker[] }>(
+      dispatchToolCall("taxharness_calculate", {
+        input: {
+          taxYear: 2025,
+          filingStatus: "single",
+          state: "none",
+          roundingMode: "wholeDollar",
+          federalDependentCredits: {
+            primaryTin: "work_ssn",
+            dependents: [{ qualifyingChildUnder17: false, meetsCitizenshipRequirement: true, tin: "work_ssn" }],
+          },
+        },
+      }),
+    );
+    const exclBlocker = depExclusions.blockingReasons.find((b) => b.code === "DEPENDENT_CREDIT_SPECIAL_SITUATIONS");
+    expect(exclBlocker?.plainMessage).toMatch(/Puerto Rico/i);
+    expect(exclBlocker?.plainMessage).not.toMatch(/custody/i);
+
+    const depFtc = parseToolJson<{ blockingReasons: Blocker[] }>(
+      dispatchToolCall("taxharness_calculate", {
+        input: {
+          taxYear: 2025,
+          filingStatus: "single",
+          state: "none",
+          roundingMode: "wholeDollar",
+          form1099Divs: [{ id: "d1", payer: "Fund", box1aOrdinaryDividendsCents: 100_000, box7ForeignTaxPaidCents: 50_000 }],
+          federalDependentCredits: {
+            primaryTin: "work_ssn",
+            dependents: [{ qualifyingChildUnder17: false, meetsCitizenshipRequirement: true, tin: "work_ssn" }],
+            specialSituations: false,
+          },
+        },
+      }),
+    );
+    const ftcBlocker = depFtc.blockingReasons.find((b) => b.code === "DEPENDENT_CREDIT_SPECIAL_SITUATIONS");
+    expect(ftcBlocker?.plainMessage).toMatch(/foreign tax credit/i);
+
+    const singleStatePartYear = parseToolJson<{ blockingReasons: Blocker[] }>(
+      dispatchToolCall("taxharness_calculate", {
+        input: {
+          taxYear: 2025,
+          filingStatus: "single",
+          roundingMode: "wholeDollar",
+          federalDependentCredits: { dependents: [] },
+          partYearStates: [{ state: "NC", residency: "part_year" }],
+          w2s: [
+            {
+              id: "w1",
+              owner: "primary",
+              employer: "NC Co",
+              state: "NC",
+              box1WagesCents: 5_000_000,
+              box2FedWithheldCents: 500_000,
+              box16StateWagesCents: 5_000_000,
+              box17StateWithheldCents: 200_000,
+            },
+          ],
+        },
+      }),
+    );
+    const stateBlocker = singleStatePartYear.blockingReasons.find((b) => b.code === "MULTI_STATE_APPORTIONMENT_UNSUPPORTED");
+    expect(stateBlocker?.plainMessage).toMatch(/full-year, part-year, or nonresident/i);
+    expect(stateBlocker?.plainMessage).not.toMatch(/more than one state/i);
   });
 
   it("attaches plainMessage in validate, calculate, filing_plan, and pending extraction review outputs", () => {

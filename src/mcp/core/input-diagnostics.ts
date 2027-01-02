@@ -98,7 +98,7 @@ export function attachBlockerFieldPaths(
 ): BlockingReason[] {
   return items.map((item) => {
     const fieldPath = BLOCKER_FIELD_PATHS.get(item.code) ?? warningPaths?.get(item.code) ?? fieldPathFor(item.code);
-    const plainMessage = plainMessageFor(item.code);
+    const plainMessage = plainMessageFor(item.code, item.message);
     return { ...item, ...(plainMessage ? { plainMessage } : {}), ...(fieldPath ? { fieldPath } : {}) };
   });
 }

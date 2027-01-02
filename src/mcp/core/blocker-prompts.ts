@@ -2,11 +2,11 @@ const BLOCKER_PLAIN_MESSAGES: ReadonlyMap<string, string> = new Map([
   ["DEPENDENT_CREDIT_DEPENDENT_ROSTER", "Could you share who you plan to claim as dependents this year, or confirm you have none?"],
   [
     "DEPENDENT_CREDIT_SPECIAL_SITUATIONS",
-    "Did any dependent live with you under a special arrangement, such as split custody, divorce, or multiple supporters?",
+    "Did you exclude any income from Puerto Rico, foreign earned income or housing, or American Samoa? If so, please share each amount; otherwise confirm none apply.",
   ],
   [
     "DEPENDENT_CREDIT_TAXPAYER_TIN",
-    "Does everyone listed on this return (you and any spouse) have a Social Security number or ITIN issued before the filing deadline?",
+    "For each person filing this return, was their ID issued by the filing deadline? Was it a Social Security number valid for work, another taxpayer ID, or neither? Please do not share the number itself.",
   ],
   [
     "DEPENDENT_CREDIT_DEPENDENT_FACTS",
@@ -35,7 +35,7 @@ const BLOCKER_PLAIN_MESSAGES: ReadonlyMap<string, string> = new Map([
   ["MFS_SPOUSE_ITEMIZING_CHECK", "Since you are married filing separately, is your spouse itemizing deductions on their tax return?"],
   [
     "MULTI_STATE_APPORTIONMENT_UNSUPPORTED",
-    "Your W-2s cover more than one state. Which state was your home state, and how many days or how much income belonged to each state?",
+    "For each state on your return, was your residency full-year, part-year, or nonresident, and how much income (or what share of income) belongs to each state?",
   ],
   [
     "CENTS_ESTIMATE",
@@ -49,7 +49,7 @@ const BLOCKER_PLAIN_MESSAGES: ReadonlyMap<string, string> = new Map([
   ["W2_STATE_MISSING", "One of your W-2s lists state tax withholding without naming the state. Which state was that tax withheld for?"],
   [
     "W2_CODE_W_HSA_COVERAGE_MISSING",
-    "Your W-2 shows HSA contributions in Box 12 code W. Did you have self-only or family high-deductible health coverage, and how much did you spend on qualified medical expenses?",
+    "Your W-2 shows HSA contributions in Box 12 code W. For the person named on that W-2, was the coverage self-only or family, and how many months were they eligible to contribute?",
   ],
   ["FORM_1099_STATE_MISSING", "One of your 1099 forms shows state tax withholding without naming the state. Which state should it go to?"],
   [
@@ -66,7 +66,7 @@ const BLOCKER_PLAIN_MESSAGES: ReadonlyMap<string, string> = new Map([
   ],
   [
     "FORM_1099SA_QUALIFIED_EXPENSES_UNCONFIRMED",
-    "You took money out of an HSA (Form 1099-SA). How much of that distribution paid for qualified medical expenses?",
+    "Your Form 1099-SA reports an HSA distribution. How much paid for qualified medical expenses, and how much was rolled over into another HSA?",
   ],
   [
     "FORM_1095_A_COVERAGE_REVIEW",
@@ -121,6 +121,9 @@ const BLOCKER_PLAIN_MESSAGES: ReadonlyMap<string, string> = new Map([
   ["VA_RESIDENCY_DAYS_REQUIRED", "How many days did you live in Virginia this year so we can calculate your Virginia return accurately?"],
 ]);
 
-export function plainMessageFor(code: string): string | undefined {
+export function plainMessageFor(code: string, message?: string): string | undefined {
+  if (code === "DEPENDENT_CREDIT_SPECIAL_SITUATIONS" && message?.toLowerCase().includes("foreign tax credit")) {
+    return "Your foreign tax credit is above the direct-credit limit, so your dependent credits need a manual check before filing.";
+  }
   return BLOCKER_PLAIN_MESSAGES.get(code);
 }
