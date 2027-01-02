@@ -4,18 +4,12 @@ import type { TaxCalculationResult } from "../../tax/engine.js";
 import { computeFlatTaxCents, type StateReturnResult } from "../../tax/states/client.js";
 import type { FormFieldValues } from "../field-format.js";
 import { mnM1NrLine28Cents } from "./pynr-wi-mn-ut-field-maps.js";
-import {
-  apportionmentRatioOf,
-  otherStateCreditCentsOf,
-  ptetAddbackCentsOf,
-  stateLineCents,
-  wholeDollarDigits,
-} from "./state-field-map-kit.js";
+import { apportionmentRatioOf, otherStateCreditCentsOf, stateLineCents, wholeDollarDigits } from "./state-field-map-kit.js";
 import { ptetCreditExportAmounts } from "./state-ptet-export.js";
 import { mnRefundableCreditsCents } from "./state-schedule-attachments.js";
 import { mapUtTc40Fields } from "./ut-ia-ks-field-maps.js";
 import { UT_RATES, UT_TC40_FIELDS, utTc40CreditCents } from "./ut-tc40-fields.js";
-import { MN_M1_FIELDS, mapMnM1Fields, mnDependentExemptionCents } from "./wi-mn-field-maps.js";
+import { MN_M1_FIELDS, mapMnM1Fields, mnDependentExemptionCents, mnM1AdditionsCents } from "./wi-mn-field-maps.js";
 
 const w = wholeDollarDigits;
 const lineOf = (s: StateReturnResult, n: string): number => stateLineCents(s, n) ?? 0;
@@ -31,7 +25,7 @@ export function mapMnM1FieldsPyNr(
   const F = MN_M1_FIELDS;
   const ratio = apportionmentRatioOf(s, residency);
   const fedAgi = r.federal.agiCents;
-  const additions = sumSafeCents([lineOf(s, "M1M-1"), ptetAddbackCentsOf(s)]);
+  const additions = mnM1AdditionsCents(s);
   const afterAdditions = sumSafeCents([fedAgi, additions]);
   const worldwide = stateLineCents(s, "M1NR 26") ?? Math.max(0, afterAdditions);
   const depExemption = mnDependentExemptionCents(input, fedAgi);

@@ -14,7 +14,7 @@ import {
   mnRentersCreditBracket,
   mnRentersHouseholdIncomeCents,
 } from "../mn-tables.js";
-import { preObbbaForm2441EligibleExpensesCents } from "../pre-obbba-dependent-care.js";
+import { preObbbaDependentCareAdditionCents, preObbbaForm2441EligibleExpensesCents } from "../pre-obbba-dependent-care.js";
 import type { StateFederalContext } from "../types.js";
 
 type ApplyRate = (cents: number, num: bigint, den: bigint) => number;
@@ -137,16 +137,17 @@ export function mnDependentCareCreditCents(input: TaxReturnInput, federal: State
   const qualifyingPersons = input.dependentCareQualifyingPersons ?? qualifyingChildUnder17Count(input);
   const mfsBarred = MN_MFS_LIMIT[input.filingStatus] && input.dependentCareMfsException !== true;
   if (mfsBarred || qualifyingPersons <= 0) return 0;
+  const preObbbaAgiCents = sumSafeCents([agiCents, preObbbaDependentCareAdditionCents(input, federal, math)]);
   const creditCents =
     input.taxYear >= 2026
       ? math.applyRationalRate(
           preObbbaForm2441EligibleExpensesCents(input, federal, math),
-          BigInt(computeForm2441RatePercent(agiCents, taxParamsFor(2025, input.filingStatus).federal.form2441[input.filingStatus])),
+          BigInt(computeForm2441RatePercent(preObbbaAgiCents, taxParamsFor(2025, input.filingStatus).federal.form2441[input.filingStatus])),
           100n,
         )
       : (federal.childAndDependentCareTentativeCreditCents ?? federal.childAndDependentCareCreditCents ?? 0);
   if (creditCents <= 0) return 0;
-  const excessCents = sumSafeCents([agiCents, -d(MN_CDCC_PHASEOUT_START_DOLLARS[input.taxYear])]);
+  const excessCents = sumSafeCents([preObbbaAgiCents, -d(MN_CDCC_PHASEOUT_START_DOLLARS[input.taxYear])]);
   if (excessCents <= 0) return creditCents;
   const reducedMaximumCents = sumSafeCents([Math.min(2, qualifyingPersons) * d(600), -math.applyRationalRate(excessCents, 5n, 100n)]);
   return Math.max(0, Math.min(creditCents, reducedMaximumCents));

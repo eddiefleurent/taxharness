@@ -181,6 +181,7 @@ const AR_RESIDENT_MODULE: StateModule<"AR"> = {
       federal.primaryCapitalGainLossCents ?? 0,
       federal.spouseCapitalGainLossCents ?? 0,
       ar.ltcgExemptionCents,
+      ar.dependentCareAddbackCents,
     );
     const useSplit =
       split !== null &&
@@ -198,12 +199,13 @@ const AR_RESIDENT_MODULE: StateModule<"AR"> = {
       agedSpecialCount;
     const personalCreditCents = PERSONAL_TAX_CREDIT_CENTS * personalCreditCount;
     const additionalQualifiedCreditCents = useSplit ? split.additionalCreditCents : mfjAdditionalCreditCents;
+    const preObbbaCdccAgiCents = sumSafeCents([federal.agiCents, ar.dependentCareAddbackCents]);
     const cdccBaseCents =
       input.taxYear >= 2026
         ? math.applyRationalRate(
             preObbbaForm2441EligibleExpensesCents(input, federal, math),
             BigInt(
-              computeForm2441RatePercent(federal.agiCents, taxParamsFor(2025, input.filingStatus).federal.form2441[input.filingStatus]),
+              computeForm2441RatePercent(preObbbaCdccAgiCents, taxParamsFor(2025, input.filingStatus).federal.form2441[input.filingStatus]),
             ),
             100n,
           )
@@ -219,7 +221,12 @@ const AR_RESIDENT_MODULE: StateModule<"AR"> = {
       ...input.form1099Divs.map((f) => f.exemptInterestDividendsCents),
     ]);
     const nontaxableSsCents = Math.max(0, sumSafeCents([federal.socialSecurityGrossCents ?? 0, -ar.ssSubtractionCents]));
-    const allSourcesIncomeCents = sumSafeCents([federal.totalIncomeCents ?? federal.agiCents, taxExemptInterestCents, nontaxableSsCents]);
+    const allSourcesIncomeCents = sumSafeCents([
+      federal.totalIncomeCents ?? federal.agiCents,
+      ar.dependentCareAddbackCents,
+      taxExemptInterestCents,
+      nontaxableSsCents,
+    ]);
     const lowIncomeCreditCents =
       ar.retirementExemptionCents > 0
         ? 0

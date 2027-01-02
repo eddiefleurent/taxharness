@@ -539,17 +539,9 @@ describe("State child and dependent care provisions with employer benefits (W-2 
         const withExcessFsa = calculateReturn({ ...shared, w2s: buildW2s(box10Dollars) });
         const cappedEquivalent = calculateReturn({
           ...shared,
-          w2s: buildW2s(preObbbaCap),
-          form1099Ints: [
-            {
-              id: "i1",
-              owner: filingStatus === "mfj" ? "joint" : "primary",
-              payer: "Bank",
-              box1InterestCents: d(excessDollars),
-              box3UsTreasuryInterestCents: 0,
-              box4FedWithheldCents: 0,
-              box8TaxExemptInterestCents: 0,
-            },
+          w2s: [
+            w2(state, primaryWagesDollars + excessDollars, { id: "p", owner: "primary", box10DependentCareBenefitsCents: d(preObbbaCap) }),
+            ...(filingStatus === "mfj" ? [w2(state, spouseWagesDollars, { id: "s", owner: "spouse" })] : []),
           ],
         });
         expect(withExcessFsa.invariants).toEqual([]);
