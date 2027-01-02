@@ -215,6 +215,8 @@ export function resolveSupersededSchemaValidationEntries(
   return changed ? { ...current, ingestWarnings: next } : current;
 }
 
+type DetachedSidecarEntry = Omit<IngestWarningEntry, "revision" | "resolvedAtRevision" | "resolvedAtRevisions">;
+
 export function branchSidecarEntries(sidecar: WorkspaceSidecar | null | undefined, loaded: ExtractionReviewBranch): IngestWarningEntry[] {
   const entries = sidecar?.ingestWarnings;
   if (!entries?.length) return [];
@@ -225,6 +227,22 @@ export function branchSidecarEntries(sidecar: WorkspaceSidecar | null | undefine
     if (isResolvedOnBranch(entry, state)) return false;
     return true;
   });
+}
+
+export function detachedBranchSidecarEntries(
+  sidecar: WorkspaceSidecar | null | undefined,
+  loaded: ExtractionReviewBranch,
+): DetachedSidecarEntry[] {
+  return branchSidecarEntries(sidecar, loaded).map(
+    ({ revision: _revision, resolvedAtRevision: _resolvedAtRevision, resolvedAtRevisions: _resolvedAtRevisions, ...entry }) => entry,
+  );
+}
+
+export function inheritedAmendmentSidecarEntries(
+  sidecar: WorkspaceSidecar | null | undefined,
+  loaded: ExtractionReviewBranch,
+): IngestWarningEntry[] {
+  return detachedBranchSidecarEntries(sidecar, loaded).map((entry) => ({ ...entry, revision: 1 }));
 }
 
 export function branchExtractionReviews(sidecar: WorkspaceSidecar | null | undefined, loaded: ExtractionReviewBranch): ExtractionReview[] {
