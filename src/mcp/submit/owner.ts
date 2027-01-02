@@ -70,7 +70,6 @@ export function attributeEngineRow(
   }
   const { owner, uncertain } = resolveIndividualOwner({ recipientName, ownerHint }, hints, filingStatus);
   if (key === "w2s") {
-    if (filingStatus !== "mfj") return { row: { ...row, owner: "primary" } };
     if (uncertain) return { row: { ...row, owner: "primary", ownerUncertain: true } };
     return { row: { ...row, owner } };
   }
