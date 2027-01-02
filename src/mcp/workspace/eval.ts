@@ -6,6 +6,7 @@ import { form1040BalanceLines } from "../../tax/index.js";
 import type { TaxCalculationResult } from "../../tax/results.js";
 import { findDuplicateCollectionIdIssues } from "../../workspace/hub-service.js";
 import { LOCAL_COMPLEXITY_LIMITS } from "../../workspace/local-limits.js";
+import { buildSummaryUsd } from "../core/display-usd.js";
 import { type BlockingReason, findUnknownKeys, mcpReturnWarnings, readinessReport, unknownKeyIssues } from "../core/input-diagnostics.js";
 import { labelsFrom, parseTaxInput } from "../core/parse-input.js";
 import { type ReturnSnapshot, snapshotReturn } from "../core/return-diff.js";
@@ -92,6 +93,7 @@ export function totalsOf(evaluation: WorkspaceEvaluation): Record<string, unknow
   return {
     taxYear: snapshot.taxYear,
     filingStatus: snapshot.filingStatus,
+    ...(evaluation.result ? { summaryUsd: buildSummaryUsd(evaluation.result) } : {}),
     federal: {
       agiCents: snapshot.federal.agiCents,
       taxableIncomeCents: snapshot.federal.taxableIncomeCents,

@@ -82,6 +82,20 @@ export const CALCULATION_OUTPUT_SCHEMA = {
     taxYear: { type: "integer" },
     filingStatus: { type: "string" },
     roundingMode: { type: "string" },
+    summaryUsd: {
+      type: "object",
+      properties: {
+        totalIncome: { type: "string" },
+        agi: { type: "string" },
+        taxableIncome: { type: "string" },
+        federalTax: { type: "string" },
+        federalWithholding: { type: "string" },
+        federalRefund: { type: "string" },
+        federalBalanceDue: { type: "string" },
+        states: ARRAY_SCHEMA,
+      },
+      additionalProperties: false,
+    },
     federal: {
       type: "object",
       properties: { deductionUsed: { type: "string", enum: ["standard", "itemized"] }, form2210: { type: "object" } },
