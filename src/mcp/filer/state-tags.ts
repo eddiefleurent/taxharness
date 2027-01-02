@@ -17,6 +17,11 @@ function replaceTags(base: FieldTags | undefined, remove: readonly string[], add
 }
 
 export const STATE_IDENTITY_TAGS_2026: Readonly<Record<string, FieldTags>> = {
+  ne_1040n_sch3: replaceTags(STATE_IDENTITY_TAGS.ne_1040n_sch3, ["Text1", "Text2", "Text3"], {
+    ssn1_schIII: "ssnA",
+    ssn2_schIII: "ssnB",
+    ssn3_schIII: "ssnC",
+  }),
   md_502: replaceTags(STATE_IDENTITY_TAGS.md_502, ["Enter social security number"], { "Enter your social security number": "ssn" }),
   md_505: replaceTags(STATE_IDENTITY_TAGS.md_505, ["Text Box 3", "Enter last name 1"], {
     "Enter Social Security Number": "ssn",

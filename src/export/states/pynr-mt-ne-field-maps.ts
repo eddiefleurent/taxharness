@@ -4,7 +4,8 @@ import type { TaxCalculationResult } from "../../tax/engine.js";
 import type { StateReturnResult } from "../../tax/states/client.js";
 import type { FormFieldValues } from "../field-format.js";
 import { MT_FORM2_2026_EXTRA_OVERRIDES, mapMtForm2Fields, mtForm2FieldsForYear } from "./mt-form2-field-map.js";
-import { mapNe1040nFields, NE_1040N_FIELDS } from "./ne-ky-in-field-maps.js";
+import { ne1040nFieldsForYear } from "./ne-1040n-field-names.js";
+import { mapNe1040nFields } from "./ne-ky-in-field-maps.js";
 import { mtPyNrLines, nePyNrLines } from "./pynr-mountain-east-lines.js";
 import { apportionmentRatioOf, otherStateCreditCentsOf, stateLineCents, wholeDollarDigits } from "./state-field-map-kit.js";
 import { ptetPaymentExportAmounts } from "./state-ptet-export.js";
@@ -68,6 +69,12 @@ export const NE_1040N_SCH3_FIELDS = {
   eitcProrated12: "12_3",
 } as const;
 
+const ne1040nSch3Fields2026 = { ...NE_1040N_SCH3_FIELDS, ratioNumeratorA: "4_ratio_schIII" } as const;
+
+export function ne1040nSch3FieldsForYear(taxYear?: number) {
+  return taxYear === 2026 ? ne1040nSch3Fields2026 : NE_1040N_SCH3_FIELDS;
+}
+
 export function mapNe1040nFieldsPyNr(
   input: TaxReturnInputDraft,
   s: StateReturnResult,
@@ -75,7 +82,7 @@ export function mapNe1040nFieldsPyNr(
   residency?: StateResidency,
 ): FormFieldValues {
   const base = mapNe1040nFields(input, s, r, residency);
-  const F = NE_1040N_FIELDS;
+  const F = ne1040nFieldsForYear(input.taxYear);
   const fedAgi = r.federal.agiCents;
   const { fullTaxable, deduction, incomeBeforeAdjustments, increasing, decreasing } = nePyNrLines(input, s, r);
   const withholding = sumSafeCents([s.withholdingCents, s.localWithholdingCents ?? 0]);
@@ -130,7 +137,7 @@ export function mapNe1040nSch3Fields(
   r: TaxCalculationResult,
   residency?: StateResidency,
 ): FormFieldValues {
-  const F = NE_1040N_SCH3_FIELDS;
+  const F = ne1040nSch3FieldsForYear(input.taxYear);
   const fedAgi = r.federal.agiCents;
   const ratio = apportionmentRatioOf(s, residency);
   const neSource =
@@ -142,7 +149,7 @@ export function mapNe1040nSch3Fields(
   const worldwideNeAgi = Math.max(0, sumSafeCents([fedAgi, increasing, -decreasing]));
   const { whole, frac5 } = splitRatio5(neSource, worldwideNeAgi);
   const exemptions = 1 + (isJoint(input) ? 1 : 0) + depCount(input);
-  const personalCredit = exemptions * 17_100;
+  const personalCredit = exemptions * (input.taxYear === 2026 ? 17_600 : 17_100);
   const ptet = ptetPaymentExportAmounts(s);
   const fullTaxAfterPersonal = stateLineCents(s, "Full") ?? ptet.prePtetTaxCents;
   const taxBeforePersonal = sumSafeCents([fullTaxAfterPersonal, personalCredit]);

@@ -3,6 +3,7 @@ import type { StateResidency, TaxReturnInputDraft } from "../../tax/core/schemas
 import type { TaxCalculationResult } from "../../tax/engine.js";
 import { computeFlatTaxCents, type StateReturnResult } from "../../tax/states/client.js";
 import type { FormFieldValues } from "../field-format.js";
+import { ne1040nFieldsForYear } from "./ne-1040n-field-names.js";
 import {
   apportionmentRatioOf,
   otherStateCreditCentsOf,
@@ -16,51 +17,7 @@ import {
 } from "./state-field-map-kit.js";
 import { ky740NpCheckboxes, ne1040nRadios } from "./state-radio-maps.js";
 
-export const NE_1040N_FIELDS = {
-  personalExemptionsSelf: "4a",
-  personalExemptionsSpouse: "4b",
-  personalExemptionsDependents: "4c",
-  personalExemptionsTotal: "4",
-  federalAgi: "5",
-  standardDeduction: "6",
-  totalItemized: "7",
-  stateLocalTaxes: "8",
-  neItemized: "9",
-  deduction: "10",
-  incomeBeforeAdjustments: "11",
-  adjustmentsIncreasing: "12",
-  adjustmentsDecreasing: "13",
-  taxableIncome: "14",
-  taxBeforeCredits: "15",
-  otherTaxA: "16a",
-  otherTaxB: "16b",
-  otherTaxTotal: "16c",
-  otherTax: "16",
-  taxBeforePersonalCredit: "17",
-  personalExemptionCredit: "18",
-  otherStateCredit: "19",
-  elderlyDisabledCredit: "20",
-  cdccNonrefundable: "23",
-  totalNonrefundableCredits: "34",
-  taxAfterCredits: "35",
-  withholdingW2: "36",
-  withholdingOther: "37",
-  withholdingK1n: "38",
-  ptetCredit: "39",
-  estimatedPayments: "40",
-  cdccRefundable: "42",
-  eitcRefundable: "44",
-  totalPayments: "53",
-  actualTaxPaid: "55",
-  penalty: "56",
-  totalTaxPenalty: "57",
-  useTax: "58",
-  amountOwed: "59",
-  overpayment: "60",
-  appliedNextYear: "61",
-  donations: "62",
-  refund: "63",
-} as const;
+export { NE_1040N_FIELDS } from "./ne-1040n-field-names.js";
 
 export const KY_740NP_FIELDS = {
   percentage7: "740NPLine7(1)",
@@ -139,7 +96,7 @@ export function mapNe1040nFields(
   r: TaxCalculationResult,
   residency?: StateResidency,
 ): FormFieldValues {
-  const F = NE_1040N_FIELDS;
+  const F = ne1040nFieldsForYear(input.taxYear);
   const fedAgi = stateLineCents(s, "1") ?? r.federal.agiCents;
   const deduction = lineOf(s, "3");
   const isItemized = s.lines.find((row) => row.line === "3")?.label.includes("itemized") ?? false;

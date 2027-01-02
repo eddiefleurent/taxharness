@@ -12,7 +12,8 @@
     "MT": { "fullYear": "Form 2", "partYear": "Form 2 (Schedule II)", "nonresident": "Form 2 (Schedule II)" },
     "AR": { "fullYear": "AR1000F", "partYear": "AR1000NR", "nonresident": "AR1000NR" },
     "GA": { "fullYear": "Form 500", "partYear": "Form 500 (Schedule 3)", "nonresident": "Form 500 (Schedule 3)" },
-    "OH": { "fullYear": "IT 1040", "partYear": "IT 1040 + Schedule IT NRC", "nonresident": "IT 1040 + Schedule IT NRC" }
+    "OH": { "fullYear": "IT 1040", "partYear": "IT 1040 + Schedule IT NRC", "nonresident": "IT 1040 + Schedule IT NRC" },
+    "NE": { "fullYear": "1040N", "partYear": "1040N + Schedule III", "nonresident": "1040N + Schedule III" }
   },
   "federal": {
     "core": {
@@ -103,7 +104,9 @@
       "ar_ar1000nr": "AR",
       "ga_500": "GA",
       "oh_it1040": "OH",
-      "oh_itnrc": "OH"
+      "oh_itnrc": "OH",
+      "ne_1040n": "NE",
+      "ne_1040n_sch3": "NE"
     },
     "creditSchedules": {},
     "amendment": {
@@ -123,7 +126,8 @@
         "mt_form2",
         "ar_ar1000f",
         "ga_500",
-        "oh_it1040"
+        "oh_it1040",
+        "ne_1040n"
       ],
       "residency": [
         "nj_1040",
@@ -142,7 +146,9 @@
         "ar_ar1000nr",
         "ga_500",
         "oh_it1040",
-        "oh_itnrc"
+        "oh_itnrc",
+        "ne_1040n",
+        "ne_1040n_sch3"
       ]
     }
   },
@@ -713,6 +719,20 @@
       "category": "state_official",
       "url": "https://forms.tax.ohio.gov/forms/ohio_individual/individual/2026/itnrc-fi.pdf",
       "sha256": "0e1e0ac26495d4faa2c3222575e7e4ff93c390166e23a3d3ca951080ea219beb"
+    },
+    "ne_1040n": {
+      "file": "states/ne_1040n.pdf",
+      "jurisdiction": "NE",
+      "category": "state_official",
+      "url": "https://revenue.nebraska.gov/sites/default/files/doc/tax-forms/2026/f_1040n.pdf",
+      "sha256": "eb3b5a314d6acbcac2355cf16bbc21e097e8d186997709ba238f60e86dbbeda4"
+    },
+    "ne_1040n_sch3": {
+      "file": "states/ne_1040n_sch3.pdf",
+      "jurisdiction": "NE",
+      "category": "state_official",
+      "url": "https://revenue.nebraska.gov/sites/default/files/doc/tax-forms/2026/f_1040n_schs.pdf",
+      "sha256": "eeaec4a4a380a362d45dcd2dc7a51b2d49affdb0dd0ca9149c951f1a27bb133c"
     }
   }
 }
