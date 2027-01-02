@@ -220,18 +220,31 @@ describe("Filing Plan Form 1098 and non-itemizer charity parity properties", () 
         const sheetScheduleOneA = sheet.find((row) => row.form === "Form 1040" && row.line.includes("(Sch 1-A)"))?.amountCents ?? 0;
 
         const planCharity = findItemCents(deductions?.items, "Non-itemizer charitable deduction (Form 1040 Line 12f)");
-        const planScheduleOneA = findItemCents(deductions?.items, "Schedule 1-A additional deductions");
+        const planTips = findItemCents(deductions?.items, "Schedule 1-A Part II qualified tips deduction");
+        const planOvertime = findItemCents(deductions?.items, "Schedule 1-A Part III qualified overtime deduction");
+        const planAuto = findItemCents(deductions?.items, "Schedule 1-A Part IV qualified auto loan interest deduction");
+        const planSenior = findItemCents(deductions?.items, "Schedule 1-A Part V senior deduction (age 65+)");
+        const planLumpSum = findItemCents(deductions?.items, "Schedule 1-A additional deductions");
+        const o = result.federal.obbbDeductions;
+
+        expect(planLumpSum).toBeUndefined();
+        expect(planTips).toBe((o?.tipsDeductionCents ?? 0) > 0 ? o?.tipsDeductionCents : undefined);
+        expect(planOvertime).toBe((o?.overtimeDeductionCents ?? 0) > 0 ? o?.overtimeDeductionCents : undefined);
+        expect(planAuto).toBe((o?.autoLoanInterestDeductionCents ?? 0) > 0 ? o?.autoLoanInterestDeductionCents : undefined);
+        expect(planSenior).toBe((o?.seniorDeductionCents ?? 0) > 0 ? o?.seniorDeductionCents : undefined);
+
+        const planScheduleOneASum = (planTips ?? 0) + (planOvertime ?? 0) + (planAuto ?? 0) + (planSenior ?? 0);
 
         if (taxYear === 2025) {
           expect(planCharity).toBeUndefined();
           expect(sheetCharity).toBe(0);
-          expect(planScheduleOneA).toBe(sheetScheduleOneA > 0 ? sheetScheduleOneA : undefined);
+          expect(planScheduleOneASum).toBe(sheetScheduleOneA);
         } else {
           expect(planCharity).toBe(sheetCharity > 0 ? sheetCharity : undefined);
-          expect(planScheduleOneA).toBe(sheetScheduleOneA > 0 ? sheetScheduleOneA : undefined);
+          expect(planScheduleOneASum).toBe(sheetScheduleOneA);
         }
 
-        const totalDisplayedObbb = (planCharity ?? 0) + (planScheduleOneA ?? 0);
+        const totalDisplayedObbb = (planCharity ?? 0) + planScheduleOneASum;
         expect(totalDisplayedObbb).toBe(result.federal.obbbDeductionsCents);
         expect(plan.expectedTotals.federal.obbbDeductionsCents ?? 0).toBe(result.federal.obbbDeductionsCents);
 
