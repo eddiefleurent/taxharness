@@ -59,7 +59,7 @@ Let the user choose their preferred path before transferring numbers.
 
 ### Mode B: Local Paper Filing Packet (Local Stdio MCP Only, Tax Year 2025)
 
-Requires official 2025 PDF templates downloaded once via `make fetch-forms` (`63` federal templates and `77` official state templates across 38 jurisdictions — 37 states + DC — plus `2` credit schedules and `13` full-year state amendments). Tax year 2026 exports transfer sheets and worksheets until official 2026 AcroForms are verified.
+Requires official 2025 PDF templates downloaded once via `make fetch-forms` (`64` federal templates and `77` official state templates across 38 jurisdictions — 37 states + DC — plus `2` credit schedules and `13` full-year state amendments). Tax year 2026 exports transfer sheets and worksheets until official 2026 AcroForms are verified.
 
 1. Call `taxharness_filing_packet` with `{ input, outputDir }` (or `{ workspace, outputDir }`) using an explicit absolute path in the user's home directory (for example `~/taxharness-2025-packet`, expanded to `/home/<you>/taxharness-2025-packet` or `/Users/<you>/taxharness-2025-packet`):
    - `00-cover-checklist.pdf` (**DO NOT MAIL TO IRS** — transfer summary, attachment checklist, IRS mailing addresses, and IRS Direct Pay URL)
