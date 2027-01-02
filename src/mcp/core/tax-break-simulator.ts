@@ -3,7 +3,7 @@ import type { StateCode, TaxReturnInput, TaxReturnInputDraft } from "../../tax/c
 import { calculateReturn } from "../../tax/engine.js";
 import { form1040BalanceLines } from "../../tax/index.js";
 import type { TaxCalculationResult } from "../../tax/results.js";
-import { deriveTaxBreakPatchHint, type TaxBreakPatchHint } from "./tax-break-shapes.js";
+import { deriveTaxBreakPatchHint, type TaxBreakPatchHint, type TaxBreakPatchHintContext } from "./tax-break-shapes.js";
 
 export type ProbePatch = (draft: TaxReturnInputDraft) => void;
 
@@ -14,6 +14,7 @@ interface SimulatedBreakSpec {
   question: string;
   inputField: string;
   patch: ProbePatch;
+  hintContext?: TaxBreakPatchHintContext;
 }
 
 export interface EligibleTaxBreak {
@@ -72,7 +73,7 @@ export function evaluateTaxBreakCandidate(
   const benefitCents = simulateTaxBreakBenefitCents(input, baseline, spec.patch, spec.scope);
   if (benefitCents <= 0) return null;
   const isJoint = input.filingStatus === "mfj" && input.qualifyingSurvivingSpouse !== true;
-  const patchHint = deriveTaxBreakPatchHint(spec.inputField, isJoint);
+  const patchHint = deriveTaxBreakPatchHint(spec.inputField, isJoint, spec.hintContext);
   return {
     id: spec.id,
     title: spec.title,

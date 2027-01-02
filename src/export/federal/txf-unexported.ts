@@ -4,6 +4,7 @@ import { formatUsd, sumSafeCents } from "../../tax/core/money.js";
 import { taxParamsFor } from "../../tax/core/params.js";
 import type { Form1099Sa, TaxReturnInput } from "../../tax/core/schemas.js";
 import type { TaxCalculationResult } from "../../tax/results.js";
+import { collectUnexportedStateWithholding, type TxfUnexportedStateWithholdingItemKey } from "./txf-unexported-state-withholding.js";
 
 type TxfUnexportedItemKey =
   | "form-w2g"
@@ -18,7 +19,7 @@ type TxfUnexportedItemKey =
   | "educator-expenses"
   | "manual-student-loan-interest"
   | "form-1099-b-backup-withholding"
-  | "form-1099-nec-state-withholding";
+  | TxfUnexportedStateWithholdingItemKey;
 
 export interface TxfUnexportedDescriptor {
   key: TxfUnexportedItemKey;
@@ -328,28 +329,11 @@ export function buildTxfUnexportedManifest(input: TaxReturnInput, result?: TaxCa
     });
   }
 
-  const includedNecs = byOwner(input.form1099Necs);
-  const necsWithState = includedNecs.filter(
-    (f) => (f.stateWithheldCents ?? 0) > 0 || (f.additionalStates ?? []).some((r) => r.withheldCents > 0),
-  );
-  const necStateWithheld = sumSafeCents(
-    includedNecs.flatMap((f) => [f.stateWithheldCents ?? 0, ...(f.additionalStates ?? []).map((r) => r.withheldCents)]),
-  );
-  if (necStateWithheld > 0) {
-    items.push({
-      key: "form-1099-nec-state-withholding",
-      title: `1099-NEC state tax withholding (${formatUsd(necStateWithheld)})`,
-      notice: `1099-NEC Box 5 state tax withholding (${formatUsd(necStateWithheld)}) is not supported by TXF V042; enter 1099-NEC state withholding manually in desktop tax software.`,
-      stepBody: `Enter 1099-NEC state tax withholding (${formatUsd(necStateWithheld)}) manually on the 1099-NEC / state withholding screen.`,
-      amountCents: necStateWithheld,
-      fedWithheldCents: 0,
-      stateWithheldCents: necStateWithheld,
-      adjustmentDeductionCents: 0,
-    });
-  }
+  const stateWithholding = collectUnexportedStateWithholding(input, includesSpouse);
+  items.push(...stateWithholding.items);
 
   const totalUnexportedFedWithheldCents = sumSafeCents([w2gFed, kFed, lotFedWithheld]);
-  const totalUnexportedStateWithheldCents = sumSafeCents([w2gState, kState, necStateWithheld]);
+  const totalUnexportedStateWithheldCents = sumSafeCents([w2gState, kState, stateWithholding.totalStateWithheldCents]);
   const totalUnexportedAdjustmentsDeductionCents = sumSafeCents([seHealthDedCents, seRetDedCents, iraDedCents, edDedCents]);
 
   return {
@@ -383,7 +367,7 @@ export function buildTxfUnexportedManifest(input: TaxReturnInput, result?: TaxCa
     educatorExpenses: { active: edActive, inputCents: edInputCents, deductionCents: edDedCents },
     manualStudentLoanInterest: { active: manualSliActive, inputCents: manualSliInputCents, form1098ECents, deductionCents: sliDedCents },
     capitalLotBackupWithholding: { count: lotsWithFed.length, fedWithheldCents: lotFedWithheld },
-    form1099NecStateWithholding: { count: necsWithState.length, stateWithheldCents: necStateWithheld },
+    form1099NecStateWithholding: stateWithholding.form1099NecStateWithholding,
     totalUnexportedFedWithheldCents,
     totalUnexportedStateWithheldCents,
     totalUnexportedAdjustmentsDeductionCents,
