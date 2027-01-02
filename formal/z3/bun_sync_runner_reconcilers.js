@@ -1,12 +1,12 @@
 import { printedInterval, signedIntervalSumContainsZero } from "../../src/ai/native-pdf/native-pdf-crossfoot.ts";
 import { crossfootBoxes } from "../../src/pipeline/crossfoot.ts";
-import { dedupeExtractedRecords, form1099RDedupKey } from "../../src/pipeline/dedupe.ts";
+import { dedupeExtractedRecords, form1099DivDedupKey, form1099IntDedupKey, form1099RDedupKey } from "../../src/pipeline/dedupe.ts";
 import { dedupeBy, form1098EDedupKey } from "../../src/pipeline/dedupe-info-returns.ts";
 import { reconcileVerifiedExtractedLots } from "../../src/pipeline/dedupe-lots.ts";
 import { buildCapitalLotContext } from "../../src/tax/capital-lot-context.ts";
 import { makeLineMath } from "../../src/tax/core/line-math.ts";
 import { sumSafeCents } from "../../src/tax/core/money.ts";
-import { Form1098ESchema, Form1099RSchema, ScheduleEPropertyInputSchema, TaxReturnInputSchema } from "../../src/tax/core/schemas.ts";
+import { Form1098ESchema, Form1099DivSchema, Form1099IntSchema, Form1099RSchema, ScheduleEPropertyInputSchema, TaxReturnInputSchema } from "../../src/tax/core/schemas.ts";
 import { assignWalletBasis, isMissingBasisDisposal } from "../../src/tax/crypto-1099da-lots.ts";
 import { disabilityPensionEarnedIncomeCents, disabilityPensionReview } from "../../src/tax/disability-retirement.ts";
 import { fixedEquityLot, reconcileEquityComp } from "../../src/tax/equity-comp-reconciler.ts";
@@ -474,6 +474,63 @@ export function runReconcilers(extraForms) {
       return {
         dedupKeyEq: form1099RDedupKey(a) === form1099RDedupKey(b),
         kept: res.form1099Rs.length,
+        dropped: res.duplicatesDropped,
+      };
+    }
+    if (c.kind === "1099int_pair") {
+      const a = Form1099IntSchema.parse({
+        id: "int-a",
+        payer: "Muni Bank",
+        box1InterestCents: 0,
+        box8TaxExemptInterestCents: 100_000,
+        bondIssuerState: "CA",
+        ...(c.stateAPresent ? { state: "CA", box17StateWithholdingCents: 5_000 } : {}),
+      });
+      const b = Form1099IntSchema.parse({
+        ...a,
+        id: "int-b",
+        ...(c.fedBaseEq ? {} : { box8TaxExemptInterestCents: 200_000 }),
+        bondIssuerState: c.bondIssuerStateEq ? "ca" : "NY",
+        state: c.stateBPresent ? (c.stateEq && c.stateAPresent ? "CA" : "NY") : undefined,
+        box17StateWithholdingCents: c.stateBPresent ? (c.stateEq && c.stateAPresent ? 5_000 : 12_000) : 0,
+      });
+      const docIds = new WeakMap();
+      docIds.set(a, "doc-1");
+      docIds.set(b, c.sameDoc ? "doc-1" : "doc-2");
+      const res = dedupeExtractedRecords({ w2s: [], form1099Ints: [a, b], form1099Divs: [] }, undefined, undefined, undefined, docIds);
+      return {
+        dedupKeyEq: form1099IntDedupKey(a) === form1099IntDedupKey(b),
+        kept: res.form1099Ints.length,
+        dropped: res.duplicatesDropped,
+      };
+    }
+    if (c.kind === "1099div_pair") {
+      const a = Form1099DivSchema.parse({
+        id: "div-a",
+        payer: "Vanguard",
+        box1aOrdinaryDividendsCents: 200_000,
+        exemptInterestDividendsCents: 50_000,
+        usTreasuryDividendCents: 100_000,
+        ...(c.stateAPresent ? { state: "CA", box16StateWithholdingCents: 5_000 } : {}),
+      });
+      const b = Form1099DivSchema.parse({
+        ...a,
+        id: "div-b",
+        ...(c.fedBaseEq ? {} : { box1aOrdinaryDividendsCents: 300_000 }),
+        ...(c.inStateExemptEq ? {} : { inStateExemptInterestDividendsCents: 0 }),
+        ...(c.usTerritoryExemptEq ? {} : { usTerritoryExemptInterestDividendsCents: 0 }),
+        ...(c.inStateMuniPctEq ? {} : { inStateMuniAssetPercent: 0 }),
+        ...(c.usTreasuryPctEq ? {} : { usTreasuryFundAssetPercent: 0 }),
+        state: c.stateBPresent ? (c.stateEq && c.stateAPresent ? "CA" : "NY") : undefined,
+        box16StateWithholdingCents: c.stateBPresent ? (c.stateEq && c.stateAPresent ? 5_000 : 12_000) : 0,
+      });
+      const docIds = new WeakMap();
+      docIds.set(a, "doc-1");
+      docIds.set(b, c.sameDoc ? "doc-1" : "doc-2");
+      const res = dedupeExtractedRecords({ w2s: [], form1099Ints: [], form1099Divs: [a, b] }, undefined, undefined, undefined, docIds);
+      return {
+        dedupKeyEq: form1099DivDedupKey(a) === form1099DivDedupKey(b),
+        kept: res.form1099Divs.length,
         dropped: res.duplicatesDropped,
       };
     }
