@@ -1,3 +1,4 @@
+import { canonicalFederalLineKey } from "../../tax/core/index.js";
 import type { TaxReturnInput } from "../../tax/core/schemas.js";
 import { buildReturnProvenance, calculateReturn, type LineProvenance, type ReturnProvenance } from "../../tax/engine.js";
 import {
@@ -37,13 +38,16 @@ export function compute(
 }
 
 function provenanceLines(provenance: ReturnProvenance): LineAmount[] {
-  const toAmount = (scope: string) => (line: LineProvenance) => ({
-    scope,
-    form: line.form,
-    line: line.line,
-    label: line.label,
-    amountCents: line.amountCents,
-  });
+  const toAmount =
+    (scope: string) =>
+    (line: LineProvenance): LineAmount => ({
+      scope,
+      form: line.form,
+      line: line.line,
+      label: line.label,
+      amountCents: line.amountCents,
+      ...(scope === "federal" ? { canonicalLine: canonicalFederalLineKey(provenance.taxYear, line.form, line.line) } : {}),
+    });
   return [
     ...provenance.federal.map(toAmount("federal")),
     ...Object.entries(provenance.states).flatMap(([code, lines]) => lines.map(toAmount(code))),
