@@ -120,7 +120,10 @@ export const MA_STATE_MODULE: StateModule<"MA"> = {
     const scheduleACharityCents =
       input.taxYear >= 2026 && input.scheduleA
         ? cappedCharitableDeductionCents(
-            input.scheduleA,
+            {
+              ...input.scheduleA,
+              charitableCashCents: federal.scheduleA?.enteredCharitableCashCents ?? input.scheduleA.charitableCashCents,
+            },
             federal.agiCents,
             0,
             taxParamsFor(input.taxYear, input.filingStatus, isQss(input)),

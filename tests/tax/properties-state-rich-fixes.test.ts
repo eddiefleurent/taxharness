@@ -85,3 +85,47 @@ it("allows Massachusetts 2026 charitable gifts without the federal floor", () =>
     },
   });
 });
+
+it("does not deduct excluded IRA QCDs again as 2026 Massachusetts Schedule A cash gifts", () => {
+  runProperty({
+    name: "MA 2026 Schedule A QCD exclusion",
+    runs: 24,
+    baseSeed: 0x26408,
+    generate: (rng) => ({ qcd: rng.int(1, 15_000) * 100, gift: rng.int(1, 5_000) * 100 }),
+    check: ({ qcd, gift }) => {
+      const draft: TaxReturnInputDraft = {
+        taxYear: 2026,
+        filingStatus: "single",
+        state: "MA",
+        primaryAge: 75,
+        w2s: wages(75_000),
+        form1099Rs: [
+          {
+            id: "ira",
+            payer: "Custodian",
+            owner: "primary",
+            box1GrossDistributionCents: 2_000_000,
+            box2aTaxableAmountCents: 2_000_000,
+            box4FedWithheldCents: 0,
+            box7DistributionCode: "7",
+            iraSepSimple: true,
+          },
+        ],
+        qcd: { primary: { distributionCents: qcd } },
+      };
+      const combined = calculateReturn({ ...draft, scheduleA: { charitableCashCents: qcd + gift } });
+      expect(combined.federal.individualBreaks?.qcd?.excludedQcdCents).toBe(qcd);
+      expect(combined.state.maCharitableDeductionAllowedCents).toBe(gift);
+      const separate = calculateReturn({
+        ...draft,
+        qcd: { ...draft.qcd, charitableCashIncludesQcd: false },
+        scheduleA: { charitableCashCents: gift },
+      });
+      expect(separate.state.maCharitableDeductionAllowedCents).toBe(gift);
+      expect(separate.state.totalTaxCents).toBe(combined.state.totalTaxCents);
+      const onlyQcd = calculateReturn({ ...draft, scheduleA: { charitableCashCents: qcd } });
+      expect(onlyQcd.state.maCharitableDeductionAllowedCents ?? 0).toBe(0);
+      expect(onlyQcd.state.totalTaxCents - combined.state.totalTaxCents).toBe(gift / 20);
+    },
+  });
+});
