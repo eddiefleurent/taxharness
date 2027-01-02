@@ -533,6 +533,7 @@ describe("Unified tax-year AcroForm pipeline registry", () => {
           const extracted = await acroformToFiledPacket(filled.pdf, { taxYear: 2026 });
           expect(extracted.ok).toBe(true);
           if (!extracted.ok) return;
+          expect(extracted.packet.schedule2Layout).toBe("ty2026");
 
           const got = lineMap(extracted.packet.lines);
           const round = (cents: number) => roundToWholeDollarsCents(cents);

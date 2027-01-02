@@ -376,7 +376,7 @@ export async function acroformToFiledPacket(bytes: Uint8Array, options?: AcroFor
   const lines = packed.length > 0 ? packed : await extractStandaloneAsync(found, title, federalSources, taxYear);
   if (signal?.aborted) return { ok: false, error: "invalid_or_encrypted_pdf" };
   if (lines.length === 0) return { ok: false, error: "no_recognized_fields" };
-  const parsed = FiledPacketSchema.safeParse({ taxYear, lines });
+  const parsed = FiledPacketSchema.safeParse({ taxYear, lines, ...(taxYear >= 2026 ? { schedule2Layout: "ty2026" } : {}) });
   if (!parsed.success) return { ok: false, error: "no_recognized_fields" };
   const forms = new Set(lines.map((line) => line.state ?? line.form));
   const skippedFieldCount = [...found.text.keys()].filter((name) => !found.used.has(name)).length;

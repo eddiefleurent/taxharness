@@ -29,12 +29,22 @@ export const PACKET_FORMS = [
 ] as const;
 
 export type PacketLine = { form: (typeof PACKET_FORMS)[number]; line: string; state?: string | undefined; amountCents: number };
+export const SCHEDULE_2_LAYOUTS = ["legacy", "ty2026"] as const;
+type Schedule2Layout = (typeof SCHEDULE_2_LAYOUTS)[number];
+
+interface ComparablePacketOptions {
+  schedule2Layout?: Schedule2Layout | undefined;
+}
 
 export function packetKey({ form, line, state }: Omit<PacketLine, "amountCents">) {
   return JSON.stringify([form, state ?? "", line]);
 }
 
-export function comparablePacketLines(input: TaxReturnInput, result: TaxCalculationResult): PacketLine[] {
+export function comparablePacketLines(
+  input: TaxReturnInput,
+  result: TaxCalculationResult,
+  options?: ComparablePacketOptions,
+): PacketLine[] {
   const f = result.federal;
   const rows: PacketLine[] = [];
   const add = (form: PacketLine["form"], line: string, amountCents: number) => rows.push({ form, line, amountCents });
@@ -68,11 +78,12 @@ export function comparablePacketLines(input: TaxReturnInput, result: TaxCalculat
   add("Schedule 1", "15", f.deductibleHalfSeTaxCents);
   add("Schedule 1", "18", f.earlyWithdrawalPenaltyCents);
   add("Schedule 1", "26", f.adjustmentsCents);
-  const s2 = schedule2LineLabels(f.taxYear);
+  const useLegacySchedule2 = f.taxYear < 2026 || options?.schedule2Layout === "legacy";
+  const s2 = schedule2LineLabels(useLegacySchedule2 ? 2025 : f.taxYear);
   add("Schedule 2", f.taxYear >= 2024 ? "1a" : "2", f.excessAptcRepaymentCents);
   add("Schedule 2", f.taxYear >= 2024 ? "2" : "1", f.amtCents);
   add("Schedule 2", "4", f.seTaxCents);
-  if (f.taxYear >= 2026) {
+  if (!useLegacySchedule2) {
     const addlMed = schedule2AdditionalMedicareCents(f);
     add("Schedule 2", s2.niit, f.niitCents);
     add("Schedule 2", s2.addlMedSe, addlMed.seCents);
