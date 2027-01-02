@@ -41,7 +41,7 @@ function makeAllRecords(
 ): OracleCellExecutionRecord[] {
   const residencies = source === "external_state_rich" ? (["full_year"] as const) : (["part_year", "nonresident"] as const);
   const oracleModule = source === "external_state_rich" ? "scripts/oracles/state-rich.ts" : "formal/states/check-state-tax.ts";
-  const checks = source === "external_state_rich" ? 8 : 10;
+  const checks = source === "external_state_rich" ? 12 : 10;
   const rows: OracleCellExecutionRecord[] = [];
   for (const state of CALCULATED_STATES) {
     for (const filingStatus of ORACLE_FILING_STATUSES) {
