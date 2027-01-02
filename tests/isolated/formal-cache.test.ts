@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -278,6 +278,54 @@ describe("formal verdict cache: content-addressed key & PASS-only caching", () =
     expect(Object.keys(formalZ3CacheMap("formal", "python3")).sort()).toEqual(["return-merge", "source-conservation", "tax-z3"]);
     expect(relMap["tax-z3"]?.toolPins?.pythonPath).toBe("formal/.venv/bin/python");
     expect(absMap["tax-z3"]?.toolPins?.pythonPath).toBe("formal/.venv/bin/python");
+    expect(relMap["tax-z3"]?.toolPins?.pythonVersion).toBe(absMap["tax-z3"]?.toolPins?.pythonVersion);
+  });
+
+  it("invalidates the tax-z3 verdict cache when the Python interpreter version changes", async () => {
+    const { repoDir, cacheDir } = setupFixtureRepo();
+    const binDir = makeTempDir("taxharness-fake-py-");
+    const fakePython = path.join(binDir, "python");
+    writeFileSync(fakePython, '#!/bin/sh\necho "3.12.3 (main, Dec 15 2026) [GCC 13.3.0]"\n', "utf8");
+    chmodSync(fakePython, 0o755);
+
+    const specV1 = formalZ3CacheMap("formal", fakePython)["tax-z3"];
+    if (!specV1) throw new Error("Missing tax-z3 cache spec");
+    expect(specV1.toolPins?.pythonVersion).toBe("3.12.3 (main, Dec 15 2026) [GCC 13.3.0]");
+
+    let runs = 0;
+    const keyV1 = await computeFormalCacheKey({ name: "tax-z3", cwd: repoDir, cacheDir, env: {}, ...specV1 });
+    const seeded = await withFormalCache({ name: "tax-z3", cwd: repoDir, cacheDir, env: {}, ...specV1 }, async () => {
+      runs += 1;
+      return { passed: true, summary: { python: "3.12.3" }, value: "py312" };
+    });
+    expect(seeded.hit).toBe(false);
+    expect(seeded.key).toBe(keyV1);
+    expect(runs).toBe(1);
+
+    const hitV1 = await withFormalCache({ name: "tax-z3", cwd: repoDir, cacheDir, env: {}, ...specV1 }, async () => {
+      runs += 1;
+      return { passed: true, value: "should-hit" };
+    });
+    expect(hitV1.hit).toBe(true);
+    expect(runs).toBe(1);
+
+    writeFileSync(fakePython, '#!/bin/sh\necho "3.13.0 (main, Jan 01 2027) [GCC 13.3.0]"\n', "utf8");
+    chmodSync(fakePython, 0o755);
+    const specV2 = formalZ3CacheMap("formal", fakePython)["tax-z3"];
+    if (!specV2) throw new Error("Missing tax-z3 cache spec");
+    expect(specV2.toolPins?.pythonVersion).toBe("3.13.0 (main, Jan 01 2027) [GCC 13.3.0]");
+
+    const keyV2 = await computeFormalCacheKey({ name: "tax-z3", cwd: repoDir, cacheDir, env: {}, ...specV2 });
+    expect(keyV2).not.toBe(keyV1);
+
+    const missV2 = await withFormalCache({ name: "tax-z3", cwd: repoDir, cacheDir, env: {}, ...specV2 }, async () => {
+      runs += 1;
+      return { passed: true, summary: { python: "3.13.0" }, value: "py313" };
+    });
+    expect(missV2.hit).toBe(false);
+    expect(missV2.key).toBe(keyV2);
+    expect(missV2.value).toBe("py313");
+    expect(runs).toBe(2);
   });
 
   it("resolves cache dir from TAXHARNESS_FORMAL_CACHE_DIR when explicit cacheDir is omitted", () => {
@@ -346,15 +394,19 @@ describe("formal verdict cache: content-addressed key & PASS-only caching", () =
     }
   });
 
-  it("uses read-write formal verdict caching under content-addressed keys while keeping formal-mutation uncached", () => {
+  it("uses read-write formal verdict caching with job-scoped restore-keys and proof reuse while keeping formal-mutation uncached", () => {
     const expr = (value: string) => `\${{ ${value} }}`;
     const workflow = parse(readFileSync(path.join(process.cwd(), ".github/workflows/ci.yml"), "utf8")) as {
       jobs: Record<
         string,
-        { env?: Record<string, string>; steps?: Array<{ name?: string; if?: string; uses?: string; with?: Record<string, string> }> }
+        {
+          env?: Record<string, string>;
+          steps?: Array<{ name?: string; if?: string; uses?: string; env?: Record<string, string>; with?: Record<string, string> }>;
+        }
       >;
     };
 
+    const restorePrefix = `formal-cache-${expr("github.job")}-${expr("runner.os")}-`;
     for (const jobId of ["formal-and-eval", "export-gates", "formal-verify"]) {
       const job = workflow.jobs[jobId];
       expect(job, `${jobId} job missing from ci.yml`).not.toBeUndefined();
@@ -366,11 +418,23 @@ describe("formal verdict cache: content-addressed key & PASS-only caching", () =
       expect(cacheStep?.if).toBeUndefined();
       expect(cacheStep?.uses).toBe("actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9");
       expect(cacheStep?.with?.path).toBe("~/.cache/taxharness-formal");
-      expect(cacheStep?.with?.key).toContain(`formal-cache-${expr("github.job")}-${expr("runner.os")}-`);
+      expect(cacheStep?.with?.key).toContain(restorePrefix);
       expect(cacheStep?.with?.key).toContain("hashFiles(");
       expect(cacheStep?.with?.key).not.toContain("github.run_id");
       expect(cacheStep?.with?.key).not.toContain("github.run_attempt");
+      expect(cacheStep?.with?.["restore-keys"]).toBe(restorePrefix);
     }
+
+    const formalVerifySteps = workflow.jobs["formal-verify"]?.steps ?? [];
+    const pyDetectIdx = formalVerifySteps.findIndex((step) => step.name === "Detect Python version and patch level");
+    const formalCacheIdx = formalVerifySteps.findIndex((step) => step.name === "Cache formal verification verdicts");
+    expect(pyDetectIdx).toBeGreaterThanOrEqual(0);
+    expect(formalCacheIdx).toBeGreaterThan(pyDetectIdx);
+    expect(formalVerifySteps[formalCacheIdx]?.with?.key).toContain(`-py${expr("steps.python-version.outputs.version")}-`);
+
+    const z3Step = formalVerifySteps.find((step) => step.name === "Verify Z3 and state-graph models");
+    expect(z3Step, "formal-verify missing Z3 verification step").not.toBeUndefined();
+    expect(z3Step?.env?.TAXHARNESS_PROOF_CACHE).toBe("read-write");
 
     expect(workflow.jobs["formal-mutation"]?.env?.TAXHARNESS_FORMAL_NOCACHE).toBe("1");
   });

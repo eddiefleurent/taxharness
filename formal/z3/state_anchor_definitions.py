@@ -1,3 +1,6 @@
+from state_anchor_definitions_graduated import STATE_GRADUATED_SHARED_ANCHORS as STATE_GRADUATED_SHARED_ANCHORS
+
+
 STATE_COMMUNITY_PROPERTY_ANCHORS: dict[str, list[str]] = {
     "src/tax/states/community-property.ts": [
         'export const COMMUNITY_PROPERTY_INCOME_TAX_STATES: ReadonlySet<FilingStateCode> = new Set(["AZ", "CA", "ID", "LA", "NM", "WI"]);',

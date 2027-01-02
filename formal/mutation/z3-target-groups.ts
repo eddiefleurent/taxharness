@@ -30,7 +30,10 @@ export const STATE_BRACKETS_CLOSURE_TARGETS = [
 ] as const;
 
 export const STATE_SHARED_TARGETS = [
+  "src/tax/states/apportionment-input-conflict.ts",
   "src/tax/states/apportionment-ratio.ts",
+  "src/tax/states/apportionment-summary.ts",
+  "src/tax/states/apportionment.ts",
   "src/tax/states/brackets.ts",
   "src/tax/states/casualty-loss.ts",
   "src/tax/states/community-property.ts",
@@ -38,7 +41,14 @@ export const STATE_SHARED_TARGETS = [
   "src/tax/states/itemized-deductions.ts",
   "src/tax/states/move-dates.ts",
   "src/tax/states/muni-interest.ts",
+  "src/tax/states/estimated-payments.ts",
+  "src/tax/states/state-withholding.ts",
   "src/tax/states/own-state-refund.ts",
+  "src/tax/states/reciprocity.ts",
+  "src/tax/states/northeast-helpers.ts",
+  "src/tax/states/schedule-e-structured.ts",
+  "src/tax/states/mfs-deduction.ts",
+  "src/tax/states/dispositions.ts",
   "src/tax/states/ptet-out-of-state.ts",
   "src/tax/states/ptet-settlement.ts",
   "src/tax/states/treasury-dividends.ts",
