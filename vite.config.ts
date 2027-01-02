@@ -121,6 +121,9 @@ function stripUnusedPdfLibAssetsPlugin(): Plugin {
   };
 }
 
+const BROWSER_ZOD_DESCRIBE_MODULE_PATTERN = /(?:^|\/)src\/tax\/core\/(?:schemas[^/]*|warning-readiness-policy)\.ts$/;
+const ZOD_LITERAL_DESCRIBE_PATTERN = /\.describe\(\s*(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[A-Z][A-Z0-9_]*)\s*,?\s*\)/g;
+
 function stripBrowserZodJsonSchemaPlugin(): Plugin {
   return {
     name: "strip-browser-zod-json-schema",
@@ -133,6 +136,12 @@ function stripBrowserZodJsonSchemaPlugin(): Plugin {
       if (cleanId.endsWith("/zod/v4/core/to-json-schema.js")) return ZOD_TO_JSON_SCHEMA_STUB;
       return null;
     },
+    transform(code, id) {
+      const cleanId = id.split("?", 1)[0]?.replaceAll("\\", "/") ?? "";
+      if (!BROWSER_ZOD_DESCRIBE_MODULE_PATTERN.test(cleanId)) return null;
+      const stripped = code.replace(ZOD_LITERAL_DESCRIBE_PATTERN, (match) => match.replace(/[^\r\n]/g, ""));
+      return stripped === code ? null : { code: stripped, map: null };
+    },
   };
 }
 
@@ -141,6 +150,8 @@ const REACT_VENDOR_MODULE_PATTERN =
   /(?:[\\/]node_modules[\\/](?:react|react-dom|scheduler)[\\/]|[\\/]src[\\/]ui[\\/](?:chunk-recovery\.ts|components[\\/](?:modal-isolation\.ts|(?:LazyBoundary|ConfirmDialog|ErrorBoundary|primitives|Field|Dialog|LiveAnnouncer)\.tsx)))/;
 const TAX_BREAKS_PATTERN =
   /[\\/]src[\\/]tax[\\/](?:foreign-assets|(?:business-investor|oil-gas|schedule-c)-breaks|schedule-c-safe-harbors|form-2210-schedule-ai|form-4562-vehicles-costseg|section-83i|individual-break-warnings|opportunity-zones|charitable-gifts|statutory-exclusions|form-1040x-dependents|form-1116-[a-z-]+|form-5695|earned-income-credit-review|deduction-selection|(?:age|business|filing)-consistency-warnings|totals-detail-warnings|w2-withholding-warnings)\./;
+const TAX_CAPITAL_PATTERN =
+  /[\\/]src[\\/]tax[\\/](?:capital-(?:loss-special|lot-context|warnings)|crypto-1099da-(?:lots|pool)|equity-comp-reconciler|form-(?:1099-da-reconcile|8824-section121|8949-(?:allocation|boxes))|holding-period|home-sale-exclusion|investment-income|involuntary-conversion|pass-through-gains|qsbs|schedule-d|section-(?:1045|1244)|trader-mtm|wash-sale-[a-z-]+)\./;
 const TAX_FORMS_PATTERN =
   /[\\/]src[\\/]tax[\\/](?:form-(?:2210|2555|4562|461|4684|4952|6198|6251|6252|6781|7203|8396|8582|8606|8615|8801|8815|8824|8829|8863|8958|8995a|982)|federal-other-taxes)\./;
 const TAX_STATE_HELPERS_PATTERN =
@@ -185,6 +196,7 @@ export default defineConfig({
           groups: [
             { name: "react-vendor", test: REACT_VENDOR_MODULE_PATTERN, priority: 20 },
             { name: "tax-breaks", test: TAX_BREAKS_PATTERN, priority: 10, includeDependenciesRecursively: false },
+            { name: "tax-capital", test: TAX_CAPITAL_PATTERN, priority: 10, includeDependenciesRecursively: false },
             { name: "tax-forms", test: TAX_FORMS_PATTERN, priority: 10, includeDependenciesRecursively: false },
             { name: "tax-provenance", test: /[\\/]src[\\/]tax[\\/]provenance[\\/]/, priority: 10, includeDependenciesRecursively: false },
             { name: "tax-retirement", test: /[\\/]form-5329/, priority: 10, includeDependenciesRecursively: false },
