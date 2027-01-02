@@ -26,6 +26,7 @@ export * from "./federal/f8949-fields.js";
 export * from "./federal/irs-attachment-order.js";
 export * from "./federal/irs-field-maps.js";
 export * from "./federal/supporting-forms.js";
+export * from "./federal/txf-unexported.js";
 export * from "./field-format.js";
 export {
   type FilingPacketOptions,
