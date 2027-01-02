@@ -492,7 +492,7 @@ export async function judge(dir: string, oracles: Oracle[], controlDir: string, 
       continue;
     }
     if (result.timedOut) {
-      const control = await run(process.execPath, oracle.args, controlDir, oracle.input, process.env, oracle.timeoutMs);
+      const control = await run(process.execPath, oracle.args, controlDir, oracle.input, process.env, limitMs);
       assertPristineControlPasses(oracle, control);
       const repeat = await run(process.execPath, oracle.args, dir, oracle.input, process.env, limitMs);
       if (repeat.timedOut) {
