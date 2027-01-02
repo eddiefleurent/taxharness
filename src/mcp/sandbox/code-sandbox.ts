@@ -13,7 +13,7 @@ const WORKER_YOUNG_GEN_MB = 48;
 export const CODE_EXECUTE_TOOL: McpToolDefinition = {
   name: "taxharness_code_execute",
   title: "Run script",
-  description: `For 2+ read/verify calls (calculate, receipts, check_gaps, cross_check, filing_plan): batch in 1 round trip, return only needed fields. Async JS in QuickJS sandbox (no fs/net/env/imports): await taxharness.call(name,args) or taxharness.<tool>(args) (read-only local only; else taxharness_tool_call), await taxharness.search(q,cat), console.log. Never do tax math in JS; use taxharness.call. Limits: ${CODE_LIMITS.timeoutMs / 1000}s, ${CODE_LIMITS.memoryBytes / MIB}MB, ${CODE_LIMITS.maxCalls} calls, ${CODE_LIMITS.maxResultBytes / 1024}KB. Returns {result,logs,calls}.`,
+  description: `For 2+ read/verify calls (calculate, receipts, check_gaps, cross_check, filing_plan): batch in 1 round trip, return only needed fields. Async JS in QuickJS sandbox (no fs/net/env/imports): await taxharness.call(name,args) or taxharness.<tool>(args) (read-only local only; else taxharness_tool_call), await taxharness.search(q,cat), console.log. Never do tax math in JS; use taxharness.call. Limits: ${CODE_LIMITS.timeoutMs / 1000} s, ${CODE_LIMITS.memoryBytes / MIB} MB, ${CODE_LIMITS.maxCalls} calls, ${CODE_LIMITS.maxResultBytes / 1024} KB result. Returns {result,logs,calls}.`,
   inputSchema: {
     type: "object",
     properties: { code: { type: "string", minLength: 1, maxLength: 20_000 } },
