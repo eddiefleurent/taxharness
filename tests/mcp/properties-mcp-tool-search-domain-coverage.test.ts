@@ -274,4 +274,59 @@ describe("modeled tax form, OBBBA, and collision-guarded tool discovery", () => 
       }),
     );
   });
+
+  it("does not trigger Schedule A deduction aliases for verb-article 'schedule a <noun>' queries", () => {
+    const scheduleAConsumers = [
+      "taxharness_calculate",
+      "taxharness_template",
+      "taxharness_check_gaps",
+      "taxharness_workspace_patch",
+    ] as const;
+    fc.assert(
+      fc.property(
+        fc.constantFrom(
+          "schedule a payment",
+          "schedule a tax payment",
+          "schedule a estimated payment",
+          "schedule a call",
+          "schedule a meeting",
+        ),
+        fc.boolean(),
+        (query, headless) => {
+          const found = matchNames(headless, query);
+          for (const tool of scheduleAConsumers) {
+            expect(found, `${query} -> [${found.join(", ")}]`).not.toContain(tool);
+          }
+        },
+      ),
+    );
+    fc.assert(
+      fc.property(fc.boolean(), (headless) => {
+        const filing = matchNames(headless, "schedule a filing", 3);
+        expect(filing[0], `schedule a filing -> [${filing.join(", ")}]`).toMatch(/^taxharness_filing_/);
+      }),
+    );
+    fc.assert(
+      fc.property(
+        fc.constantFrom(
+          "Schedule A",
+          "Form 1040 Schedule A",
+          "schedule a itemized",
+          "my schedule a deductions",
+          "schedule a medical",
+          "schedule a mortgage",
+          "schedule a charitable",
+          "schedule a salt",
+          "schedule a line 17",
+        ),
+        fc.boolean(),
+        (query, headless) => {
+          const found = matchNames(headless, query);
+          for (const tool of scheduleAConsumers) {
+            expect(found, `${query} -> [${found.join(", ")}]`).toContain(tool);
+          }
+        },
+      ),
+    );
+  });
 });

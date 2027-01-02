@@ -188,6 +188,58 @@ export function indexField(text: string, splitCamel = true): FieldIndex {
   return { direct, derived };
 }
 
+const SCHEDULE_A_FOLLOWERS: ReadonlySet<string> = new Set([
+  "box",
+  "cap",
+  "casualty",
+  "charitable",
+  "charity",
+  "contribution",
+  "contributions",
+  "deduction",
+  "deductions",
+  "expense",
+  "expenses",
+  "federal",
+  "field",
+  "fields",
+  "floor",
+  "form",
+  "gap",
+  "gaps",
+  "input",
+  "interest",
+  "itemized",
+  "limit",
+  "line",
+  "medical",
+  "mortgage",
+  "part",
+  "pdf",
+  "property",
+  "return",
+  "salt",
+  "schema",
+  "state",
+  "taxes",
+  "theft",
+  "threshold",
+  "total",
+  "totals",
+  "worksheet",
+]);
+
+function isScheduleAArticle(rawWords: readonly string[], index: number): boolean {
+  if (rawWords[index] !== "a" || rawWords[index - 1] !== "schedule") return false;
+  const next = rawWords[index + 1];
+  if (next === undefined || PHRASE_FILLER_WORDS.has(next) || /^\d+$/.test(next)) return true;
+  if (next === "tax") {
+    const afterTax = rawWords[index + 2];
+    return afterTax === undefined || SCHEDULE_A_FOLLOWERS.has(afterTax);
+  }
+  return SCHEDULE_A_FOLLOWERS.has(next);
+}
+
 export function normalizePhrase(text: string): string {
   const rawWords = splitCamelCase(text)
     .toLowerCase()
@@ -195,9 +247,7 @@ export function normalizePhrase(text: string): string {
     .trim()
     .split(" ")
     .filter((w) => w.length > 0 && w !== "taxharness");
-  const words = rawWords
-    .filter((w, i) => !PHRASE_FILLER_WORDS.has(w) || (w === "a" && rawWords[i - 1] === "schedule"))
-    .slice(0, MAX_QUERY_TOKENS);
+  const words = rawWords.filter((w, i) => !PHRASE_FILLER_WORDS.has(w) || isScheduleAArticle(rawWords, i)).slice(0, MAX_QUERY_TOKENS);
   const out: string[] = [];
   for (let i = 0; i < words.length; i++) {
     const cur = words[i] ?? "";
