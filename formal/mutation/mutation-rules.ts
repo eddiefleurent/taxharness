@@ -129,3 +129,14 @@ export function disprovedClaimErrors(finds: readonly { key: string; input: strin
     .filter((find) => claims.has(find.key))
     .map((find) => `A nightly run disproved a harmless claim that is still declared: ${find.key}\n  Input: ${find.input.slice(0, 2_000)}\n  Remove the claim and certify the mutant with a replay row.`);
 }
+
+export function canUseFastPath(
+  changed: readonly string[],
+  targets: readonly Pick<MutationTarget, "rel">[],
+  ownRoot: string,
+  currentRoot: string,
+): boolean {
+  if (ownRoot !== currentRoot) return false;
+  const targetRels = new Set(targets.map((target) => target.rel));
+  return !changed.some((file) => file.startsWith("formal/mutation/") || targetRels.has(file));
+}

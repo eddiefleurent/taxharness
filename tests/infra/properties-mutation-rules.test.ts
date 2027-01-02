@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { EQUIVALENT_MUTANTS } from "../../formal/mutation/equivalent-mutants.ts";
 import { changedJudgeFiles, isJudgeFile, judgeFilesAt, stripOracleDirArgs } from "../../formal/mutation/main-judge.ts";
 import {
+  canUseFastPath,
   compareRules,
   disprovedClaimErrors,
   type HeadFacts,
@@ -14,6 +15,7 @@ import {
   type ModuleSnapshot,
   type TreeSnapshot,
 } from "../../formal/mutation/mutation-rules.ts";
+import { MUTATION_TARGETS } from "../../formal/mutation/mutation-targets.ts";
 
 const ROOT = process.cwd();
 const RULES_CLI = "formal/mutation/check-mutation-rules.ts";
@@ -207,6 +209,22 @@ describe("mutation rule comparison", () => {
     expect(isJudgeFile(PR_LANES)).toBe(true);
     expect(isJudgeFile("scripts/verify/pr-check.ts")).toBe(false);
   });
+
+  it("takes the fast path only for non-delegated diffs outside formal/mutation and MUTATION_TARGETS", () => {
+    const targets = [{ rel: "src/tax/a.ts" }, { rel: "src/pipeline/b.ts" }];
+    fc.assert(
+      fc.property(
+        fc.array(fc.constantFrom("NOTICE", "src/ui/App.tsx", "src/server/local-server.ts", "tests/unit/foo.test.ts", "docs/guide.md")),
+        (unrelated) => {
+          expect(canUseFastPath(unrelated, targets, "/repo", "/repo")).toBe(true);
+          expect(canUseFastPath(unrelated, targets, "/pr", "/repo")).toBe(false);
+          expect(canUseFastPath([...unrelated, "formal/mutation/mutation-limits.ts"], targets, "/repo", "/repo")).toBe(false);
+          expect(canUseFastPath([...unrelated, "src/tax/a.ts"], targets, "/repo", "/repo")).toBe(false);
+          expect(canUseFastPath([...unrelated, "src/pipeline/b.ts"], targets, "/repo", "/repo")).toBe(false);
+        },
+      ),
+    );
+  });
 });
 
 const GIT_ENV = {
@@ -315,7 +333,7 @@ describe.concurrent("mutation rules on a real change", () => {
     for (const entry of [
       ".bun-version",
       "formal/mutation",
-      "scripts",
+      "scripts/verify",
       "package.json",
       "tsconfig.json",
       "vite.config.ts",
@@ -327,7 +345,12 @@ describe.concurrent("mutation rules on a real change", () => {
       "vitest.config.ts",
       'export default { cacheDir: ".cache/vitest", test: { fsModuleCachePath: ".cache/vitest-modules", include: ["tests/**/*.test.ts"] } };\n',
     );
-    for (const entry of ["src", "config", "formal/z3"]) {
+    for (const entry of new Set(MUTATION_TARGETS.map((target) => target.rel.split("/").slice(0, 2).join("/")))) {
+      const targetPath = path.join(template.dir, entry);
+      mkdirSync(path.dirname(targetPath), { recursive: true });
+      symlinkSync(path.join(ROOT, entry), targetPath, "dir");
+    }
+    for (const entry of ["config", "formal/z3"]) {
       symlinkSync(path.join(ROOT, entry), path.join(template.dir, entry), "dir");
     }
     template.write(GUARD, SMALL_GUARD_TEST);
@@ -345,8 +368,23 @@ describe.concurrent("mutation rules on a real change", () => {
     const repo = cloneRepo();
     repo.change({ NOTICE: (text) => `${text}more\n` });
     const { status, output } = await repo.runAsync(RULES_CLI);
+    expect(output).toContain("rules: fast path");
     expect(output).toContain("RESULT ok");
     expect(status).toBe(0);
+  }, 60_000);
+
+  it("still catches disproved nightly claims on the fast path", async () => {
+    const repo = cloneRepo();
+    repo.change({ NOTICE: (text) => `${text}more\n` });
+    const finds = Object.keys(EQUIVALENT_MUTANTS)
+      .slice(0, 1)
+      .map((key) => ({ key, section: "one", input: "{}", detail: "two" }));
+    repo.write("formal/.claim-finds/claim-finds-1.json", JSON.stringify(finds));
+    const { status, output } = await repo.runAsync(RULES_CLI, "--finds", "formal/.claim-finds");
+    rmSync(path.join(repo.dir, "formal/.claim-finds"), { recursive: true });
+    expect(output).toContain("rules: fast path");
+    expect(output).toContain(`disproved a harmless claim that is still declared: ${finds[0]?.key}`);
+    expect(status).toBe(1);
   }, 60_000);
 
   it("rejects a raised ceiling", async () => {
@@ -399,6 +437,7 @@ describe.concurrent("mutation rules on a real change", () => {
         text.replaceAll("formal/mutation/check-mutation-rules.ts", "formal/mutation/bun-version.ts"),
     });
     const { status, output } = await repo.runAsync(RULES_CLI);
+    expect(output).toContain("rules: fast path");
     expect(output).toContain('loses the test "still rejects a raised ceiling"');
     expect(output).toContain(`no longer runs ${RULES_CLI}`);
     expect(status).toBe(1);
@@ -451,6 +490,7 @@ describe.concurrent("mutation rules on a real change", () => {
       [PR_LANES_GUARD]: (text) => text.replace("maps mutation steps to their lanes", "renamed lanes test"),
     });
     const { status, output } = await repo.runAsync(RULES_CLI);
+    expect(output).toContain("rules: fast path");
     expect(output).toContain(`${PR_PLAN_GUARD} loses the test "always keeps checks lane in planner"`);
     expect(output).toContain(`${PR_LANES_GUARD} loses the test "maps mutation steps to their lanes"`);
     expect(status).toBe(1);
