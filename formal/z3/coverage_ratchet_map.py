@@ -167,6 +167,8 @@ ANCHORED_FILE_VERIFICATION: dict[str, tuple[str, str]] = {
     "src/tax/states/ostc-eligibility.ts": ("state_ostc_eligibility", "bun_sync_state_ostc_eligibility.js"),
     "src/tax/states/ostc-income-share.ts": ("state_ostc", "bun_sync_state_ostc.js"),
     "src/tax/states/other-state-tax-credit.ts": ("state_ostc", "bun_sync_state_ostc_kernels.js"),
+    "src/tax/states/estimated-payments.ts": ("state_estimated_payments", "bun_sync_state_estimated_payments.js"),
+    "src/tax/states/state-withholding.ts": ("state_withholding", "bun_sync_state_withholding.js"),
     "src/tax/states/own-state-refund.ts": ("state_own_refund", "bun_sync_state_own_refund.js"),
     "src/tax/states/reciprocity.ts": ("state_reciprocity", "bun_sync_state_reciprocity.js"),
     "src/tax/states/northeast-helpers.ts": ("state_northeast_helpers", "bun_sync_state_northeast_helpers.js"),
@@ -387,9 +389,4 @@ STATE_NON_COMPUTATIONAL_ALLOWLIST: frozenset[str] = frozenset({
     "src/tax/states/warnings.ts",
 })
 
-# Shrink-only debt: remaining shared src/tax/states/ engines lacking Z3 anchors (formal/states/check-state-tax.ts
-# tests only finite sampled vectors and lacks direct oracle references for most of these modules).
-STATE_UNANCHORED_SHARED_BACKLOG: frozenset[str] = frozenset({
-    "src/tax/states/estimated-payments.ts",
-    "src/tax/states/state-withholding.ts",
-})
+STATE_UNANCHORED_SHARED_BACKLOG: frozenset[str] = frozenset()

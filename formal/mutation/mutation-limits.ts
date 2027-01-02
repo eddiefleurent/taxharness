@@ -166,6 +166,8 @@ export const AST_CHECK_KILL_CEILINGS: Readonly<Record<string, number>> = {
   "src/tax/states/community-property.ts": 0,
   "src/tax/states/dependent-care-benefits.ts": 0,
   "src/tax/states/itemized-deductions.ts": 0,
+  "src/tax/states/estimated-payments.ts": 0,
+  "src/tax/states/state-withholding.ts": 0,
   "src/tax/states/own-state-refund.ts": 0,
   "src/tax/states/reciprocity.ts": 0,
   "src/tax/states/northeast-helpers.ts": 0,
@@ -177,12 +179,12 @@ export const AST_CHECK_KILL_CEILINGS: Readonly<Record<string, number>> = {
 };
 
 export const MUTATION_COVERAGE_FLOORS = {
-  targetCount: 163,
-  coveredAnchoredCount: 146,
-  killableLiveCount: 21054,
+  targetCount: 177,
+  coveredAnchoredCount: 150,
+  killableLiveCount: 22371,
   maxAllowlistedCount: 0,
   maxAstCheckKills: 0,
-  minZ3CertifiedKills: 21054,
+  minZ3CertifiedKills: 22371,
 } as const;
 
 export const CLAIM_BUDGET = {

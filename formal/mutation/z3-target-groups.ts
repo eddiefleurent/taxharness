@@ -41,6 +41,8 @@ export const STATE_SHARED_TARGETS = [
   "src/tax/states/itemized-deductions.ts",
   "src/tax/states/move-dates.ts",
   "src/tax/states/muni-interest.ts",
+  "src/tax/states/estimated-payments.ts",
+  "src/tax/states/state-withholding.ts",
   "src/tax/states/own-state-refund.ts",
   "src/tax/states/reciprocity.ts",
   "src/tax/states/northeast-helpers.ts",

@@ -6,6 +6,7 @@ import { evalStateBracketsRow } from "./bun_sync_state_brackets.js";
 import { evalStateCasualtyLossRow } from "./bun_sync_state_casualty_loss.js";
 import { evalStateCommunityPropertyRow } from "./bun_sync_state_community_property.js";
 import { evalStateDependentCareBenefitsRow } from "./bun_sync_state_dependent_care_benefits.js";
+import { evalStateEstimatedPaymentsRow } from "./bun_sync_state_estimated_payments.js";
 import { evalStateItemizedDeductionsRow } from "./bun_sync_state_itemized_deductions.js";
 import { evalStateMoveDatesRow } from "./bun_sync_state_move_dates.js";
 import { evalStateMuniInterestRow } from "./bun_sync_state_muni_interest.js";
@@ -18,6 +19,7 @@ import { evalStatePtetOutOfStateRow, evalStatePtetSettlementRow } from "./bun_sy
 import { evalStateReciprocityRow } from "./bun_sync_state_reciprocity.js";
 import { evalStateScheduleHelpersRow } from "./bun_sync_state_schedule_helpers.js";
 import { evalStateTreasuryDividendsRow } from "./bun_sync_state_treasury_dividends.js";
+import { evalStateWithholdingRow } from "./bun_sync_state_withholding.js";
 
 export function runStateSync(extraForms) {
   return {
@@ -25,6 +27,8 @@ export function runStateSync(extraForms) {
     stateCommunityProperty: (extraForms.stateCommunityProperty ?? []).map(evalStateCommunityPropertyRow),
     stateDependentCareBenefits: (extraForms.stateDependentCareBenefits ?? []).map(evalStateDependentCareBenefitsRow),
     stateItemizedDeductions: (extraForms.stateItemizedDeductions ?? []).map(evalStateItemizedDeductionsRow),
+    stateEstimatedPayments: (extraForms.stateEstimatedPayments ?? []).map(evalStateEstimatedPaymentsRow),
+    stateWithholding: (extraForms.stateWithholding ?? []).map(evalStateWithholdingRow),
     stateOwnRefund: (extraForms.stateOwnRefund ?? []).map(evalStateOwnRefundRow),
     stateReciprocity: (extraForms.stateReciprocity ?? []).map(evalStateReciprocityRow),
     stateNortheastHelpers: (extraForms.stateNortheastHelpers ?? []).map(evalStateNortheastHelpersRow),

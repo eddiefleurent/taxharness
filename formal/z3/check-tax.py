@@ -15,51 +15,21 @@ import inspect
 import io
 import itertools
 import os
-import subprocess
 import sys
 import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 Z3_DIR = HERE
-VENV_DIR = HERE.parent / ".venv"
-Z3_SOLVER_VERSION = "5.4.1.0"
-Z3_SOLVER_PIN = f"z3-solver=={Z3_SOLVER_VERSION}"
 
 if str(Z3_DIR) not in sys.path:
     sys.path.append(str(Z3_DIR))
 
 import proof_cache  # noqa: E402
+from z3_bootstrap import ensure_z3  # noqa: E402
 
 
-def z3_pin_ok() -> bool:
-    try:
-        from importlib.metadata import PackageNotFoundError, version
-    except ImportError:
-        return False
-    try:
-        return version("z3-solver") == Z3_SOLVER_VERSION
-    except PackageNotFoundError:
-        return False
-
-
-def ensure_z3() -> None:
-    if z3_pin_ok():
-        return
-    if os.environ.get("TAXHARNESS_TAX_PROOF_PY") == "1":
-        sys.exit(f"{Z3_SOLVER_PIN} is missing and the local virtualenv could not provide it")
-    venv = VENV_DIR
-    py = venv / "bin" / "python"
-    pip = venv / "bin" / "pip"
-    if not py.exists():
-        subprocess.check_call([sys.executable, "-m", "venv", str(venv)])
-    subprocess.check_call([str(pip), "install", Z3_SOLVER_PIN])
-    env = os.environ.copy()
-    env["TAXHARNESS_TAX_PROOF_PY"] = "1"
-    os.execve(str(py), [str(py), str(Path(__file__).resolve()), *sys.argv[1:]], env)
-
-
-ensure_z3()
+ensure_z3(Path(__file__).resolve(), HERE.parent / ".venv")
 
 import z3  # noqa: E402
 
@@ -107,6 +77,8 @@ _REPLAY_TASKS = {
     "state_part_year_methods": ("state_part_year_methods", "prove_state_part_year_methods", "replay_state_part_year_methods"),
     "state_move_dates": ("state_move_dates", "prove_state_move_dates", "replay_state_move_dates"),
     "state_muni_interest": ("state_muni_interest", "prove_state_muni_interest", "replay_state_muni_interest"),
+    "state_estimated_payments": ("state_estimated_payments", "prove_state_estimated_payments", "replay_state_estimated_payments"),
+    "state_withholding": ("state_withholding", "prove_state_withholding", "replay_state_withholding"),
     "state_own_refund": ("state_own_refund", "prove_state_own_refund", "replay_state_own_refund"),
     "state_reciprocity": ("state_reciprocity", "prove_state_reciprocity", "replay_state_reciprocity"),
     "state_northeast_helpers": ("state_northeast_helpers", "prove_state_northeast_helpers", "replay_state_northeast_helpers"),
@@ -330,7 +302,7 @@ def main() -> int:
         ("state_apportionment_summary", None),
         ("state_apportionment", None),
         ("state_part_year_methods", None),
-        ("state_move_dates", None), ("state_muni_interest", None), ("state_own_refund", None), ("state_casualty_loss", None), ("state_dependent_care_benefits", None),
+        ("state_move_dates", None), ("state_muni_interest", None), ("state_own_refund", None), ("state_estimated_payments", None), ("state_withholding", None), ("state_casualty_loss", None), ("state_dependent_care_benefits", None),
         ("state_reciprocity", None), ("state_northeast_helpers", None), ("state_schedule_helpers", None),
         ("federal_worksheets", tables),
         ("deduction_credit_worksheets", None),

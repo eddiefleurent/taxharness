@@ -1,3 +1,6 @@
+from state_anchor_definitions_graduated import STATE_GRADUATED_SHARED_ANCHORS as STATE_GRADUATED_SHARED_ANCHORS
+
+
 STATE_COMMUNITY_PROPERTY_ANCHORS: dict[str, list[str]] = {
     "src/tax/states/community-property.ts": [
         'export const COMMUNITY_PROPERTY_INCOME_TAX_STATES: ReadonlySet<FilingStateCode> = new Set(["AZ", "CA", "ID", "LA", "NM", "WI"]);',
@@ -186,76 +189,6 @@ STATE_BRACKETS_ANCHORS: dict[str, list[str]] = {
         "return computeProgressiveTaxCents(taxableIncomeCents, [], [rateMillionths], roundingMode);",
     ],
 }
-STATE_APPORTIONMENT_INPUT_CONFLICT_ANCHORS: dict[str, list[str]] = {
-    "src/tax/states/apportionment-input-conflict.ts": [
-        "=> `${(Number((ratio.num * 10_000n + ratio.den / 2n) / ratio.den) / 100).toFixed(1)}%`",
-        'if (entry.residency === "full_year" || entry.apportionmentRatio === undefined) return [];',
-        'const usesFederalAgi = entry.state === "VA" && entry.residency === "part_year" && entry.stateSourceFederalAgiCents !== undefined;',
-        "if (!usesFederalAgi && entry.stateSourceIncomeCents === undefined) return [];",
-        'const field = usesFederalAgi ? "stateSourceFederalAgiCents" : "stateSourceIncomeCents";',
-        "const fromIncome = resolveRatio({ ...entry, apportionmentRatio: undefined }, federal, base);",
-        "if (!fromIncome) return [];",
-        "const gap = subR(fromIncome, ratio);",
-        "if ((gap.num < 0n ? -gap.num : gap.num) * 200n <= gap.den) return [];",
-        'code: "STATE_APPORTIONMENT_INPUTS_DISAGREE"',
-        "message: `${entry.state}: the apportionmentRatio entered works out to ${percent(ratio)}, but the ${field} entered is ${percent(fromIncome)} of total income. Tax is prorated with the ratio. Remove the one that is wrong.`",
-    ],
-}
-STATE_APPORTIONMENT_ANCHORS: dict[str, list[str]] = {
-    "src/tax/states/apportionment.ts": [
-        "if (entry.residency === \"full_year\" && creditCents === 0) return { formName: state.formName, lines: state.lines };",
-        "const useExemptLines = row.reciprocity.exempt && (row.reciprocity.localExempt || !row.statutory.preservesReciprocityLines);",
-        "const extraCpLines = cpLines.filter((cp) => !bodyLines.some((line) => line.line === cp.line));",
-        "sumSafeCents([totalPaymentsCents, state.paymentsAdjustmentCents ?? 0])",
-        "const input = stateFilingInput(source);",
-        "const invalidDateStates = new Set(Object.keys(validatePartYearMoveDates(entries, input.taxYear).byState));",
-        "if (invalidDateStates.has(entry.state)) continue;",
-        "if (!ratio)",
-        'if (state.status !== "calculated" && state.status !== "no_income_tax")',
-        "draftWarnings.push(...apportionmentInputConflict(entry, ratio, federal, base));",
-        "const nextRatio = resolveRatio(recip.entry, federal, nextBase) ?? existingRow.ratio;",
-        "for (const row of drafts) if (row.barsOtherStateCredit) credits.delete(row.entry.state);",
-        "const postPass2Confirmed = collectConfirmedOstcPtetStates(drafts, creditsByState, input, math);",
-        "confirmedOstcByState.delete(stateCode);",
-        "remaining.size < priorSources.size || [...priorSources].some((s) => !remaining.has(s))",
-        "const rawTotalTaxCents = sumSafeCents([apportionedTaxBeforeCreditsCents, -otherStateTaxCreditCents, -postOstc.deltaCents]);",
-        "const freedRefundableCents = rawTotalTaxCents < 0 ? -rawTotalTaxCents : 0;",
-        "row.statutory?.paymentsAdjustmentCents ?? state.paymentsAdjustmentCents ?? 0",
-        "const statutoryPaymentsAdjustmentCents = postOstc.statutory?.paymentsAdjustmentCents;",
-        "Math.max(0, sumSafeCents([row.ptetCreditEligibleTaxCents, -otherStateTaxCreditCents]))",
-        "refundOrOwedCents: sumSafeCents([settledReturn.refundCents, -settledReturn.amountOwedCents])",
-        'stateReturns.find((r) => r.code === input.state) ?? stateReturns[0] ?? uncalculatedStateResult({ ...input, state: "none" }, federal)',
-    ],
-}
-STATE_APPORTIONMENT_SUMMARY_ANCHORS: dict[str, list[str]] = {
-    "src/tax/states/apportionment-summary.ts": [
-        "const reciprocalFullExempt = recip.exempt && recip.localExempt;",
-        "const statutory = isFull ? undefined : base?.apportionment?.calculate(entry, ratio, recip);",
-        'const withholdingCents = state.status === "no_income_tax" ? w2WithholdingForState(scoped, entry.state, math) : state.withholdingCents;',
-        'const estimatedPaymentsCents = state.status === "calculated" || state.formName !== null ? state.estimatedPaymentsCents : 0;',
-        "base?.ostcIncomeBaseCents ?? base?.stateIncomeCents ?? base?.apportionment?.worldwideIncomeCents(entry) ?? federal.agiCents;",
-        "totalPaymentsCents: sumSafeCents([withholdingCents, localWithholdingCents, estimatedPaymentsCents, refundableCreditsCents])",
-        'if (row.entry.residency === "nonresident") continue;',
-        'if (ptetOutOfStateAddbackTreatmentFor(stateCode) !== "when_ostc_creditable") continue;',
-        "if (item.creditCents > 0 && (item.entityLevelPtetPaidCents ?? 0) > 0) claimedSources.add(item.otherState);",
-        "if (claimedSources.size === 0) continue;",
-        "if (computeOutOfStatePtetAddback(input, stateCode, math, claimedSources).outOfStateAddbackCents > 0)",
-        "Math.max(0, sumSafeCents([state.localTaxCents, -deltaCents]))",
-        "lines: adjusted.statutoryLines ?? statutory.lines",
-        "Math.max(0, sumSafeCents([statutory.localTaxCents, -deltaCents]))",
-        "if (creditCents <= 0) return undefined;",
-        "sumSafeCents(stateReturns.map((row) => sumSafeCents([row.refundableCreditsCents ?? 0, row.paymentsAdjustmentCents ?? 0])))",
-        "netBalanceCents: sumSafeCents([totalPaymentsCents, -totalTaxCents])",
-        'const dropResidentIaSurtax = entry.state === "IA" && entry.residency !== "full_year";',
-        'const dropZeroPostOstcIaSurtax = entry.state === "IA" && postOstcEligibleTaxCents <= 0;',
-        'if (state.status === "no_income_tax" && withholdingCents > 0)',
-        "const rev = otherStateTaxCredits.some((item) => item.reverseCredit);",
-        "const baseLines = row.statutory?.lines ?? row.state.lines.filter((item) => !NC_PAYMENT_LINE_NUMBERS.has(item.line));",
-        "const refund = balanceCents >= 0;",
-        'line: refund ? "28" : "27"',
-        "amountCents: Math.abs(balanceCents)",
-    ],
-}
 STATE_APPORTIONMENT_RATIO_ANCHORS: dict[str, list[str]] = {
     "src/tax/states/apportionment-ratio.ts": [
         "export const addR = (a: Rational, b: Rational): Rational => reduce(a.num * b.den + b.num * a.den, a.den * b.den);",
@@ -379,64 +312,6 @@ STATE_OWN_REFUND_ANCHORS: dict[str, list[str]] = {
         "return totalCents > 0 ? math.applyRationalRate(taxableCents, BigInt(ownCents), BigInt(totalCents)) : 0;",
         'const fromOtherStates = input.form1099Gs.filter((form) => ![undefined, "", code].includes(form.state?.trim().toUpperCase()));',
         "return totalCents > 0 ? math.applyRationalRate(taxableCents, BigInt(refundsOf(fromOtherStates)), BigInt(totalCents)) : 0;",
-    ],
-}
-STATE_RECIPROCITY_ANCHORS: dict[str, list[str]] = {
-    "src/tax/states/reciprocity.ts": [
-        'const STATE_ONLY_RECIPROCITY_STATES: ReadonlySet<FilingStateCode> = new Set(["IN"]);',
-        "(singleRes && (entry.doubleTaxedIncomeCents !== undefined || entry.actualOtherStateTaxPaidCents !== undefined))",
-        "if (residents.length === 0 || hasExplicitOstcInputs(entry, entries)) return false;",
-        "return residents.every((res) => !isReverseCreditPair(res.state, entry.state) && hasWageReciprocity(res.state, entry.state));",
-        ".filter((w2) => w2.state.trim().toUpperCase() === code)",
-        ".map((w2) => (w2.box16StateWagesCents > 0 ? w2.box16StateWagesCents : w2.box1WagesCents))",
-        "const scale = rawRatio.den < 1_000n ? 1_000n : rawRatio.den;",
-        "if (sourceCents <= workWages) return sourceCents;",
-        "if (sumSafeCents([unroundedSource, -rawWorkWages]) <= 50) return workWages;",
-        "const exclusionCents = Math.max(0, math.line(sourcedWages));",
-        "const exclusionCents = Math.min(sourceCents, workWages);",
-        "const remaining = Math.max(0, sumSafeCents([sourceCents, -exclusionCents]));",
-        "const totalWagesCents = sumSafeCents([federal.wagesCents, -math.line(rawBox1Cents), rawBox1Cents]);",
-        "if (entry.stateSourceIncomeCents !== wages) return undefined;",
-    ],
-}
-STATE_NORTHEAST_HELPERS_ANCHORS: dict[str, list[str]] = {
-    "src/tax/states/northeast-helpers.ts": [
-        "if (!isJointSpouseReturn(input)) return null;",
-        '...input.w2s.filter((w2) => w2.owner === "spouse").map((w2) => w2.box1WagesCents),',
-        "const clampedSpouseCents = Math.max(0, Math.min(Math.max(0, totalCents), spouseCents));",
-        "return math.line(sumSafeCents([federal.usTreasuryInterestCents, federal.usTreasuryDividendCents]));",
-        "return Math.max(0, sumSafeCents([federal.agiCents, -treasuryInterestCents(federal, math)]));",
-        "return Math.min(maxCents, ceilDiv(amountCents - startCents, widthCents) * stepCents);",
-        "dropPerStepCents: stepCents",
-        "if (agiCents <= upToDollars * 100) {",
-        "return Math.min(taxCents, math.applyRationalRate(taxCents, BigInt(percent), 100n));",
-        "return math.applyRationalRate(amountCents, BigInt(remainingFifths), 5n);",
-    ],
-}
-STATE_SCHEDULE_HELPERS_ANCHORS: dict[str, list[str]] = {
-    "src/tax/states/schedule-e-structured.ts": [
-        "line(k1.nonpassiveIncomeCents),",
-        "-line(k1.nonpassiveLossCents),",
-        "-line(k1.section179Cents),",
-        "line(k1.passiveIncomeCents),",
-        "-line(k1.passiveLossCents),",
-        'k1s.filter((k1) => k1.entityType === "P").map(k1NetCents)',
-        'k1s.filter((k1) => k1.entityType === "S").map(k1NetCents)',
-        "computeScheduleEPropertyNetCents(property, line)",
-    ],
-    "src/tax/states/mfs-deduction.ts": [
-        'return input.filingStatus === "mfs" && input.spouseItemizes === true;',
-        "return { standardDeductionCents: 0, deductionCents: itemizedDeductionCents, usedItemized: true };",
-        "const usedItemized = itemizedDeductionCents > standardDeductionCents;",
-        "deductionCents: usedItemized ? itemizedDeductionCents : standardDeductionCents, usedItemized",
-    ],
-    "src/tax/states/dispositions.ts": [
-        "form8949GainLossCents(lot.proceedsCents, lot.costBasisCents, form8949AdjustmentCents(lot))",
-        "Math.max(",
-        "input.form4797Section1231GainCents,",
-        "input.k1ShortTermCapitalGainCents,",
-        "input.k1LongTermCapitalGainCents,",
-        "...input.form1099Divs.map((form) => form.box2aCapitalGainDistCents),",
     ],
 }
 STATE_CASUALTY_LOSS_ANCHORS: dict[str, list[str]] = {
