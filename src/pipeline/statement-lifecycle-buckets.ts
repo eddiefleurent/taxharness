@@ -10,7 +10,7 @@ export function recipientTokenKind(token: string): string | null {
 }
 
 export function extraOwnersFor(query: ScopeKey, role: "original" | "corrected"): readonly string[] | undefined {
-  if (query.account === null || query.recipient === null) return undefined;
+  if (query.account === null) return undefined;
   if (role === "original" && query.owner === "joint") return INDIVIDUAL_OWNERS;
   if (role === "corrected" && (query.owner === "primary" || query.owner === "spouse") && !query.ownerHint) return JOINT_OWNER;
   return undefined;

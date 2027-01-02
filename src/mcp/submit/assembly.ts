@@ -22,6 +22,7 @@ import {
 import type { mergeSubmittedLots } from "./capital.js";
 import { applyForm1095AAssembly } from "./form1095a-assembly.js";
 import { applyForm1098ScheduleAAssembly } from "./form1098-assembly.js";
+import { incomingLifecycleSources, pushSubmittedLifecycleWarnings } from "./lifecycle-warnings.js";
 import { reportMergedOwnerConflicts } from "./owner.js";
 import type { DocState, Finding } from "./records.js";
 import { applySpecialFormAssemblies, type EngineSpecialForms, type SpecialContrib } from "./special.js";
@@ -34,6 +35,7 @@ export function mergeReconciledWithDraft(
   draft: TaxReturnInput,
   reconciled: PostExtractionAssemblyResult["reconciled"],
   scheduleCOwner: "primary" | "spouse",
+  lifecycles?: RecordLifecycles,
 ) {
   const lifecycleWarnings: IngestPipelineResult["importWarnings"] = [];
   const ownerConflicts: Array<OwnerConflictMatch<unknown> & { kind: RecordKind }> = [];
@@ -42,12 +44,18 @@ export function mergeReconciledWithDraft(
     existing: readonly T[],
     incoming: readonly T[],
     keyOf?: (record: T) => string,
+    resolveOriginal?: (record: T) => unknown,
   ) => {
-    const merged = mergeRecordKind(kind, existing, incoming, keyOf ? { keyOf } : undefined);
+    const incomingSources = incomingLifecycleSources(incoming, lifecycles, resolveOriginal);
+    const merged = mergeRecordKind(kind, existing, incoming, {
+      ...(keyOf ? { keyOf } : {}),
+      ...(incomingSources ? { incomingSources } : {}),
+    });
     const life = reconcileCrossBatchKind({
       kind,
       existingCount: existing.length,
       merged: merged.records,
+      sources: merged.sources,
       keptIncoming: merged.keptIncoming,
     });
     lifecycleWarnings.push(...life.warnings);
@@ -55,7 +63,7 @@ export function mergeReconciledWithDraft(
     return { records: life.records, keptIncoming: life.keptIncoming };
   };
   const w2Copies = resolveW2FallbackCopies(draft.w2s, reconciled.w2s);
-  const w2s = mergeWithLifecycle("w2s", w2Copies.existing, w2Copies.incoming);
+  const w2s = mergeWithLifecycle("w2s", w2Copies.existing, w2Copies.incoming, undefined, (row) => w2Copies.original.get(row) ?? row);
   w2s.keptIncoming = w2s.keptIncoming.map((row) => w2Copies.original.get(row) ?? row);
   const form1099Ints = mergeWithLifecycle("form1099Ints", draft.form1099Ints, reconciled.form1099Ints);
   const form1099Divs = mergeWithLifecycle("form1099Divs", draft.form1099Divs, reconciled.form1099Divs);
@@ -134,6 +142,7 @@ type AssemblyArgs = {
   mergeLineage?: RecordMergeLineage;
   allFindings: Finding[];
   warningsList: Finding[];
+  isoLifecycleWarnings?: readonly IngestPipelineResult["importWarnings"][number][];
   hasWorkspace: boolean;
   priorProvenance: PriorSubmissionProvenance;
 };
@@ -148,17 +157,6 @@ export function applyGlobalAssemblies(args: AssemblyArgs) {
   const { keptObjects, mergeLineage, warningsList, hasWorkspace, priorProvenance } = args;
   const { reconciled } = assembled;
   for (const warning of assembled.duplicateWarnings) warningsList.push({ code: "native_duplicate", message: warning.message });
-  const replacedForms = new Set<string>();
-  for (const warning of mergedRecords.lifecycleWarnings) {
-    const replaced = /^Superseded original (.+?) on .+ was replaced by a corrected statement\./.exec(warning.message);
-    if (replaced?.[1]) replacedForms.add(replaced[1]);
-    if (!/Form 1098(?!-)/.test(warning.message)) warningsList.push({ code: "statement_lifecycle", message: warning.message });
-  }
-  for (const warning of assembled.lifecycleWarnings) {
-    const unmatched = /^Corrected (.+?) on .+ does not match any original statement/.exec(warning.message);
-    if (unmatched?.[1] && replacedForms.has(unmatched[1])) continue;
-    warningsList.push({ code: "statement_lifecycle", message: warning.message });
-  }
   for (const warning of assembled.incompleteEquityWarnings) warningsList.push({ code: "incomplete_equity", message: warning.message });
   const excluded = new Set<object>();
   const keptNew = <T extends object>(records: readonly T[]) => records.filter((record) => keptObjects.has(record));
@@ -204,6 +202,7 @@ export function applyGlobalAssemblies(args: AssemblyArgs) {
     scheduleCOwner,
     mergedRecords: { ...mergedRecords.records, capitalLots: lotMerge.lots },
     activeForm1098s,
+    lifecycles: args.lifecycles,
     scheduleAPopulated,
     hasWorkspace,
     docStates,
@@ -321,6 +320,23 @@ export function applyGlobalAssemblies(args: AssemblyArgs) {
     docStates,
     specialContrib: args.specialContrib,
     allFindings: args.allFindings,
+    warningsList,
+  });
+  pushSubmittedLifecycleWarnings({
+    assembledWarnings: assembled.lifecycleWarnings,
+    mergedLifecycleWarnings: mergedRecords.lifecycleWarnings,
+    form1098LifecycleWarnings: form1098.lifecycleWarnings,
+    isoLifecycleWarnings: args.isoLifecycleWarnings,
+    reconciled,
+    lifecycles: args.lifecycles,
+    keptObjects,
+    activeForm1095As: args.activeForm1095As,
+    form1095ADuplicateDocs: form1095A.docDuplicate,
+    form1095AStatusByDoc,
+    eduContrib,
+    specialContrib: args.specialContrib,
+    specialDuplicateDocs: special.docDuplicate,
+    apply8863,
     warningsList,
   });
   const countedSet = new Set<object>();

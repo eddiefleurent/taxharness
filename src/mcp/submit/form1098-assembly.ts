@@ -3,7 +3,10 @@ import { form1098ImportWarning } from "../../pipeline/ingest-records.js";
 import { assembleScheduleAWithSeeding } from "../../pipeline/post-extract-assembly.js";
 import { mergeRecordKind } from "../../pipeline/return-merge.js";
 import { excludeForm1098Contributions, mergeScheduleAWithSeeding, scheduleAWithholdingCents } from "../../pipeline/schedule-a-merge.js";
+import type { RecordLifecycles } from "../../pipeline/statement-lifecycle.js";
+import type { IngestPipelineResult } from "../../pipeline/types.js";
 import type { FilingStatus, TaxReturnInput, TaxReturnInputDraft } from "../../tax/core/schemas.js";
+import { incomingLifecycleSources } from "./lifecycle-warnings.js";
 import type { DocState, Finding } from "./records.js";
 
 interface Form1098AssemblyResult {
@@ -13,6 +16,7 @@ interface Form1098AssemblyResult {
   form1098Applied: boolean;
   seededSkippedForm1098s: ReadonlySet<object>;
   deduplicatedCount: number;
+  lifecycleWarnings: IngestPipelineResult["importWarnings"];
 }
 
 export function applyForm1098ScheduleAAssembly(args: {
@@ -21,6 +25,7 @@ export function applyForm1098ScheduleAAssembly(args: {
   scheduleCOwner: "primary" | "spouse";
   mergedRecords: Parameters<typeof assembleScheduleAWithSeeding>[0]["sources"] & Parameters<typeof scheduleAWithholdingCents>[0];
   activeForm1098s: NonNullable<TaxReturnInput["form1098s"]>;
+  lifecycles?: RecordLifecycles;
   scheduleAPopulated: boolean;
   hasWorkspace: boolean;
   docStates: DocState[];
@@ -35,6 +40,7 @@ export function applyForm1098ScheduleAAssembly(args: {
     scheduleCOwner,
     mergedRecords,
     activeForm1098s,
+    lifecycles,
     scheduleAPopulated,
     hasWorkspace,
     docStates,
@@ -75,22 +81,29 @@ export function applyForm1098ScheduleAAssembly(args: {
       form1098Applied: false,
       seededSkippedForm1098s: new Set<object>(),
       deduplicatedCount: 0,
+      lifecycleWarnings: [],
     };
   }
   const baseForm1098s = draft.form1098s ?? [];
-  const form1098Merged = activeForm1098s.length > 0 ? mergeRecordKind("form1098s", baseForm1098s, activeForm1098s) : undefined;
+  const incomingSources = incomingLifecycleSources(activeForm1098s, lifecycles);
+  const form1098Merged =
+    activeForm1098s.length > 0
+      ? mergeRecordKind("form1098s", baseForm1098s, activeForm1098s, incomingSources ? { incomingSources } : undefined)
+      : undefined;
   const form1098Life = form1098Merged
     ? reconcileCrossBatchKind({
         kind: "form1098s",
         existingCount: baseForm1098s.length,
         merged: form1098Merged.records,
+        sources: form1098Merged.sources,
         keptIncoming: form1098Merged.keptIncoming,
       })
     : undefined;
   let deduplicatedCount = 0;
+  const lifecycleWarnings: IngestPipelineResult["importWarnings"] = [];
   if (form1098Merged && form1098Life) {
     deduplicatedCount = form1098Merged.skipped;
-    for (const warning of form1098Life.warnings) warningsList.push({ code: "statement_lifecycle", message: warning.message });
+    lifecycleWarnings.push(...form1098Life.warnings);
     for (const skipped of [...form1098Merged.skippedRecords, ...form1098Life.supersededIncoming]) excluded.add(skipped);
   }
   const keptNewForm1098s = form1098Life?.keptIncoming ?? [];
@@ -142,5 +155,6 @@ export function applyForm1098ScheduleAAssembly(args: {
     form1098Applied: scheduleAApplied && shouldSeedScheduleA,
     seededSkippedForm1098s: scheduleAApplied ? seededSkippedForm1098s : new Set<object>(),
     deduplicatedCount,
+    lifecycleWarnings,
   };
 }
