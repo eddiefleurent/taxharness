@@ -337,6 +337,34 @@ describe("Cross-batch compatible identity matching and short mask normalization"
     });
   });
 
+  it("preserves confirmed primary wages when a matching spouse W-2 is replayed", () => {
+    runProperty({
+      name: "confirmed primary attribution survives a spouse replay with identical wages",
+      runs: 16,
+      baseSeed: 0xca11_0107,
+      generate: (rng) => rng.int(10_000, 160_000),
+      check: (wages) => {
+        const row = { employer: "Synthetic Employer", box1WagesCents: wages, box2FedWithheldCents: 0 };
+        const fallback = W2Schema.parse({ ...row, id: "fallback", owner: "primary", ownerFallback: true });
+        const primary = W2Schema.parse({ ...row, id: "primary", owner: "primary" });
+        const spouse = W2Schema.parse({ ...row, id: "spouse", owner: "spouse" });
+        for (const incoming of [
+          [primary, spouse],
+          [spouse, primary],
+        ]) {
+          const draft = draftOf({ filingStatus: "mfs", w2s: [fallback] });
+          const confirmed = mergeReconciledWithDraft(draft, emptyReconciled({ w2s: incoming }), "primary").records;
+          const replay = mergeReconciledWithDraft({ ...draft, ...confirmed }, emptyReconciled({ w2s: [spouse] }), "primary").records;
+          expect(replay.w2s.map(({ owner, box1WagesCents }) => [owner, box1WagesCents]).sort()).toEqual([
+            ["primary", wages],
+            ["spouse", wages],
+          ]);
+          expect(confirmed.w2s.find((record) => record.owner === "primary")?.ownerFallback).toBeUndefined();
+        }
+      },
+    });
+  });
+
   it("never lets an unidentified 1099-INT absorb two distinct same-payer accounts", () => {
     runProperty({
       name: "compatible replay preserves known account identity for a later distinct account",

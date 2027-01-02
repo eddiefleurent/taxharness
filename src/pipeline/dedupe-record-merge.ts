@@ -125,6 +125,7 @@ export function mergeRecordsWithUniqueIds<T>(
     preserveIds?: boolean;
     retainDuplicate?: (record: T) => boolean;
     identityOf?: (record: T) => CompatibleIdentity;
+    mergeDuplicate?: (existing: T, incoming: T) => T;
     existingSources?: Partial<Record<number, PdfSource>>;
     incomingSources?: Partial<Record<number, PdfSource>>;
     remap?: (source: PdfSource) => PdfSource;
@@ -167,6 +168,8 @@ export function mergeRecordsWithUniqueIds<T>(
           const { accountLast4 } = options.identityOf(record);
           if (accountLast4) records[matchedIndex] = { ...matched, accountLast4 };
         }
+        const retained = records[matchedIndex];
+        if (retained !== undefined && options.mergeDuplicate) records[matchedIndex] = options.mergeDuplicate(retained, record);
       }
       skipped += 1;
       skippedRecords.push(record);

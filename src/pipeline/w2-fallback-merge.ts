@@ -1,9 +1,25 @@
+import { isRecord } from "../tax/core/guards.js";
 import type { W2 } from "../tax/core/schemas.js";
 import { w2TwinKey } from "./dedupe-w2.js";
 import { extractRecordIdentity, withCorrectedDedupKey } from "./draft-lifecycle-merge.js";
 
 const twinKey = withCorrectedDedupKey(w2TwinKey);
 const isFallback = (row: W2) => row.owner === "primary" && row.ownerFallback === true && row.ownerUncertain === undefined;
+
+export function confirmMergedW2Owner<T>(existing: T, incoming: T): T {
+  if (
+    !isRecord(existing) ||
+    !isRecord(incoming) ||
+    existing.owner !== "primary" ||
+    existing.ownerFallback !== true ||
+    incoming.owner !== "primary" ||
+    incoming.ownerFallback === true ||
+    incoming.ownerUncertain === true
+  )
+    return existing;
+  const { ownerFallback: _fallback, ...confirmed } = existing;
+  return confirmed as T;
+}
 
 export function resolveW2FallbackCopies(existing: readonly W2[], incoming: readonly W2[]) {
   const original = new WeakMap<W2, W2>();

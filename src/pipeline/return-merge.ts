@@ -46,6 +46,7 @@ import { mergeCarryforwardFields, mergeDraftIso, mergeFileKeys, mergeSpecialForm
 import { mergeBatchScheduleA } from "./schedule-a-merge.js";
 import { mergeScheduleK1Records } from "./schedule-k1-merge.js";
 import type { IngestPipelineResult, PageAuditRecord, PdfSource, RecordSources } from "./types.js";
+import { confirmMergedW2Owner } from "./w2-fallback-merge.js";
 
 export {
   CARRYFORWARD_FIELD_REGISTRY,
@@ -177,6 +178,7 @@ export function mergeRecordKind<T>(
     fallbackPrefix: kind,
     preserveIds: kind === "ssa1099s",
     ...(kind === "capitalLots" || kind === "form1098s" ? {} : { identityOf: extractRecordIdentity }),
+    ...(kind === "w2s" ? { mergeDuplicate: confirmMergedW2Owner } : {}),
     ...rest,
   });
 }
