@@ -142,28 +142,41 @@ jobs:
           name: mutation-oracles
           path: ${{ runner.temp }}/mutation-oracles
 
+      - name: Check mutation Z3 oracles
+        id: mutation-oracles
+        run: |
+          oracle_dir="${RUNNER_TEMP}/mutation-oracles"
+          if [ -f "${oracle_dir}/replay-oracle.json" ] \
+            && [ -f "${oracle_dir}/gap-oracle.json" ] \
+            && [ -f "${oracle_dir}/federal-worksheets-oracle.json" ] \
+            && [ -f "${oracle_dir}/deduction-elections-oracle.json" ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Detect Python version and patch level
         id: python-version
-        if: steps.download-oracles.outcome != 'success'
+        if: steps.mutation-oracles.outputs.ready != 'true'
         run: echo "version=$(python3 -c 'import re, sys; print(re.sub(r"[^A-Za-z0-9._-]+", "-", sys.version))')" >> "$GITHUB_OUTPUT"
 
       - name: Cache Z3 Python virtualenv
         id: z3-venv-cache
-        if: steps.download-oracles.outcome != 'success'
+        if: steps.mutation-oracles.outputs.ready != 'true'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: formal/.venv
           key: z3-venv-${{ runner.os }}-${{ runner.arch }}-py${{ steps.python-version.outputs.version }}-z3-solver-${{ env.Z3_SOLVER_VERSION }}
 
       - name: Cache pip
-        if: steps.download-oracles.outcome != 'success' && steps.z3-venv-cache.outputs.cache-hit != 'true'
+        if: steps.mutation-oracles.outputs.ready != 'true' && steps.z3-venv-cache.outputs.cache-hit != 'true'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/pip
           key: pip-${{ runner.os }}-${{ runner.arch }}-py${{ steps.python-version.outputs.version }}-z3-solver-${{ env.Z3_SOLVER_VERSION }}
 
       - name: Install Z3
-        if: steps.download-oracles.outcome != 'success' && steps.z3-venv-cache.outputs.cache-hit != 'true'
+        if: steps.mutation-oracles.outputs.ready != 'true' && steps.z3-venv-cache.outputs.cache-hit != 'true'
         run: |
           python3 -m venv formal/.venv
           formal/.venv/bin/pip install "z3-solver==${Z3_SOLVER_VERSION}"
@@ -180,8 +193,8 @@ jobs:
           PYTHONDONTWRITEBYTECODE: "1"
           MUTATION_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
           SUMMARY_OUT: ${{ runner.temp }}/mutation-summary-${{ matrix.shard }}.json
-          MUTATION_PYTHON: ${{ steps.download-oracles.outcome == 'success' && 'python3' || 'formal/.venv/bin/python' }}
-          TAXHARNESS_REQUIRE_ORACLE_CAPTURE: ${{ steps.download-oracles.outcome == 'success' && '1' || '0' }}
+          MUTATION_PYTHON: ${{ steps.mutation-oracles.outputs.ready == 'true' && 'python3' || 'formal/.venv/bin/python' }}
+          TAXHARNESS_REQUIRE_ORACLE_CAPTURE: ${{ steps.mutation-oracles.outputs.ready == 'true' && '1' || '0' }}
         run: >-
           bun formal/mutation/check-mutation-fidelity.ts --python "$MUTATION_PYTHON" --oracle-dir "$RUNNER_TEMP/mutation-oracles" --shard "$MUTATION_SHARD" --summary-out "$SUMMARY_OUT"
           --claim-seed "$GITHUB_RUN_NUMBER" --claim-scale 20 --claim-finds-in formal/.claim-finds --claim-finds-out "$RUNNER_TEMP/claim-finds-${{ matrix.shard }}.json"
