@@ -158,20 +158,22 @@ export interface LineAmount {
   line: string;
   label: string;
   amountCents: number;
+  canonicalLine?: string;
 }
 
 interface LineChange {
   scope: string;
   form: string;
   line: string;
+  beforeLine?: string;
   label: string;
   beforeCents: number;
   afterCents: number;
   deltaCents: number;
 }
 
-function lineKey(entry: { scope: string; form: string; line: string }): string {
-  return `${entry.scope}\u0000${entry.form}\u0000${entry.line}`;
+function lineKey(entry: { scope: string; form: string; line: string; canonicalLine?: string }): string {
+  return `${entry.scope}\u0000${entry.form}\u0000${entry.canonicalLine ?? entry.line}`;
 }
 
 const formCollator = new Intl.Collator("en-US", { numeric: true });
@@ -196,6 +198,7 @@ export function diffLines(before: readonly LineAmount[], after: readonly LineAmo
         scope: base.scope,
         form: base.form,
         line: base.line,
+        ...(a !== undefined && b !== undefined && a.line !== b.line ? { beforeLine: a.line } : {}),
         label: base.label,
         beforeCents,
         afterCents,
@@ -208,7 +211,8 @@ export function diffLines(before: readonly LineAmount[], after: readonly LineAmo
         Number(b.scope === "federal") - Number(a.scope === "federal") ||
         compareFormIds(a.scope, b.scope) ||
         compareFormIds(a.form, b.form) ||
-        compareFormIds(a.line, b.line),
+        compareFormIds(a.line, b.line) ||
+        compareFormIds(a.label, b.label),
     );
 }
 
