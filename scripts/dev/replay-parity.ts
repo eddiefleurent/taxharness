@@ -3,6 +3,7 @@ import { handleMcpRequest } from "../../src/mcp/core/server.js";
 import type { TaxReturnInputDraft } from "../../src/tax/core/schemas.js";
 import { calculateReturn, type Federal1040Result } from "../../src/tax/engine.js";
 import { filingReadiness } from "../../src/tax/filing-readiness.js";
+import { scheduleTwoPartTwoTaxCents } from "../../src/tax/index.js";
 import { workspaceDocumentReadiness } from "../../src/ui/draft/return-state.js";
 import { buildReviewQueue } from "../../src/ui/review/review-queue.js";
 import { calculationSchema, type ParityPlan, planSchema, toolResultSchema, validationSchema } from "./replay-parity-schema.js";
@@ -233,7 +234,7 @@ export function runUiPath(input: TaxReturnInputDraft): ParitySnapshot {
         agiCents: f.agiCents,
         taxableIncomeCents: f.taxableIncomeCents,
         incomeTaxCents: f.incomeTaxCents,
-        otherTaxesCents: f.otherTaxesCents,
+        otherTaxesCents: scheduleTwoPartTwoTaxCents(f),
         totalTaxCents: f.totalTaxCents,
         totalPaymentsCents: f.totalPaymentsCents,
       },
