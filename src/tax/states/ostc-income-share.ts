@@ -99,6 +99,9 @@ export function claimingTaxOnIncomeCents(
   if (row.otherStateIncomeTaxCents !== undefined) {
     return Math.min(row.apportionedTaxBeforeCreditsCents, math.line(Math.max(0, row.otherStateIncomeTaxCents(incomeCents, otherState))));
   }
+  if (rule?.capMethod === "washington") {
+    return incomeCents > 0 ? Math.max(0, row.apportionedTaxBeforeCreditsCents) : 0;
+  }
   return taxOnDoubleTaxedIncomeCents(row, incomeCents, ostcDenominatorCents(row, rule, federal, math), math, {
     scale: rule?.ratioScaleByYear?.[taxYear] ?? rule?.ratioScale,
     minimum: rule?.minimumShare,
@@ -156,11 +159,12 @@ export function formIncomeCents(
   return taxable <= source ? taxable : Math.min(source, math.applyRationalRate(taxable, otherRatio.num, otherRatio.den));
 }
 
-export function prorateCentsByIncome(cents: number, shareCents: number, totalCents: number, math: LineMath, scale: bigint): number {
+export function prorateCentsByIncome(cents: number, shareCents: number, totalCents: number, math: LineMath, scale?: bigint): number {
   if (totalCents <= 0) return 0;
   const base = Math.max(0, cents);
   const covered = Math.max(0, Math.min(shareCents, totalCents));
-  const share = roundStateRatio({ num: BigInt(covered), den: BigInt(totalCents) }, scale);
+  const raw: Rational = { num: BigInt(covered), den: BigInt(totalCents) };
+  const share = scale === undefined ? raw : roundStateRatio(raw, scale);
   return Math.min(base, math.applyRationalRate(base, share.num, share.den));
 }
 

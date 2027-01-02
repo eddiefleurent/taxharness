@@ -11,6 +11,7 @@ import {
 } from "../../src/export/acroform-manifest.js";
 import type { RadioFieldValue } from "../../src/export/field-format.js";
 import { decryptPdfIfEncrypted } from "../../src/export/pdf/pdf-decrypt.js";
+import { discoverSchedules2026, mappedScheduleFields2026 } from "./audit-pdf-visuals-2026-schedules.js";
 import {
   detectBoundaryOverflow,
   detectDegenerateWidgets,
@@ -219,7 +220,7 @@ export async function auditPinnedTemplates(
   options?: AuditPinnedTemplatesOptions,
 ): Promise<PdfVisualAuditResult> {
   const root = resolve(rootInput);
-  const templates = selectPinnedTemplates(discoverPinnedTemplates(root), options);
+  const templates = selectPinnedTemplates([...discoverPinnedTemplates(root), ...discoverSchedules2026(root)], options);
   const measure = await helveticaMeasure();
   const assetsDir = join(root, "assets", "forms", "2025");
   const assetsPresent = existsSync(assetsDir);
@@ -253,7 +254,7 @@ export async function auditPinnedTemplates(
       }
       continue;
     }
-    const mappedFieldNames = mappedByTemplate.get(template.key);
+    const mappedFieldNames = mappedScheduleFields2026.get(template.key) ?? mappedByTemplate.get(template.key);
     if (!mappedFieldNames || mappedFieldNames.size === 0) zeroMappedTemplates.push(template.key);
     try {
       const result = await auditTemplateFile(template, measure, {

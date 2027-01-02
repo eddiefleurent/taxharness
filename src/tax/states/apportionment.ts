@@ -312,7 +312,7 @@ export function calculateApportionedStateReturns(
     const nrLocalWh =
       !reciprocalFullExempt && (postOstc.statutory?.localWithholdingCents ?? 0) > 0 ? postOstc.statutory?.localWithholdingCents : undefined;
     const resolvedLocalWh = isFull ? (statutoryPaymentsAdjustmentCents === undefined ? fullLocalWh : undefined) : nrLocalWh;
-    const wiredAddback = appliedPtetAddbackFromState(state);
+    const wiredAddback = postOstc.statutory?.ptetAddbackCents ?? appliedPtetAddbackFromState(state);
     const wiredExclusion = state.ptetExclusionCents ?? state.lines.find((line) => line.line === "PTET-EXCL")?.amountCents ?? 0;
     const eligibleTaxCents =
       row.ptetCreditEligibleTaxCents !== undefined
@@ -334,7 +334,8 @@ export function calculateApportionedStateReturns(
       {
         ...baseState,
         status:
-          postOstc.state.status === "no_income_tax" && (totalTaxCents > 0 || (presentation.formName !== null && totalPaymentsCents > 0))
+          postOstc.state.status === "no_income_tax" &&
+          (totalTaxCents > 0 || otherStateTaxCreditCents > 0 || (presentation.formName !== null && totalPaymentsCents > 0))
             ? "calculated"
             : postOstc.state.status,
         ...(wiredAddback > 0 && { ptetAddbackCents: wiredAddback }),

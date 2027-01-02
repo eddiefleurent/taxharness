@@ -50,53 +50,55 @@ export function FiledPacketEvidenceTable({ draft, onChange }: { draft: FiledPack
   };
   return (
     <section className="filed-evidence" aria-labelledby={captionId} data-testid="filed-evidence">
-      <table className="filed-evidence-table">
-        <caption id={captionId}>
-          Extracted lines for {draft.taxYear ?? "an unconfirmed year"}. Check each amount against the PDF page before confirming.
-        </caption>
-        <thead>
-          <tr>
-            <th scope="col">Line</th>
-            <th scope="col">Page</th>
-            <th scope="col">Printed label</th>
-            <th scope="col">Legibility</th>
-            <th scope="col">Amount ($)</th>
-            <th scope="col">
-              <span className="visually-hidden">Remove</span>
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          {keyedLines(draft.lines).map(({ line, position: index, key }) => (
-            <tr key={key} data-testid="filed-evidence-row">
-              <th scope="row">{lineName(line)}</th>
-              <td>{line.evidence.page}</td>
-              <td>{line.evidence.printedLabel}</td>
-              <td>
-                <span className={`filed-evidence-badge filed-evidence-${line.evidence.legibility}`}>
-                  {line.evidence.legibility === "clear" ? "Clear" : "Check closely"}
-                </span>
-              </td>
-              <td>
-                <AmountCell
-                  line={line}
-                  onChange={(amountCents) => update(draft.lines.map((row, i) => (i === index ? { ...row, amountCents } : row)))}
-                />
-              </td>
-              <td>
-                <button
-                  type="button"
-                  className="btn btn-sm btn-ghost filed-evidence-remove"
-                  aria-label={`Remove ${lineName(line)}`}
-                  onClick={() => update(draft.lines.filter((_, i) => i !== index))}
-                >
-                  Remove
-                </button>
-              </td>
+      <div className="filed-evidence-table-wrap">
+        <table className="filed-evidence-table">
+          <caption id={captionId}>
+            Extracted lines for {draft.taxYear ?? "an unconfirmed year"}. Check each amount against the PDF page before confirming.
+          </caption>
+          <thead>
+            <tr>
+              <th scope="col">Line</th>
+              <th scope="col">Page</th>
+              <th scope="col">Printed label</th>
+              <th scope="col">Legibility</th>
+              <th scope="col">Amount ($)</th>
+              <th scope="col">
+                <span className="visually-hidden">Remove</span>
+              </th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {keyedLines(draft.lines).map(({ line, position: index, key }) => (
+              <tr key={key} data-testid="filed-evidence-row">
+                <th scope="row">{lineName(line)}</th>
+                <td>{line.evidence.page}</td>
+                <td>{line.evidence.printedLabel}</td>
+                <td>
+                  <span className={`filed-evidence-badge filed-evidence-${line.evidence.legibility}`}>
+                    {line.evidence.legibility === "clear" ? "Clear" : "Check closely"}
+                  </span>
+                </td>
+                <td>
+                  <AmountCell
+                    line={line}
+                    onChange={(amountCents) => update(draft.lines.map((row, i) => (i === index ? { ...row, amountCents } : row)))}
+                  />
+                </td>
+                <td>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-ghost filed-evidence-remove"
+                    aria-label={`Remove ${lineName(line)}`}
+                    onClick={() => update(draft.lines.filter((_, i) => i !== index))}
+                  >
+                    Remove
+                  </button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
       {!draft.lines.length && <p role="status">No lines are left to compare.</p>}
       {draft.warnings.length > 0 && (
         <ul className="filed-evidence-warnings">

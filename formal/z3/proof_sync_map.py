@@ -19,6 +19,8 @@ INFRA_Z3_FILES: frozenset[str] = frozenset({
 TASK_PROOF_MODULES: dict[str, tuple[str, ...]] = {
     "federal_state_allocations": ("formal/z3/federal_state_allocations.py",),
     "form_1099r_helpers": ("formal/z3/form_1099r_helpers.py",),
+    "form_8962_helpers": ("formal/z3/form_8962_helpers.py",),
+    "health_giving_calculators": ("formal/z3/health_giving_calculators.py",),
     "w2_local_withholding": ("formal/z3/w2_local_withholding.py",),
     "form_1040_balance": ("formal/z3/form_1040_balance.py",),
     "form_8962_merge": ("formal/z3/form_8962_merge.py",),

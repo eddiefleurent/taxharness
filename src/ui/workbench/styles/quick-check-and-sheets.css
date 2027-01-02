@@ -38,7 +38,7 @@
 
 .quick-check-basics-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
   gap: 0.625rem;
 }
 
@@ -113,7 +113,7 @@
 
 .radar-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
   gap: 0.625rem;
 }
 
@@ -254,6 +254,9 @@
   gap: 4px;
 }
 .sheet-controls .pill {
+  display: inline-flex;
+  align-items: center;
+  min-height: 1.75rem;
   border: 1px solid var(--control-border);
   border-radius: 999px;
   background: transparent;

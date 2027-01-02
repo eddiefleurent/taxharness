@@ -35,6 +35,7 @@ STATE_APPORTIONMENT_ANCHORS: dict[str, list[str]] = {
         "const freedRefundableCents = rawTotalTaxCents < 0 ? -rawTotalTaxCents : 0;",
         "row.statutory?.paymentsAdjustmentCents ?? state.paymentsAdjustmentCents ?? 0",
         "const statutoryPaymentsAdjustmentCents = postOstc.statutory?.paymentsAdjustmentCents;",
+        "const wiredAddback = postOstc.statutory?.ptetAddbackCents ?? appliedPtetAddbackFromState(state);",
         "Math.max(0, sumSafeCents([row.ptetCreditEligibleTaxCents, -otherStateTaxCreditCents]))",
         "refundOrOwedCents: sumSafeCents([settledReturn.refundCents, -settledReturn.amountOwedCents])",
         'stateReturns.find((r) => r.code === input.state) ?? stateReturns[0] ?? uncalculatedStateResult({ ...input, state: "none" }, federal)',
@@ -50,8 +51,9 @@ STATE_APPORTIONMENT_SUMMARY_ANCHORS: dict[str, list[str]] = {
         "base?.ostcIncomeBaseCents ?? base?.stateIncomeCents ?? base?.apportionment?.worldwideIncomeCents(entry) ?? federal.agiCents;",
         "totalPaymentsCents: sumSafeCents([withholdingCents, localWithholdingCents, estimatedPaymentsCents, refundableCreditsCents])",
         'if (row.entry.residency === "nonresident") continue;',
-        'if (ptetOutOfStateAddbackTreatmentFor(stateCode) !== "when_ostc_creditable") continue;',
-        "if (item.creditCents > 0 && (item.entityLevelPtetPaidCents ?? 0) > 0) claimedSources.add(item.otherState);",
+        'const treatment = ptetOutOfStateAddbackTreatmentFor(stateCode, input.taxYear);',
+        'if (treatment !== "when_ostc_creditable" && treatment !== "when_ostc_claimed") continue;',
+        'if (item.creditCents > 0 && (treatment === "when_ostc_claimed" || (item.entityLevelPtetPaidCents ?? 0) > 0)) {',
         "if (claimedSources.size === 0) continue;",
         "if (computeOutOfStatePtetAddback(input, stateCode, math, claimedSources).outOfStateAddbackCents > 0)",
         "Math.max(0, sumSafeCents([state.localTaxCents, -deltaCents]))",
@@ -165,6 +167,30 @@ STATE_WITHHOLDING_ANCHORS: dict[str, list[str]] = {
     ],
 }
 
+STATE_PRE_OBBBA_DEPENDENT_CARE_ANCHORS: dict[str, list[str]] = {
+    "src/tax/states/pre-obbba-dependent-care.ts": [
+        "if (input.taxYear < 2026) return Number.POSITIVE_INFINITY;",
+        'return input.filingStatus === "mfs" && !input.dependentCareMfsException ? d(2_500) : d(5_000);',
+        "const limitCents = preObbbaDependentCareExclusionLimitCents(input);",
+        "if (!Number.isFinite(limitCents) || rawExcludedCents === undefined) return 0;",
+        "return Math.max(0, sumSafeCents([math.line(rawExcludedCents), -limitCents]));",
+        "if (input.dependentCareQualifyingPersons !== undefined) return input.dependentCareQualifyingPersons;",
+        "const disabled = dep.isDisabled === true || dep.eicDetails?.disabled === true;",
+        "const age = dep.age ?? (dep.eicDetails?.birthYear !== undefined ? input.taxYear - dep.eicDetails.birthYear : undefined);",
+        "if (disabled || (age !== undefined && age < 13)) count += 1;",
+        'if (input.filingStatus === "mfj" && input.qualifyingSurvivingSpouse !== true && input.spouseIncapableOfSelfCare === true) {',
+        "if (preObbbaDependentCareAdditionCents(input, federal, math) <= 0) {",
+        "return Math.max(0, federal.form2441EligibleExpensesCents ?? 0);",
+        'if (input.filingStatus === "mfs" && !input.dependentCareMfsException) return 0;',
+        "if (form2441QualifyingPersons(input) < 2) return 0;",
+        "const earnedIncomeLimitCents = federal.form2441EarnedIncomeLimitCents ?? Number.MAX_SAFE_INTEGER;",
+        "excludedDependentCareBenefitsCents(input, federal, qualifyingExpensesCents, earnedIncomeLimitCents, math),",
+        "preObbbaDependentCareExclusionLimitCents(input),",
+        "const reducedDollarLimitCents = sumSafeCents([d(6_000), -excludedCents]);",
+        "return Math.max(0, Math.min(sumSafeCents([qualifyingExpensesCents, -excludedCents]), reducedDollarLimitCents, earnedIncomeLimitCents));",
+    ],
+}
+
 STATE_GRADUATED_SHARED_ANCHORS = {
     **STATE_APPORTIONMENT_INPUT_CONFLICT_ANCHORS,
     **STATE_APPORTIONMENT_ANCHORS,
@@ -174,4 +200,5 @@ STATE_GRADUATED_SHARED_ANCHORS = {
     **STATE_SCHEDULE_HELPERS_ANCHORS,
     **STATE_ESTIMATED_PAYMENTS_ANCHORS,
     **STATE_WITHHOLDING_ANCHORS,
+    **STATE_PRE_OBBBA_DEPENDENT_CARE_ANCHORS,
 }

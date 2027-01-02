@@ -359,6 +359,8 @@ export const MUTATION_TARGETS: readonly MutationTarget[] = [
   { rel: "src/tax/core/safe-harbor-calculators.ts", slice: ["extraForms.safeHarborCalculators"] },
   { rel: "src/tax/core/section-501c18d.ts", slice: ["extraForms.section501c18d"] },
   { rel: "src/tax/core/form-1099r-helpers.ts", slice: ["extraForms.form1099rHelpers"] },
+  { rel: "src/tax/core/form-8962-helpers.ts", slice: ["extraForms.form8962Helpers"] },
+  { rel: "src/tax/core/health-giving-calculators.ts", slice: ["extraForms.healthGivingCalculators"] },
   { rel: "src/tax/core/w2-local-withholding.ts", slice: ["extraForms.w2LocalWithholding"] },
   { rel: "src/tax/form-1040-balance.ts", slice: ["extraForms.form1040Balance"] },
   { rel: "src/tax/form-8962-merge.ts", slice: ["extraForms.form8962Merge"] },

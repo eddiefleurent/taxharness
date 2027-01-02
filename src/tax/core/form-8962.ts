@@ -1,13 +1,7 @@
 import { z } from "zod";
 import type { EngineWarning } from "./engine-warning.js";
-import {
-  applicableFigureBpsFor,
-  FORM_8962_REGIONS,
-  FORM_8962_STATUS_RULES,
-  FORM_8962_YEAR_PARAMS,
-  type Form8962Region,
-  repaymentCapCentsFor,
-} from "./form-8962-params.js";
+import { applicableFigureBpsFor, repaymentCapCentsFor } from "./form-8962-helpers.js";
+import { FORM_8962_REGIONS, FORM_8962_STATUS_RULES, FORM_8962_YEAR_PARAMS, type Form8962Region } from "./form-8962-params.js";
 import type { LineMath } from "./line-math.js";
 import { expectDefined, sumSafeCents } from "./money.js";
 import type { ReturnTaxParams } from "./return-tax-params.js";

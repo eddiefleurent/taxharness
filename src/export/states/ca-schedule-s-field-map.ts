@@ -33,6 +33,28 @@ export const CA_540_S_FIELDS = {
   credit: "540 Shedule S Form 1025",
 } as const;
 
+const CA_540_S_FIELDS_2026 = {
+  ...CA_540_S_FIELDS,
+  row1CaIncome: "540 Shedule S Form 1004_AMT12",
+  row1OtherIncome: "540 Shedule S Form 1005_AMT12",
+  totalCaIncome: "540 Shedule S Form 1012_AMT12",
+  totalOtherIncome: "540 Shedule S Form 1013_AMT12",
+  caTaxLiability: "540 Shedule S Form 1014_AMT12",
+  caDoubleTaxedIncome: "540 Shedule S Form 1015_AMT12",
+  caAgi: "540 Shedule S Form 1016_AMT12",
+  caRatio: "540 Shedule S Form 1017_DEC4",
+  caTaxOnDoubleTaxed: "540 Shedule S Form 1018_AMT12",
+  otherStateAbbrev: "540 Shedule S Form 1019_ST",
+  otherStateTaxPaid: "540 Shedule S Form 1020_AMT12",
+  otherDoubleTaxedIncome: "540 Shedule S Form 1021_AMT12",
+  otherStateAgi: "540 Shedule S Form 1022_AMT12",
+  otherRatio: "540 Shedule S Form 1023_DEC4",
+  otherTaxOnDoubleTaxed: "540 Shedule S Form 1024_AMT12",
+  credit: "540 Shedule S Form 1025_AMT12",
+} as const;
+
+export const caScheduleSFieldsForYear = (taxYear: number) => (taxYear >= 2026 ? CA_540_S_FIELDS_2026 : CA_540_S_FIELDS);
+
 interface CaScheduleSAmounts {
   items: readonly OtherStateTaxCreditItem[];
   primary: OtherStateTaxCreditItem | undefined;
@@ -132,7 +154,7 @@ export function mapCaScheduleSFields(
   result: TaxCalculationResult,
   residency?: StateResidency,
 ): FormFieldValues {
-  const F = CA_540_S_FIELDS;
+  const F = caScheduleSFieldsForYear(input.taxYear);
   const a = computeCaScheduleSAmounts(input, s, result, residency);
   const w = wholeDollarDigits;
   const text: Record<string, string> = {
@@ -185,31 +207,25 @@ export function mapCaScheduleSFields(
   return { text, checkboxes: {}, warnings };
 }
 
-export const CA_540_S_RECONCILE_DESCRIPTOR: StateReconciliationDescriptor = {
-  fields: [
-    { field: CA_540_S_FIELDS.caTaxLiability, expectedCents: (i, s, r, res) => computeCaScheduleSAmounts(i, s, r, res).caTaxLiabilityCents },
-    {
-      field: CA_540_S_FIELDS.caDoubleTaxedIncome,
-      expectedCents: (i, s, r, res) => computeCaScheduleSAmounts(i, s, r, res).doubleTaxedCents,
-    },
-    { field: CA_540_S_FIELDS.caAgi, expectedCents: (i, s, r, res) => computeCaScheduleSAmounts(i, s, r, res).caAgiCents },
-    {
-      field: CA_540_S_FIELDS.caTaxOnDoubleTaxed,
-      expectedCents: (i, s, r, res) => computeCaScheduleSAmounts(i, s, r, res).caTaxOnDoubleTaxedCents,
-    },
-    {
-      field: CA_540_S_FIELDS.otherStateTaxPaid,
-      expectedCents: (i, s, r, res) => computeCaScheduleSAmounts(i, s, r, res).otherStateTaxPaidCents,
-    },
-    {
-      field: CA_540_S_FIELDS.otherTaxOnDoubleTaxed,
-      expectedCents: (i, s, r, res) => computeCaScheduleSAmounts(i, s, r, res).otherTaxOnDoubleTaxedCents,
-    },
-    { field: CA_540_S_FIELDS.credit, expectedCents: (i, s, r, res) => computeCaScheduleSAmounts(i, s, r, res).creditCents },
-  ],
-  textFields: [
-    { field: CA_540_S_FIELDS.caRatio, expected: (i, s, r, res) => combedRatio(computeCaScheduleSAmounts(i, s, r, res).caRatioText) },
-    { field: CA_540_S_FIELDS.otherStateAbbrev, expected: (i, s, r, res) => computeCaScheduleSAmounts(i, s, r, res).otherStateAbbrev },
-    { field: CA_540_S_FIELDS.otherRatio, expected: (i, s, r, res) => combedRatio(computeCaScheduleSAmounts(i, s, r, res).otherRatioText) },
-  ],
-};
+export function caScheduleSReconcileForYear(taxYear: number): StateReconciliationDescriptor {
+  const F = caScheduleSFieldsForYear(taxYear);
+  return {
+    fields: [
+      { field: F.caTaxLiability, expectedCents: (i, s, r, res) => computeCaScheduleSAmounts(i, s, r, res).caTaxLiabilityCents },
+      { field: F.caDoubleTaxedIncome, expectedCents: (i, s, r, res) => computeCaScheduleSAmounts(i, s, r, res).doubleTaxedCents },
+      { field: F.caAgi, expectedCents: (i, s, r, res) => computeCaScheduleSAmounts(i, s, r, res).caAgiCents },
+      { field: F.caTaxOnDoubleTaxed, expectedCents: (i, s, r, res) => computeCaScheduleSAmounts(i, s, r, res).caTaxOnDoubleTaxedCents },
+      { field: F.otherStateTaxPaid, expectedCents: (i, s, r, res) => computeCaScheduleSAmounts(i, s, r, res).otherStateTaxPaidCents },
+      {
+        field: F.otherTaxOnDoubleTaxed,
+        expectedCents: (i, s, r, res) => computeCaScheduleSAmounts(i, s, r, res).otherTaxOnDoubleTaxedCents,
+      },
+      { field: F.credit, expectedCents: (i, s, r, res) => computeCaScheduleSAmounts(i, s, r, res).creditCents },
+    ],
+    textFields: [
+      { field: F.caRatio, expected: (i, s, r, res) => combedRatio(computeCaScheduleSAmounts(i, s, r, res).caRatioText) },
+      { field: F.otherStateAbbrev, expected: (i, s, r, res) => computeCaScheduleSAmounts(i, s, r, res).otherStateAbbrev },
+      { field: F.otherRatio, expected: (i, s, r, res) => combedRatio(computeCaScheduleSAmounts(i, s, r, res).otherRatioText) },
+    ],
+  };
+}
