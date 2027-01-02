@@ -1,4 +1,4 @@
-import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useId, useMemo, useState } from "react";
 import type { FilingLine } from "../../export/transfer-sheet.js";
 import type { TaxReturnInputDraft } from "../../tax/core/schemas.js";
 import { analyzeReturnGaps } from "../../tax/index.js";
@@ -91,6 +91,7 @@ function ReturnResultsBody(props: ReturnResultsBodyProps) {
   };
   const glassbox = useGlassboxInspection({ taxInput, result, onJump: jumpToReview });
   const narrow = useNarrowViewport();
+  const reviewQueueRailId = useId();
   const [railOpen, setRailOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
   const clampedIndex = queue.items.length > 0 ? Math.min(activeIndex, queue.items.length - 1) : 0;
@@ -207,6 +208,7 @@ function ReturnResultsBody(props: ReturnResultsBodyProps) {
           onEdit={onJump}
           rail={
             <ReviewQueueRail
+              id={reviewQueueRailId}
               items={queue.items}
               confirmedWarnings={queue.confirmedWarnings}
               activeIndex={clampedIndex}
@@ -343,6 +345,7 @@ function ReturnResultsBody(props: ReturnResultsBodyProps) {
         clueCount={clueCount}
         isReviewTab={tab === "review"}
         railOpen={railOpen}
+        railId={reviewQueueRailId}
         onAction={handleNextAction}
         onToggleGuidedReview={handleToggleGuidedReview}
         onConfirmWarning={handleConfirmWarning}

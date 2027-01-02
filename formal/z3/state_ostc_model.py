@@ -44,8 +44,11 @@ class Form:
     full_tax_sources: frozenset = field(default_factory=frozenset)
 
 
+NO_OSTC_RULE_STATES = {"AK", "FL", "NH", "NV", "SD", "TN", "TX", "WY"}
+
+
 def form_for(state: str | None, year: int = 2025) -> Form | None:
-    if state in (None, "WA"):
+    if state is None or state in NO_OSTC_RULE_STATES:
         return None
     special = {
         "AR": Form(aggregates=True),
@@ -59,6 +62,7 @@ def form_for(state: str | None, year: int = 2025) -> Form | None:
         "PA": Form(basis="taxable_income", method="flat", scale=None),
         "IN": Form(basis="taxable_income", method="flat", scale=None),
         "VA": Form(basis="taxable_income", scale=1_000, minimum=Fraction(1, 1_000), compares_taxable=True, excluded=frozenset({"DC"})),
+        "WA": Form(method="washington", scale=None),
         "WI": Form(method="wisconsin", full_tax_sources=frozenset({"IA", "IL", "MI", "MN"})),
     }
     return special.get(state, Form())
@@ -143,6 +147,8 @@ def claiming_tax(row: dict, other: str, income: int, form: Form | None, facts: d
     own = row.get("ownForm")
     if own is not None:
         return least(row["tax"], line(floor0(income * own["perCent"] + own["flat"].get(other, 0)), facts["mode"]))
+    if form is not None and form.method == "washington":
+        return floor0(row["tax"]) if income > 0 else 0
     limits = {} if form is None else dict(scale=form.scale, truncates=form.truncates, minimum=form.minimum, exact_below=form.exact_below)
     return tax_on_income(row["tax"], income, denominator(row, form, facts), facts["mode"], **limits)
 

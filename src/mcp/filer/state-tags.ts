@@ -18,6 +18,7 @@ function replaceTags(base: FieldTags | undefined, remove: readonly string[], add
 }
 
 export const STATE_IDENTITY_TAGS_2026: Readonly<Record<string, FieldTags>> = {
+  ca_schx: replaceTags(STATE_IDENTITY_TAGS.ca_schx, ["Sch X Form 1002"], { "Sch X Form 1002_SSN": "ssn" }),
   de_pit_res: {
     PITRES_PrimaryFirstName: "first",
     PITRES_PrimaryLastName: "last",

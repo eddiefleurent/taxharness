@@ -1,4 +1,4 @@
-import { type ComponentProps, type CSSProperties, type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react";
+import { type ComponentProps, type CSSProperties, type KeyboardEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
 import type { LazyModuleLoader } from "../components/LazyBoundary.js";
 import { hasOpenModal, MODAL_DIALOG_SELECTOR } from "../components/modal-isolation.js";
 import { WorkspaceLazyBoundary } from "../components/WorkspaceLazyBoundary.js";
@@ -36,6 +36,7 @@ function GuidedReviewWorkspaceInner({
   workbenchLoader = loadWorkbench,
 }: GuidedReviewWorkspaceProps) {
   const viewer = usePdfViewer();
+  const sourcePaneId = useId();
   const [width, setWidth] = useState(48);
   const [sheetSize, setSheetSize] = useState<MobileSheetSize>("half");
   const queueRef = useRef<HTMLDivElement>(null);
@@ -174,6 +175,7 @@ function GuidedReviewWorkspaceInner({
             className="document-workbench-source-toggle"
             data-testid="source-pdfs-toggle"
             aria-expanded={viewerOpen}
+            aria-controls={viewerOpen ? sourcePaneId : undefined}
             onClick={viewerOpen ? handleCloseViewer : viewer?.openViewer}
           >
             Source PDFs
@@ -182,7 +184,13 @@ function GuidedReviewWorkspaceInner({
       )}
       {visible && (
         <div className="document-workbench-queue" ref={queueRef} tabIndex={-1}>
-          <button type="button" aria-expanded={viewerOpen} onClick={viewerOpen ? handleCloseViewer : viewer?.openViewer}>
+          <button
+            type="button"
+            className="document-workbench-source-toggle"
+            aria-expanded={viewerOpen}
+            aria-controls={viewerOpen ? sourcePaneId : undefined}
+            onClick={viewerOpen ? handleCloseViewer : viewer?.openViewer}
+          >
             {viewerOpen ? "Close document workbench" : "Open document workbench"}
           </button>
           {rail}
@@ -190,6 +198,7 @@ function GuidedReviewWorkspaceInner({
       )}
       {viewerOpen && (
         <section
+          id={sourcePaneId}
           ref={pane}
           tabIndex={-1}
           onBlur={(event) => {
