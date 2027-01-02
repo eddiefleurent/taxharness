@@ -120,17 +120,41 @@ export function requiredCoreIrsTemplates(input: TaxReturnInput, result: TaxCalcu
   return CORE_IRS_FORM_KEYS.filter((key) => (key !== "f1040sb" || needsScheduleB) && (key !== "f1040s8" || needsSchedule8812));
 }
 
+export function returnStateCodes(input: Pick<TaxReturnInput, "state" | "partYearStates">): string[] {
+  const raw =
+    input.partYearStates && input.partYearStates.length > 0
+      ? input.partYearStates.map((entry) => entry.state)
+      : input.state === "none"
+        ? []
+        : [input.state];
+  return [...new Set(raw.filter((code) => /^[A-Z]{2}$/.test(code)))].sort();
+}
+
+export function formatFetchFormsCommand(taxYear: number, stateCodes: readonly string[] = []): string {
+  const normalized = [...new Set(stateCodes.map((code) => code.trim().toUpperCase()).filter((code) => /^[A-Z]{2}$/.test(code)))].sort();
+  const stateArg = normalized.length > 0 ? normalized.join(",") : "none";
+  return `make fetch-forms YEAR=${taxYear} STATE=${stateArg}`;
+}
+
 export function buildMissingTemplatesPayload(
   taxYear: number,
   missingTemplates: readonly OfficialIrsFormKey[],
-): { error: string; code: "schedule_8812_template_missing" | "irs_template_unavailable"; missingTemplates: OfficialIrsFormKey[] } {
+  stateCodes: readonly string[] = [],
+): {
+  error: string;
+  code: "schedule_8812_template_missing" | "irs_template_unavailable";
+  missingTemplates: OfficialIrsFormKey[];
+  suggestedCommand: string;
+} {
   const onlySchedule8812 = missingTemplates.length === 1 && missingTemplates[0] === "f1040s8";
+  const suggestedCommand = formatFetchFormsCommand(taxYear, stateCodes);
   return {
     error: onlySchedule8812
-      ? `Official IRS Schedule 8812 template not found for ${taxYear}. Run make fetch-forms.`
-      : `Official IRS templates not found locally for ${taxYear}. Run make fetch-forms.`,
+      ? `Official IRS Schedule 8812 template not found for ${taxYear}. Run ${suggestedCommand}.`
+      : `Official IRS templates not found locally for ${taxYear}. Run ${suggestedCommand}.`,
     code: onlySchedule8812 ? "schedule_8812_template_missing" : "irs_template_unavailable",
     missingTemplates: [...missingTemplates],
+    suggestedCommand,
   };
 }
 
