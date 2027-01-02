@@ -51,7 +51,7 @@ const REVERSE_CREDIT_PAIRS: readonly Pair[] = [
   ["IN", "OR"],
 ];
 
-const SAVINGS_METHOD_TOP_RATES: Partial<Record<FilingStateCode, number>> = { KY: 0.05, MD: 0.0575 + 0.032 };
+const SAVINGS_METHOD_TOP_RATES: Partial<Record<FilingStateCode, number>> = { IN: 0.0323, KY: 0.05, MD: 0.0575 + 0.032, PA: 0.0307 };
 
 interface Scenario {
   resident: FilingStateCode;
