@@ -35,6 +35,7 @@ import {
   LazyFormPreview,
   LazyQuickEditInspector,
   LazyReceiptsDrawer,
+  LazyScenarioPlannerPanel,
   LazyTransferSheetTable,
   loadWaterfall,
   prefetchFileTab,
@@ -322,6 +323,15 @@ function ReturnResultsBody(props: ReturnResultsBodyProps) {
           </ExternalSummaryScope.Provider>
           {props.filingTrackerPanel}
           {result && <LazyAmendPanel input={taxInput} result={result} onInspectFormLine={glassbox.inspectFormLine} onJump={jumpToReview} />}
+        </div>
+      ),
+    },
+    {
+      id: "plan",
+      label: "5. Plan",
+      panel: (
+        <div className="plan-step">
+          <LazyScenarioPlannerPanel input={taxInput} />
         </div>
       ),
     },

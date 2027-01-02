@@ -51,7 +51,8 @@ describe("manual entry surface on the empty workspace", () => {
     await click(q(dom, '[data-testid="manual-entry-start-blank"]'));
 
     expect(has(dom, '[data-testid="manual-entry-card"]')).toBe(false);
-    expect(all(dom, ".tabs button")).toHaveLength(4);
+    expect(all(dom, ".tabs button")).toHaveLength(5);
+    expect(all(dom, ".tabs button").map((el) => el.textContent?.trim())).toContain("5. Plan");
     expect(activeTab(dom)).toContain("2. Review");
     expect(selectCurrentValue(dom, 'select[aria-label="Filing status"]')).toBe("single");
     expect(selectCurrentValue(dom, 'select[aria-label="State"]')).toBe("CA");

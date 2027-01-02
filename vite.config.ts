@@ -223,6 +223,36 @@ function stripBrowserZodJsonSchemaPlugin(): Plugin {
   };
 }
 
+const TAX_SCENARIO_PLAN_IMPORTER_PATTERN = /[\\/]src[\\/]tax[\\/]scenario-plan(?:-[a-z-]+)?\.ts$/;
+const BROWSER_SCENARIO_PLAN_ENGINE_QUERY = "?browser-scenario-plan-engine";
+const BROWSER_SCENARIO_PLAN_ENGINE_BRIDGE = [
+  'import { calculateReturnWithState } from "./index.js";',
+  'import { resolveRegisteredStateModule } from "./states/client.js";',
+  "export function calculateReturn(rawInput) {",
+  "  return calculateReturnWithState(rawInput, resolveRegisteredStateModule);",
+  "}",
+].join("\n");
+
+function browserScenarioPlanEnginePlugin(): Plugin {
+  return {
+    name: "browser-scenario-plan-engine",
+    apply(config, { command }) {
+      return command === "build" && !config.build?.ssr && !process.env.VITEST;
+    },
+    enforce: "pre",
+    resolveId(source, importer) {
+      if (source !== "./engine.js" || !importer) return null;
+      const cleanImporter = importer.split("?", 1)[0] ?? "";
+      if (!TAX_SCENARIO_PLAN_IMPORTER_PATTERN.test(cleanImporter)) return null;
+      return `${cleanImporter.replace(/[^\\/]+$/, "engine.ts")}${BROWSER_SCENARIO_PLAN_ENGINE_QUERY}`;
+    },
+    load(id) {
+      if (!id.endsWith(BROWSER_SCENARIO_PLAN_ENGINE_QUERY)) return null;
+      return BROWSER_SCENARIO_PLAN_ENGINE_BRIDGE;
+    },
+  };
+}
+
 const ALLOWED_BUILD_WARNING_CODES = new Set<string>([]);
 const REACT_VENDOR_MODULE_PATTERN =
   /(?:[\\/]node_modules[\\/](?:react|react-dom|scheduler)[\\/]|[\\/]src[\\/]ui[\\/](?:chunk-recovery\.ts|components[\\/](?:modal-isolation\.ts|(?:LazyBoundary|ConfirmDialog|ErrorBoundary|primitives|Field|Dialog|LiveAnnouncer)\.tsx)))/;
@@ -234,6 +264,7 @@ const TAX_FORMS_PATTERN =
   /[\\/]src[\\/]tax[\\/](?:form-(?:2210|2555|4137-8919|4562|461|4684|4952|6198|6251|6252|6781|7203|8396|8582|8606|8615|8801|8815|8824|8829|8863|8958|8995a|982)|federal-other-taxes)\./;
 const TAX_REVIEW_PATTERN =
   /[\\/]src[\\/]tax[\\/](?:quick-check(?:-[a-z-]+)?|second-opinion(?:-lines)?|prior-(?:return-summary|packet-rollover)|filed-(?:1040-text|packet-evidence|values)|cross-check-1040|form-1040x|interview[\\/][a-z-]+)\./;
+const TAX_SCENARIO_PLAN_PATTERN = /[\\/]src[\\/]tax[\\/]scenario-plan(?:-[a-z-]+)?\./;
 const TAX_STATE_HELPERS_PATTERN =
   /(?:[\\/]src[\\/]tax[\\/]states[\\/](?:apportionment-ratio|brackets|credit-advisory-warnings|joint-spouse|move-dates|own-state-refund|jurisdictions[\\/]or-federal-subtraction|provisional-params)|[\\/]src[\\/]tax[\\/]core[\\/]box14-ny|[\\/]src[\\/]tax[\\/]federal-state-(?:allocations|context))\./;
 
@@ -259,7 +290,13 @@ export default defineConfig({
   define: { __TAXHARNESS_BUILD__: JSON.stringify(process.env.GITHUB_SHA || new Date().toISOString()) },
 
   envDir: process.env.TAXHARNESS_DISABLE_DOTENV === "1" ? false : undefined,
-  plugins: [react(), sharePdfLibPakoPlugin(), stripUnusedPdfLibAssetsPlugin(), stripBrowserZodJsonSchemaPlugin()],
+  plugins: [
+    react(),
+    sharePdfLibPakoPlugin(),
+    stripUnusedPdfLibAssetsPlugin(),
+    stripBrowserZodJsonSchemaPlugin(),
+    browserScenarioPlanEnginePlugin(),
+  ],
   build: {
     outDir: "dist",
     emptyOutDir: true,
@@ -281,6 +318,7 @@ export default defineConfig({
             { name: "tax-provenance", test: /[\\/]src[\\/]tax[\\/]provenance[\\/]/, priority: 10, includeDependenciesRecursively: false },
             { name: "tax-retirement", test: /[\\/]form-5329/, priority: 10, includeDependenciesRecursively: false },
             { name: "tax-review", test: TAX_REVIEW_PATTERN, priority: 10, includeDependenciesRecursively: false },
+            { name: "tax-scenario-plan", test: TAX_SCENARIO_PLAN_PATTERN, priority: 10, includeDependenciesRecursively: false },
             { name: "tax-state-helpers", test: TAX_STATE_HELPERS_PATTERN, priority: 10, includeDependenciesRecursively: false },
           ],
         },
