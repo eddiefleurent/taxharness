@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { FormFieldValues } from "../../src/export/field-format.js";
 import { ExportReconciliationError } from "../../src/export/reconcile/runtime-reconcile-shared.js";
-import { MS_80205_FIELDS } from "../../src/export/states/pynr-ar-ms-field-maps.js";
+import { MS_80205_FIELDS, mapMs80205Fields } from "../../src/export/states/pynr-ar-ms-field-maps.js";
 import { planStatePdfExports, reconcileStateReadback } from "../../src/export/states/state-acroform-registry.js";
 import { otherStateCreditCentsOf } from "../../src/export/states/state-field-map-kit.js";
 import type { TaxReturnInputDraft } from "../../src/tax/core/schemas.js";
@@ -298,7 +298,7 @@ describe("MS Form 80-205 Column A/B split, OSTC mapping, and readback reconcilia
     reconcileStateReadback(spec, mapped, draft, plan.stateReturn, result, plan.residency);
   });
 
-  it("maps gross tax to Line 20, OSTC to Line 21, and net tax to Line 22 on part-year MS returns in TY2025 and TY2026", () => {
+  it("falls back to a manual-review worksheet instead of claiming OSTC on Form 80-205 Line 21 in TY2025 and TY2026", () => {
     for (const taxYear of [2025, 2026] as const) {
       const draft: TaxReturnInputDraft = {
         state: "MS",
@@ -329,35 +329,21 @@ describe("MS Form 80-205 Column A/B split, OSTC mapping, and readback reconcilia
           { state: "AL", residency: "nonresident", stateSourceIncomeCents: 4_000_000 },
         ],
       };
-      const { result, plan, spec, mapped } = planAndMapMs80205(draft);
+      const result = calculateReturn(draft);
+      const plan = planStatePdfExports(draft, result).find((p) => p.code === "MS");
+      if (!plan) throw new Error("Expected MS plan");
       const ostcCents = otherStateCreditCentsOf(plan.stateReturn);
       expect(ostcCents).toBeGreaterThan(0);
-      const line20 = intField(mapped.text, MS_80205_FIELDS.incomeTaxDue20);
-      const line21 = intField(mapped.text, MS_80205_FIELDS.otherCredits21);
-      const line22 = intField(mapped.text, MS_80205_FIELDS.netIncomeTax22);
-      const line25 = intField(mapped.text, MS_80205_FIELDS.totalTaxDue25);
-      expect(line21).toBe(oracleWholeDollars(ostcCents));
-      expect(line22).toBe(oracleWholeDollars(plan.stateReturn.totalTaxCents));
-      expect(line25).toBe(line22);
-      expect(Math.abs(line20 - line21 - line22)).toBeLessThanOrEqual(1);
-      const expectedGross = oracleWholeDollars(oracleMsBracketTaxCents(plan.stateReturn.taxableIncomeCents, taxYear));
-      expect(Math.abs(line20 - expectedGross)).toBeLessThanOrEqual(1);
-      reconcileStateReadback(spec, mapped, draft, plan.stateReturn, result, plan.residency);
+      expect(plan.tier).toBe("worksheet");
+      expect(plan.specs).toEqual([]);
+      expect(plan.acroformUnavailableCode).toBe("STATE_ACROFORM_RESIDENCY_UNSUPPORTED");
+      expect(plan.acroformUnavailableReason).toContain("80-401");
 
-      const droppedOstc: FormFieldValues = {
-        ...mapped,
-        text: { ...mapped.text, [MS_80205_FIELDS.incomeTaxDue20]: String(line22), [MS_80205_FIELDS.otherCredits21]: "0" },
-      };
-      expectReconcileError(
-        () => reconcileStateReadback(spec, droppedOstc, draft, plan.stateReturn, result, plan.residency),
-        "line_mismatch",
-      );
-
-      const badNetMath: FormFieldValues = { ...mapped, text: { ...mapped.text, [MS_80205_FIELDS.otherCredits21]: String(line21 + 500) } };
-      expectReconcileError(
-        () => reconcileStateReadback(spec, badNetMath, draft, plan.stateReturn, result, plan.residency),
-        "arithmetic_mismatch",
-      );
+      const mapped = mapMs80205Fields(draft, plan.stateReturn, result, plan.residency);
+      expect(intField(mapped.text, MS_80205_FIELDS.otherCredits21)).toBe(0);
+      expect(intField(mapped.text, MS_80205_FIELDS.netIncomeTax22)).toBe(oracleWholeDollars(plan.stateReturn.totalTaxCents));
+      expect(intField(mapped.text, MS_80205_FIELDS.incomeTaxDue20)).toBe(intField(mapped.text, MS_80205_FIELDS.netIncomeTax22));
+      expect(mapped.warnings.some((warning) => warning.startsWith("MS_80205_OSTC_UNSUPPORTED_LINE:"))).toBe(true);
     }
   });
 
@@ -439,6 +425,19 @@ describe("MS Form 80-205 Column A/B split, OSTC mapping, and readback reconcilia
     expectReconcileError(
       () => reconcileStateReadback(spec, badTaxableTotal, draft, plan.stateReturn, result, plan.residency),
       "arithmetic_mismatch",
+    );
+
+    const unsupportedLine21: FormFieldValues = {
+      ...mapped,
+      text: {
+        ...mapped.text,
+        [MS_80205_FIELDS.incomeTaxDue20]: String(intField(mapped.text, MS_80205_FIELDS.incomeTaxDue20) + 500),
+        [MS_80205_FIELDS.otherCredits21]: "500",
+      },
+    };
+    expectReconcileError(
+      () => reconcileStateReadback(spec, unsupportedLine21, draft, plan.stateReturn, result, plan.residency),
+      "line_mismatch",
     );
   });
 });

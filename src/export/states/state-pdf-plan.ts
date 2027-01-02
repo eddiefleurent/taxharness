@@ -10,6 +10,7 @@ import {
 } from "../../tax/states/client.js";
 import type { OfficialStateTemplateKey } from "../acroform-manifest.js";
 import type { FormFieldValues, RadioFieldValue } from "../field-format.js";
+import { otherStateCreditCentsOf } from "./state-field-map-kit.js";
 
 export type StateAcroformFallbackCode = "STATE_ACROFORM_SHARED_FIELD_UNSAFE" | "STATE_ACROFORM_RESIDENCY_UNSUPPORTED";
 
@@ -169,6 +170,19 @@ export function planStatePdfExportMetadata(input: TaxReturnInputDraft, result: T
         acroformUnavailableCode: "STATE_ACROFORM_RESIDENCY_UNSUPPORTED",
         acroformUnavailableReason:
           "Official IN Form IT-40RNR PDF template is not bundled (Form IT-40PNR does not apply to reciprocal wage-only county tax returns); included structured IN Form IT-40RNR filing worksheet instead.",
+      });
+      continue;
+    }
+    if (code === "MS" && residency && residency.residency !== "full_year" && otherStateCreditCentsOf(stateReturn) > 0) {
+      planned.push({
+        code,
+        stateReturn,
+        residency,
+        tier: "worksheet",
+        formName,
+        acroformUnavailableCode: "STATE_ACROFORM_RESIDENCY_UNSUPPORTED",
+        acroformUnavailableReason:
+          "Mississippi Form 80-205 has no line for the credit for income tax paid to another state (Form 80-160 applies to Form 80-105 Line 18, and Form 80-205 Line 21 is limited to Form 80-401 credits); included structured MS Form 80-205 filing worksheet for manual review instead.",
       });
       continue;
     }

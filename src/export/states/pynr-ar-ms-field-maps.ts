@@ -285,7 +285,6 @@ export function mapMs80205Fields(
   const pctFrac = scaledPct >= 1_000_000 ? "9999" : String(scaledPct % 10_000).padStart(4, "0");
   const ptet = ptetPaymentExportAmounts(s);
   const ostc = otherStateCreditCentsOf(s);
-  const grossTax = sumSafeCents([ptet.prePtetTaxCents, ostc]);
   const splitMsAgiA = stateLineCents(s, "MS AGI A");
   const splitMsAgiB = stateLineCents(s, "MS AGI B");
   const splitTaxableA = stateLineCents(s, "Taxable A");
@@ -310,6 +309,11 @@ export function mapMs80205Fields(
   if (ptet.ptetTotalCents > 0 && ptet.nonPtetRefundableCents > 0) {
     warnings.push(
       "MS_80205_PTET_BUNDLED: Mississippi pass-through entity tax credit and other refundable credits are combined on Form 80-205 Line 28; verify Form 80-161 and Line 28 before filing.",
+    );
+  }
+  if (ostc > 0) {
+    warnings.push(
+      "MS_80205_OSTC_UNSUPPORTED_LINE: Mississippi Form 80-205 Line 21 is limited to Form 80-401 credits and does not support Form 80-160 other-state tax credits; review the credit and net tax manually before filing.",
     );
   }
   if (joint && !hasSpouseSplit && msAgi > 0 && hasSpouseMsSourceIncome(input, isPartYear)) {
@@ -339,8 +343,8 @@ export function mapMs80205Fields(
     [F.exemptionsSpouse18B]: w(exemptionSpouse),
     [F.taxableTaxpayer19A]: w(taxableTaxpayer),
     [F.taxableSpouse19B]: w(taxableSpouse),
-    [F.incomeTaxDue20]: w(grossTax),
-    [F.otherCredits21]: w(ostc),
+    [F.incomeTaxDue20]: w(ptet.prePtetTaxCents),
+    [F.otherCredits21]: "0",
     [F.netIncomeTax22]: w(ptet.prePtetTaxCents),
     [F.useTax23]: "0",
     [F.catastropheTax24]: "0",

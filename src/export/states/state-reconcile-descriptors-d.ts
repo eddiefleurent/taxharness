@@ -12,13 +12,12 @@ import { RI_1040NR_FIELDS, riAllocatedAmounts } from "./pynr-ri-field-map.js";
 import {
   apportionmentRatioOf,
   formatRatio4,
-  otherStateCreditCentsOf,
   ptetCreditAppliedCentsOf,
   ptetCreditTotalCentsOf,
   stateLineCents,
 } from "./state-field-map-kit.js";
 import type { StateFieldReconcileCheck, StateReconciliationDescriptor } from "./state-pdf-plan.js";
-import { prePtetPairChecks, prePtetPaymentsExpected, prePtetTaxCents, prePtetTaxExpected } from "./state-ptet-export.js";
+import { prePtetPairChecks, prePtetPaymentsExpected, prePtetTaxExpected } from "./state-ptet-export.js";
 import { std } from "./state-reconcile-ostc.js";
 import { STATE_CHECKBOX_CHECKS, STATE_RADIO_CHECKS } from "./state-reconcile-selections.js";
 
@@ -229,8 +228,8 @@ export const STATE_RECONCILE_DESCRIPTORS_D = {
     extra: [
       { field: MS_80205_FIELDS.taxableTaxpayer19A, expectedCents: (_i, s) => stateLineCents(s, "Taxable A") ?? s.taxableIncomeCents },
       { field: MS_80205_FIELDS.taxableSpouse19B, expectedCents: (_i, s) => stateLineCents(s, "Taxable B") ?? 0 },
-      { field: MS_80205_FIELDS.incomeTaxDue20, expectedCents: (_i, s) => sumSafeCents([prePtetTaxCents(s), otherStateCreditCentsOf(s)]) },
-      { field: MS_80205_FIELDS.otherCredits21, expectedCents: (_i, s) => otherStateCreditCentsOf(s) },
+      { field: MS_80205_FIELDS.incomeTaxDue20, expectedCents: prePtetTaxExpected },
+      { field: MS_80205_FIELDS.otherCredits21, expectedCents: () => 0 },
       { field: MS_80205_FIELDS.netIncomeTax22, expectedCents: prePtetTaxExpected },
       ...prePtetPairChecks(MS_80205_FIELDS.totalTaxDue25, MS_80205_FIELDS.totalPayments30),
     ],
