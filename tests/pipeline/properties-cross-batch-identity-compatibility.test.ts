@@ -310,6 +310,33 @@ describe("Cross-batch compatible identity matching and short mask normalization"
     });
   });
 
+  it("uses a resolved W-2 at most once across compatible fallback copies", () => {
+    runProperty({
+      name: "one spouse paycheck resolves at most one fallback paycheck",
+      runs: 16,
+      baseSeed: 0xca11_0106,
+      generate: (rng) => rng.int(10_000, 160_000),
+      check: (wages) => {
+        const row = { employer: "Synthetic Employer", box1WagesCents: wages, box2FedWithheldCents: 0 };
+        const fallback = ["1111", "2222"].map((accountLast4) =>
+          W2Schema.parse({ ...row, id: accountLast4, accountLast4, owner: "primary", ownerFallback: true }),
+        );
+        const spouse = W2Schema.parse({ ...row, id: "spouse", owner: "spouse" });
+        for (const [existing, incoming] of [
+          [fallback, [spouse]],
+          [[spouse], fallback],
+        ] as const) {
+          const draft = draftOf({ filingStatus: "mfs", w2s: existing });
+          const { records } = mergeReconciledWithDraft(draft, emptyReconciled({ w2s: incoming }), "primary");
+          expect(records.w2s.map(({ owner, box1WagesCents }) => [owner, box1WagesCents]).sort()).toEqual([
+            ["primary", wages],
+            ["spouse", wages],
+          ]);
+        }
+      },
+    });
+  });
+
   it("never lets an unidentified 1099-INT absorb two distinct same-payer accounts", () => {
     runProperty({
       name: "compatible replay preserves known account identity for a later distinct account",

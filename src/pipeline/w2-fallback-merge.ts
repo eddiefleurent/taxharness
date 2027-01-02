@@ -11,6 +11,7 @@ export function resolveW2FallbackCopies(existing: readonly W2[], incoming: reado
     return { existing, incoming, original };
   }
   const resolved = new Map<string, { row: W2; batch: "existing" | "incoming"; identity: ReturnType<typeof extractRecordIdentity> }[]>();
+  const claimed = new Set<W2>();
   for (const [rows, batch] of [
     [existing, "existing"],
     [incoming, "incoming"],
@@ -33,7 +34,7 @@ export function resolveW2FallbackCopies(existing: readonly W2[], incoming: reado
           (!accountLast4 || !identity.accountLast4 || accountLast4 === identity.accountLast4) &&
           (!recipientName || !identity.recipientName || recipientName === identity.recipientName),
       );
-    const donor = candidates?.find((candidate) => candidate.batch !== batch);
+    const donor = candidates?.find((candidate) => candidate.batch !== batch && !claimed.has(candidate.row));
     if (
       !donor ||
       !candidates ||
@@ -42,6 +43,7 @@ export function resolveW2FallbackCopies(existing: readonly W2[], incoming: reado
       new Set(candidates.flatMap(({ identity }) => identity.recipientName ?? [])).size > 1
     )
       return row;
+    claimed.add(donor.row);
     const { ownerFallback: _fallback, ...rest } = row;
     const updated = {
       ...rest,
