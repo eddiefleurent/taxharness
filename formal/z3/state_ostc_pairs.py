@@ -117,10 +117,12 @@ class Ledger:
         income = kernel.income_on_form(claimant, other, form, facts, eligible)
         if income is None:
             resident_tax = kernel.tax_on_overlap(claimant, overlap, mode)
+            share = float(overlap)
         else:
             resident_tax = kernel.claiming_tax(claimant, other["state"], income, form, facts)
+            share = kernel.ratio_float(income, kernel.denominator(claimant, form, facts))
         other_tax = paid if paid is not None else floor0(kernel.tax_on_overlap(other, overlap, mode) + net)
-        return resident_tax, other_tax, float(overlap)
+        return resident_tax, other_tax, share
 
 
 def _listed(row: dict, other: str) -> dict | None:
@@ -142,13 +144,23 @@ def _taxes_income(rows: list[dict]) -> list[dict]:
     return [row for row in rows if row["state"] not in EXCISE_ONLY]
 
 
-def _res_nr_overlap(residents: list[dict], nonresidents: list[dict], res: dict, nr: dict) -> Fraction:
+def _has_eligible_ptet(claimant_state: str, other: dict, entity: int | None, facts: dict) -> bool:
+    if "preExclusionRatio" not in other or claimant_state in kernel.PTET_BARRED:
+        return False
+    mode = facts["mode"]
+    if entity is not None:
+        return line(entity, mode) > 0
+    return sum(line(paid, mode) for state, paid, *_ in facts.get("elections", ()) if state == other["state"]) > 0
+
+
+def _res_nr_overlap(residents: list[dict], nonresidents: list[dict], res: dict, nr: dict, facts: dict) -> Fraction:
     if res["state"] in EXCISE_ONLY:
         return Fraction(0)
-    allow_ptet = res["state"] not in kernel.PTET_BARRED
+    only_nr, only_res = len(_taxes_income(nonresidents)) == 1, len(_taxes_income(residents)) == 1
 
     def nr_ratio(row: dict) -> Fraction:
-        return Fraction(*row["preExclusionRatio"]) if allow_ptet and "preExclusionRatio" in row else ratio_of(row)
+        entity = _entered(res, row, only_nr, only_res).get("entity")
+        return Fraction(*row["preExclusionRatio"]) if _has_eligible_ptet(res["state"], row, entity, facts) else ratio_of(row)
 
     resident_share = sum(map(ratio_of, _taxes_income(residents)), Fraction(0))
     other_share = sum((nr_ratio(row) for row in _taxes_income(nonresidents) if not row.get("exempt")), Fraction(0))
@@ -172,7 +184,7 @@ def _nonresident_pairs(ledger: Ledger, residents: list[dict], nonresidents: list
             agreement = frozenset((res["state"], nr["state"])) in WAGE_AGREEMENTS or nr["state"] == "DC"
             if agreement and (wage_only or nr.get("exempt")) and all(value is None for value in explicit.values()):
                 continue
-            overlap = _res_nr_overlap(residents, nonresidents, res, nr)
+            overlap = _res_nr_overlap(residents, nonresidents, res, nr, facts)
             if together:
                 item = kernel.candidate(res, nr, explicit, overlap, ledger.nonresident_tax, facts, form, ledger.warnings)
                 found += [item] if item else []
@@ -202,20 +214,24 @@ def _part_year_pairs(ledger: Ledger, part_years: list[dict], wage_shares: dict) 
         elif not {a["state"], b["state"]} & EXCISE_ONLY:
             reverse = is_reverse(a["state"], b["state"])
             claimant, other = (b, a) if reverse else (a, b)
-            allow_ptet = claimant["state"] not in kernel.PTET_BARRED
+            other_ratio = (
+                Fraction(*other["preExclusionRatio"])
+                if _has_eligible_ptet(claimant["state"], other, None, ledger.facts)
+                else ratio_of(other)
+            )
             shares = [
                 Fraction(*wage_shares[row["state"]]) if row["state"] in wage_shares
-                else Fraction(*row["preExclusionRatio"]) if allow_ptet and row["state"] != claimant["state"] and "preExclusionRatio" in row
+                else other_ratio if row["state"] == other["state"]
                 else ratio_of(row)
                 for row in counted
             ]
             excess = max(sum(shares, Fraction(0)) - 1, Fraction(0))
             if excess > SMALLEST_PART_YEAR_OVERLAP:
-                other_ratio = Fraction(*other["preExclusionRatio"]) if allow_ptet and "preExclusionRatio" in other else ratio_of(other)
                 ledger.pair(claimant, other, tax, tax, {}, reverse, min(excess, ratio_of(claimant), other_ratio))
 
 
 PTET_EXCLUSION_STATES = {"AR", "GA", "LA", "NC", "NM", "OK", "SC", "WI"}
+RATIO_ABOVE_ONE = {"CO", "NC", "NJ", "NY"}
 
 
 def _pre_exclusion_draft(row: dict, facts: dict) -> dict:
@@ -231,7 +247,14 @@ def _pre_exclusion_draft(row: dict, facts: dict) -> dict:
         return {}
     pre_source = row["source"] + exclusion
     pre_worldwide = row["worldwide"] + exclusion
-    ratio = Fraction(0) if pre_source <= 0 else Fraction(1) if pre_source >= pre_worldwide else Fraction(pre_source, pre_worldwide)
+    if pre_source <= 0:
+        ratio = Fraction(0)
+    elif pre_worldwide <= 0:
+        ratio = Fraction(1)
+    elif row["state"] in RATIO_ABOVE_ONE:
+        ratio = Fraction(pre_source, pre_worldwide)
+    else:
+        ratio = Fraction(1) if pre_source >= pre_worldwide else Fraction(pre_source, pre_worldwide)
     return {
         "ostcPtetExclusionCents": exclusion,
         "ostcPreExclusionRatio": [ratio.numerator, ratio.denominator],

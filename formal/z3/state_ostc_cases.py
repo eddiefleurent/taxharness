@@ -274,10 +274,14 @@ def _nonresident_returns() -> list[dict]:
         _return(part("AR", (9, 10), formBase=True, group=arkansas["group"]), away("NY"), away("GA", (3, 10), tax=90_000)),
         _return(full("CA", formBase=True, group=arkansas["group"]), away("NY"), away("GA", (3, 10), tax=90_000)),
         _return(
-            full("NY", formBase=True),
-            away("NC", (0, 1), tax=0, taxable=0, source=0, ptetExclusion=4_000_000, preExclusionRatio=[4, 10], preExclusionSource=4_000_000),
-            elections=[["NC", 180_000, 0]],
+            full("NY", formBase=True, base=20_500_000),
+            away("NC", (0, 1), tax=0, taxable=0, source=0, ptetExclusion=10_000_000, preExclusionRatio=[1, 2], preExclusionSource=10_000_000),
+            elections=[["NC", 500_000, 0]],
         ),
+        _return(full("NY", formBase=True, base=0, ownForm=dict(perCent=0, flat={"NY": 0, "NC": 40_000})), away("NC", (4, 10))),
+        _return(full("NY", formBase=True, base=1, ownForm=dict(perCent=0, flat={"NC": 40_000})), away("NC", (4, 10))),
+        _return(full("CO", **_listed("GA", entity=0)), away("GA", (1, 2), preExclusionRatio=[11, 21]), elections=[["GA", 50_000, 0]]),
+        _return(full("CO"), away("GA", (0, 1), tax=0, taxable=0, source=0, preExclusionRatio=[4, 10]), elections=[["GA", 1, 0]]),
         _return(
             full("AR", formBase=True),
             away("NC", (0, 1), tax=0, taxable=0, source=0, ptetExclusion=4_000_000, preExclusionRatio=[4, 10], preExclusionSource=4_000_000),
@@ -324,6 +328,12 @@ def _part_year_returns() -> list[dict]:
             elections=[["GA", 30_000, 0]],
         ),
         _return(
+            part("CO", (1, 2)),
+            part("GA", (0, 1), tax=0, taxable=0, source=0, preExclusionRatio=[1, 4]),
+            part("NY", (1, 2)),
+            elections=[["GA", 30_000, 0]],
+        ),
+        _return(
             part("AR", (7, 10), preExclusionRatio=[1, 10]),
             part("GA", (0, 1), tax=0, taxable=0, source=0, preExclusionRatio=[6, 10]),
             elections=[["GA", 30_000, 0]],
@@ -352,6 +362,12 @@ def _drafts() -> list[dict]:
         dict(drafts=[{**ga, "source": -50_000}], elections=ptet),
         dict(drafts=[{**ga, "source": -60_000}], elections=ptet),
         dict(drafts=[{**ga, "worldwide": -50_000}], elections=ptet),
+        dict(drafts=[{**ga, "worldwide": -60_000}], elections=ptet),
+        dict(drafts=[{**ga, "source": 70_000, "worldwide": 50_000}], elections=ptet),
+        dict(drafts=[{**ga, "state": "NC", "source": 70_000, "worldwide": 50_000}], elections=[["NC", 5_000, 0, 50_000]]),
+        dict(drafts=[{**ga, "state": "NC", "source": 0, "worldwide": -50_000}], elections=[["NC", 5_000, 0, 50_000]]),
+        dict(drafts=[{**ga, "source": -50_000, "worldwide": -50_000}], elections=ptet),
+        dict(drafts=[{**ga, "state": "NC", "source": 1, "worldwide": 0}], elections=[["NC", 1, 0, 1]]),
     ]
     return [*base, *pre]
 
