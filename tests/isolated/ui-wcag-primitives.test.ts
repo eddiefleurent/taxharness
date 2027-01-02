@@ -136,17 +136,18 @@ describe("WCAG 2.2 accessible primitives", () => {
     const list = m.container.querySelector('.tabs[role="tablist"]');
     expect(list).not.toBeNull();
     const tabs = [...(list?.querySelectorAll<HTMLButtonElement>(':scope > button[role="tab"]') ?? [])];
-    expect(tabs).toHaveLength(4);
-    expect(tabs.map((t) => t.getAttribute("aria-selected"))).toEqual(["false", "false", "true", "false"]);
+    expect(tabs).toHaveLength(5);
+    expect(tabs.map((t) => t.getAttribute("aria-selected"))).toEqual(["false", "false", "true", "false", "false"]);
+    expect(tabs[4]?.textContent?.trim()).toBe("5. Plan");
     expect(m.container.querySelector(".review-editor")).toBeNull();
 
     tabs[2]?.focus();
     await act(async () => pressKey(tabs[2]!, "Home"));
     expect(tabs[0]?.getAttribute("aria-selected")).toBe("true");
     await act(async () => pressKey(tabs[0]!, "End"));
+    expect(tabs[4]?.getAttribute("aria-selected")).toBe("true");
+    await act(async () => pressKey(tabs[4]!, "ArrowLeft"));
     expect(tabs[3]?.getAttribute("aria-selected")).toBe("true");
-    await act(async () => pressKey(tabs[3]!, "ArrowLeft"));
-    expect(tabs[2]?.getAttribute("aria-selected")).toBe("true");
   });
 
   it("restores focus to TopbarMenu summary when closing Dialog with Escape", async () => {
