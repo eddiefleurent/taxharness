@@ -405,4 +405,129 @@ describe("dynamic state labels and e-file guide", () => {
       expect(seenCategories.has(expected), expected).toBe(true);
     }
   });
+
+  it("Property EG-4: txfManualSteps and EFileGuide surface targeted 1099-R exclusion and Form 8582 steps when modifiers apply", () => {
+    function oracleUsd(cents: number): string {
+      const abs = Math.abs(cents);
+      const dollars = Math.floor(abs / 100);
+      const rem = String(abs % 100).padStart(2, "0");
+      return `${cents < 0 ? "-" : ""}$${dollars.toLocaleString("en-US")}.${rem}`;
+    }
+
+    runProperty({
+      name: "txf manual steps for 1099-R modifiers and Form 8582 passive loss disallowance",
+      runs: 40,
+      baseSeed: 0xef11_0005,
+      generate: (rng) => {
+        const use8606 = rng.bool(0.3);
+        const useQcd = !use8606 && rng.bool(0.5);
+        const usePso = rng.bool(0.5);
+        const useDisaster = !use8606 && rng.bool(0.5);
+        const usePal = rng.bool(0.55);
+        const qcdCents = useQcd ? rng.int(2_000, 10_000) * 100 : 0;
+        const psoCents = usePso ? rng.int(1_000, 3_000) * 100 : 0;
+        const disasterGrossCents = 1_500_000;
+        const disasterDeferredCents = useDisaster ? 1_000_000 : 0;
+        const palDisallowedCents = usePal ? rng.int(5_000, 25_000) * 100 : 0;
+        const rentCents = 1_200_000;
+        const form1099Rs: NonNullable<TaxReturnInputDraft["form1099Rs"]> = [
+          {
+            id: "r-ira",
+            owner: "primary",
+            payer: "IRA Custodian",
+            box1GrossDistributionCents: 3_000_000,
+            box2aTaxableAmountCents: 3_000_000,
+            box4FedWithheldCents: 0,
+            box7DistributionCode: "7",
+            iraSepSimple: true,
+          },
+          {
+            id: "r-pen",
+            owner: "primary",
+            payer: "Municipal Pension",
+            box1GrossDistributionCents: 2_000_000,
+            box2aTaxableAmountCents: 2_000_000,
+            box4FedWithheldCents: 0,
+            box7DistributionCode: "7",
+            iraSepSimple: false,
+            ...(usePso ? { retiredPublicSafetyOfficer: true, publicSafetyHealthInsurancePremiumsCents: psoCents } : {}),
+          },
+        ];
+        if (useDisaster) {
+          form1099Rs.push({
+            id: "r-dis",
+            owner: "primary",
+            payer: "Plan Disaster",
+            box1GrossDistributionCents: disasterGrossCents,
+            box2aTaxableAmountCents: disasterGrossCents,
+            box4FedWithheldCents: 0,
+            box7DistributionCode: "1",
+            iraSepSimple: false,
+            qualifiedDisasterRecoveryDistribution: true,
+          });
+        }
+        const draft: TaxReturnInputDraft = {
+          taxYear: 2025,
+          filingStatus: "single",
+          state: "none",
+          primaryAge: useQcd ? 74 : 55,
+          federalDependentCredits: { dependents: [] },
+          w2s: [
+            {
+              id: "w2-hi",
+              owner: "primary",
+              employer: "Acme",
+              box1WagesCents: 22_000_000,
+              box2FedWithheldCents: 3_000_000,
+              box3SsWagesCents: 17_610_000,
+            },
+          ],
+          form1099Rs,
+          ...(useQcd ? { qcd: { primary: { distributionCents: qcdCents, age70HalfOrOlder: true } } } : {}),
+          ...(use8606
+            ? {
+                form8606: {
+                  priorBasisCents: 400_000,
+                  nondeductibleBasisCents: 0,
+                  rothConversionCents: 0,
+                  yearEndTraditionalIraValueCents: 500_000,
+                },
+              }
+            : {}),
+          scheduleEProperties: [
+            { address: "100 Rental Ln", rentsReceivedCents: rentCents, repairsCents: usePal ? rentCents + palDisallowedCents : 300_000 },
+          ],
+        };
+        return { draft, use8606, qcdCents, psoCents, disasterDeferredCents, palDisallowedCents };
+      },
+      check: ({ draft, use8606, qcdCents, psoCents, disasterDeferredCents, palDisallowedCents }) => {
+        const result = calculateReturn(draft);
+        const coverage = describeTxfCoverage(draft, result);
+        const manualSteps = txfManualSteps(draft, result, coverage);
+        const byKey = new Map(manualSteps.map((s) => [s.key, s]));
+
+        expect(byKey.has("form-8606")).toBe(use8606);
+        const hasNon8606 = qcdCents > 0 || psoCents > 0 || disasterDeferredCents > 0;
+        expect(byKey.has("form-1099-r")).toBe(hasNon8606);
+        if (qcdCents > 0) expect(byKey.get("form-1099-r")?.body).toContain(oracleUsd(qcdCents));
+        if (psoCents > 0) expect(byKey.get("form-1099-r")?.body).toContain(oracleUsd(psoCents));
+        if (disasterDeferredCents > 0) expect(byKey.get("form-1099-r")?.body).toContain(oracleUsd(disasterDeferredCents));
+
+        expect(byKey.has("form-8582")).toBe(palDisallowedCents > 0);
+        if (palDisallowedCents > 0) {
+          expect(byKey.get("form-8582")?.body).toContain(oracleUsd(palDisallowedCents));
+        }
+
+        const markup = renderToStaticMarkup(createElement(EFileGuide, { input: draft, result }));
+        const manualMatch = /data-testid="txf-manual-step">([\s\S]*?)<\/li>/.exec(markup);
+        if (manualSteps.length === 0) {
+          expect(manualMatch).toBeNull();
+        } else {
+          expect(manualMatch).not.toBeNull();
+          const text = manualMatch![1]!.replaceAll("&amp;", "&");
+          for (const step of manualSteps) expect(text).toContain(step.title);
+        }
+      },
+    });
+  });
 });
