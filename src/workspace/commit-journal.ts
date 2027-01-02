@@ -4,6 +4,7 @@ import { parseReturnJson } from "../security/json-guard.js";
 import { assertNonSymlinkDir, assertWorkspaceRevisionsDir } from "./dir-guard.js";
 import { errorCode, isPidDead, isRecord, readFileRegularNoFollow, readJson, syncDir, writeAtomicReplace } from "./fs-safe.js";
 import { LOCAL_STDIO_MAX_FILE_BYTES } from "./local-limits.js";
+import { sweepUncommittedRevisions } from "./orphan-sweep.js";
 
 export const WORKSPACE_COMMIT_JOURNAL_FILE = ".commit-journal.json";
 export const HUB_COMMIT_JOURNAL_FILE = ".hub-commit-journal.json";
@@ -164,28 +165,6 @@ export function readPersistedHubCommitId(dir: string): string | undefined {
   }
 }
 
-function removeUncommittedRevisionsAboveHead(dir: string, currentHead: { head: number; redo: number[] }): void {
-  assertWorkspaceRevisionsDir(dir, REVISIONS_DIR_NAME, { allowMissing: true });
-  const revisionsDir = join(dir, REVISIONS_DIR_NAME);
-  let entries: string[];
-  try {
-    entries = readdirSync(revisionsDir);
-  } catch {
-    return;
-  }
-  let maxCommitted = currentHead.head;
-  for (const rev of currentHead.redo) if (rev > maxCommitted) maxCommitted = rev;
-  let removed = false;
-  for (const name of entries) {
-    const match = REVISION_FILE_PATTERN.exec(name);
-    if (!match?.[1]) continue;
-    const rev = Number(match[1]);
-    if (rev <= maxCommitted) continue;
-    if (unlinkIfPresent(join(revisionsDir, name))) removed = true;
-  }
-  if (removed) syncDir(revisionsDir);
-}
-
 function parseWorkspaceJournal(bytes: Uint8Array): { targetHead: number; sidecar: Record<string, unknown> } | null {
   let parsed: unknown;
   try {
@@ -209,7 +188,7 @@ export function recoverWorkspaceOnLock(dir: string): void {
   if (!read.ok) {
     if (read.code === "ENOENT") {
       const currentHead = readValidHead(dir);
-      if (currentHead) removeUncommittedRevisionsAboveHead(dir, currentHead);
+      if (currentHead) sweepUncommittedRevisions(dir, currentHead);
       return;
     }
     throw read.code ? Object.assign(new Error(read.error), { code: read.code }) : new Error(read.error);
@@ -217,7 +196,7 @@ export function recoverWorkspaceOnLock(dir: string): void {
   const currentHead = readValidHead(dir);
   const journal = parseWorkspaceJournal(read.bytes);
   if (!journal) {
-    if (currentHead) removeUncommittedRevisionsAboveHead(dir, currentHead);
+    if (currentHead) sweepUncommittedRevisions(dir, currentHead);
     removeWorkspaceCommitJournal(dir);
     return;
   }
@@ -226,7 +205,7 @@ export function recoverWorkspaceOnLock(dir: string): void {
     removeWorkspaceCommitJournal(dir);
     return;
   }
-  if (currentHead) removeUncommittedRevisionsAboveHead(dir, currentHead);
+  if (currentHead) sweepUncommittedRevisions(dir, currentHead, { uncommittedTargetHead: journal.targetHead });
   removeWorkspaceCommitJournal(dir);
 }
 
