@@ -1,8 +1,9 @@
 import type { CapitalLot } from "../tax/core/schemas.js";
 import { fallbackLotKey, nonEmptyTrimmed } from "./broker-lot-reconcile.js";
 import { hasVerifiedLotIdentity } from "./dedupe-lots.js";
-import { AccountIndex, canonicalBrokerKey, getOrInit, minPos, normalizeAccount } from "./dedupe-payer-index.js";
+import { AccountIndex, accountsConflict, canonicalBrokerKey, getOrInit, minPos, normalizeAccount } from "./dedupe-payer-index.js";
 import { isCorrectedDraftRecord } from "./draft-lifecycle-merge.js";
+import { isLotElectionSubset } from "./lot-election-merge.js";
 
 interface PositionList {
   positions: number[];
@@ -61,29 +62,70 @@ export function dequeueString(map: Map<string, StringQueue>, key: string): strin
   return value;
 }
 
+interface ReplayEntry {
+  key: string;
+  accountId: string | undefined;
+  lot: CapitalLot | undefined;
+}
+
 export class ReplayLotIndex {
   private readonly available = new Map<string, number>();
   private readonly untracked = new Map<string, number>();
-  private readonly bareKeys: string[] = [];
+  private readonly entries: ReplayEntry[] = [];
   private readonly positionsByKey = new Map<string, PositionList>();
   private readonly byBareKey = new Map<string, AccountIndex>();
+  private readonly byElectionlessKey = new Map<string, PositionList>();
+  private readonly byElectionlessBareKey = new Map<string, PositionList>();
   private claimed: Uint8Array | undefined;
 
-  add(key: string, bareKey: string | undefined, accountId: string | undefined): void {
+  add(
+    key: string,
+    bareKey: string | undefined,
+    accountId: string | undefined,
+    lot?: CapitalLot,
+    electionlessKey?: string,
+    electionlessBareKey?: string,
+  ): void {
     this.available.set(key, (this.available.get(key) ?? 0) + 1);
-    if (bareKey === undefined || accountId === undefined) {
+    const hasBare = bareKey !== undefined && accountId !== undefined;
+    const hasElection = lot !== undefined && electionlessKey !== undefined && electionlessKey !== key;
+    const hasElectionBare =
+      lot !== undefined && accountId !== undefined && electionlessBareKey !== undefined && electionlessBareKey !== bareKey;
+    if (!hasBare && !hasElection && !hasElectionBare) {
       this.untracked.set(key, (this.untracked.get(key) ?? 0) + 1);
       return;
     }
-    const pos = this.bareKeys.length;
-    this.bareKeys.push(key);
+    const pos = this.entries.length;
+    this.entries.push({ key, accountId, lot });
     getOrInit(this.positionsByKey, key, () => ({ positions: [], head: 0 })).positions.push(pos);
-    getOrInit(this.byBareKey, bareKey, () => new AccountIndex()).add(normalizeAccount(accountId), pos);
+    if (hasBare) getOrInit(this.byBareKey, bareKey, () => new AccountIndex()).add(normalizeAccount(accountId), pos);
+    if (hasElection) getOrInit(this.byElectionlessKey, electionlessKey, () => ({ positions: [], head: 0 })).positions.push(pos);
+    if (hasElectionBare) getOrInit(this.byElectionlessBareKey, electionlessBareKey, () => ({ positions: [], head: 0 })).positions.push(pos);
   }
 
   private claimedFlags(): Uint8Array {
-    if (!this.claimed) this.claimed = new Uint8Array(this.bareKeys.length);
+    if (!this.claimed) this.claimed = new Uint8Array(this.entries.length);
     return this.claimed;
+  }
+
+  private consumeMatching(list: PositionList | undefined, accepts: (entry: ReplayEntry) => boolean): string | undefined {
+    if (!list) return undefined;
+    const claimed = this.claimedFlags();
+    while (list.head < list.positions.length) {
+      const headPos = list.positions[list.head];
+      if (headPos !== undefined && claimed[headPos] === 0) break;
+      list.head += 1;
+    }
+    for (let i = list.head; i < list.positions.length; i++) {
+      const pos = list.positions[i];
+      if (pos === undefined || claimed[pos] !== 0) continue;
+      const entry = this.entries[pos];
+      if (!entry || !accepts(entry)) continue;
+      claimed[pos] = 1;
+      this.available.set(entry.key, (this.available.get(entry.key) ?? 1) - 1);
+      return entry.key;
+    }
+    return undefined;
   }
 
   consumeExact(key: string): boolean {
@@ -101,16 +143,30 @@ export class ReplayLotIndex {
     return true;
   }
 
-  consumeBare(bareKey: string, accountId: string | undefined): string | undefined {
+  consumeElectionSubset(electionlessKey: string, incoming: CapitalLot): string | undefined {
+    return this.consumeMatching(
+      this.byElectionlessKey.get(electionlessKey),
+      (entry) => entry.lot !== undefined && isLotElectionSubset(incoming, entry.lot),
+    );
+  }
+
+  consumeBare(bareKey: string, accountId: string | undefined, incoming?: CapitalLot, electionlessBareKey?: string): string | undefined {
     const index = this.byBareKey.get(bareKey);
-    if (!index) return undefined;
-    const claimed = this.claimedFlags();
-    const pos = index.firstUnclaimed(normalizeAccount(accountId), claimed);
-    if (pos < 0) return undefined;
-    claimed[pos] = 1;
-    const matchedKey = this.bareKeys[pos];
-    if (matchedKey !== undefined) this.available.set(matchedKey, (this.available.get(matchedKey) ?? 1) - 1);
-    return matchedKey;
+    if (index) {
+      const claimed = this.claimedFlags();
+      const pos = index.firstUnclaimed(normalizeAccount(accountId), claimed);
+      if (pos >= 0) {
+        claimed[pos] = 1;
+        const matchedKey = this.entries[pos]?.key;
+        if (matchedKey !== undefined) this.available.set(matchedKey, (this.available.get(matchedKey) ?? 1) - 1);
+        return matchedKey;
+      }
+    }
+    if (incoming === undefined || electionlessBareKey === undefined) return undefined;
+    return this.consumeMatching(
+      this.byElectionlessBareKey.get(electionlessBareKey),
+      (entry) => entry.lot !== undefined && !accountsConflict(accountId, entry.accountId) && isLotElectionSubset(incoming, entry.lot),
+    );
   }
 }
 

@@ -9,6 +9,7 @@ import {
 import { hasVerifiedLotIdentity, isMaskedAccountId, structuredLotKey } from "./dedupe-lots.js";
 import { isCorrectedDraftRecord } from "./draft-lifecycle-merge.js";
 import type { MergeWarningEntry } from "./iso-merge.js";
+import { withoutLotElections } from "./lot-election-merge.js";
 import { carryDroppedLotWithholding, LOT_WITHHOLDING_CONFLICT_MESSAGE } from "./lot-withholding-merge.js";
 import type { PageAuditRecord, PdfSource } from "./types.js";
 
@@ -78,9 +79,13 @@ function mergeCapitalLots(
   });
   existingParsed.forEach((parsed, index) => {
     const key = existingOrigKeys[index] ?? "";
-    if (parsed?.accountId) {
-      const bareKey = lotKeyFromParsed(parsed, { ...parsed, accountId: undefined });
-      replayIndex.add(key, bareKey, parsed.accountId);
+    const record = existing[index];
+    if (parsed) {
+      const bareKey = parsed.accountId ? lotKeyFromParsed(record, { ...parsed, accountId: undefined }) : undefined;
+      const electionless = withoutLotElections(parsed);
+      const electionlessKey = lotKeyFromParsed(record, electionless);
+      const electionlessBareKey = parsed.accountId ? lotKeyFromParsed(record, { ...electionless, accountId: undefined }) : undefined;
+      replayIndex.add(key, bareKey, parsed.accountId, parsed, electionlessKey, electionlessBareKey);
     } else {
       replayIndex.add(key, undefined, undefined);
     }
@@ -166,21 +171,37 @@ function mergeCapitalLots(
   const skippedKeyOverrides = new WeakMap<object, string>();
   let warningFilename: string | undefined;
 
+  const exactReplayMatches = new Set<number>();
+  incomingEntries.forEach(({ key }, index) => {
+    if (!incomingIsReplay[index] || incomingPdfVsExisting.droppedPdfIndices.has(index)) return;
+    if (replayIndex.consumeExact(key)) exactReplayMatches.add(index);
+  });
+
   incomingEntries.forEach(({ record, parsed, key }, index) => {
     if (incomingPdfVsExisting.droppedPdfIndices.has(index)) return;
     const source = options.incomingSources?.[index];
 
     if (incomingIsReplay[index]) {
-      if (replayIndex.consumeExact(key)) {
+      if (exactReplayMatches.has(index)) {
         const upgradedKey = dequeueString(upgradedReplayKeys, key);
         if (upgradedKey !== undefined) skippedKeyOverrides.set(record, upgradedKey);
         skipped += 1;
         skippedRecords.push(record);
         return;
       }
-      if (parsed && (!parsed.accountId || isMaskedAccountId(parsed.accountId))) {
-        const bareKey = lotKeyFromParsed(parsed, { ...parsed, accountId: undefined });
-        const matchedKey = replayIndex.consumeBare(bareKey, parsed.accountId);
+      if (parsed) {
+        const electionless = withoutLotElections(parsed);
+        const electionlessKey = lotKeyFromParsed(record, electionless);
+        const matchedKey =
+          replayIndex.consumeElectionSubset(electionlessKey, parsed) ??
+          (!parsed.accountId || isMaskedAccountId(parsed.accountId)
+            ? replayIndex.consumeBare(
+                lotKeyFromParsed(record, { ...parsed, accountId: undefined }),
+                parsed.accountId,
+                parsed,
+                lotKeyFromParsed(record, { ...electionless, accountId: undefined }),
+              )
+            : undefined);
         if (matchedKey !== undefined) {
           skippedKeyOverrides.set(record, dequeueString(upgradedReplayKeys, matchedKey) ?? matchedKey);
           skipped += 1;

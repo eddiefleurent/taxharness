@@ -11,6 +11,7 @@ import { txfScheduleCAdjustments, txfScheduleEWithDepreciation } from "../federa
 import { txfScheduleCBusinesses } from "../federal/txf-schedule-c.js";
 import { txfScheduleEEntries } from "../federal/txf-schedule-e.js";
 import { checkEqual, type ExportReconciliationIssue, reconcile1099RAccountBucket, roundCents } from "./runtime-reconcile-shared.js";
+import { reconcileTxfManifestTotals } from "./runtime-reconcile-txf-totals.js";
 
 type SectionCheck = (txfCode: number, expected: bigint, issueCode: string) => void;
 
@@ -340,6 +341,7 @@ export function reconcileTxfSections(
   reconcileScheduleASection(input, check);
   reconcileScheduleCSection(input, result, includesSpouse, codeTotals, check, issues);
   reconcileScheduleEAndK1Sections(input, result, includesSpouse, codeTotals, check, issues);
+  reconcileTxfManifestTotals(input, result, includesSpouse, codeTotals, issues);
   for (const code of codeTotals.keys()) {
     if (!checkedCodes.has(code)) issues.push({ scope: "txf", code: "unexpected_txf_code", field: `N${code}` });
   }

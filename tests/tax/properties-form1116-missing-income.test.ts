@@ -129,7 +129,12 @@ describe("Form 1116 missing category foreign-source income validation across all
         expect(evaluateExportGate(missing, missingResult).ok).toBe(false);
 
         const providedIncome = c.explicitZeroControl ? 0 : c.positiveIncomeCents;
-        const complete = baseReturn({ ...missing, foreignGeneralIncomeCents: providedIncome, foreignGeneralExpensesCents: 0 });
+        const complete = baseReturn({
+          ...missing,
+          foreignGeneralIncomeCents: providedIncome,
+          foreignGeneralExpensesCents: 0,
+          reviewedWarnings: ["FTC_FORM_1116_AMT_NON_PASSIVE_REVIEW"],
+        });
         const completeResult = calculateReturn(complete);
         assertReadyControl(complete, completeResult);
       },
@@ -164,7 +169,12 @@ describe("Form 1116 missing category foreign-source income validation across all
         expect(evaluateExportGate(missing, missingResult).ok).toBe(false);
 
         const providedIncome = c.explicitZeroControl ? 0 : c.positiveIncomeCents;
-        const complete = baseReturn({ ...missing, foreignBranchIncomeCents: providedIncome, foreignBranchExpensesCents: 0 });
+        const complete = baseReturn({
+          ...missing,
+          foreignBranchIncomeCents: providedIncome,
+          foreignBranchExpensesCents: 0,
+          reviewedWarnings: ["FTC_FORM_1116_AMT_NON_PASSIVE_REVIEW"],
+        });
         const completeResult = calculateReturn(complete);
         assertReadyControl(complete, completeResult);
       },

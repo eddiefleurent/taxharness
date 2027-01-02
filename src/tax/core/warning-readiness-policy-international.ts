@@ -17,7 +17,13 @@ export const INTERNATIONAL_WARNING_READINESS_POLICY = {
   FORM_2555_TEST_NOT_MET: ADVISORY,
   FTC_904J_CARRYOVER_FORFEITED: ADVISORY,
   FTC_904J_ELECTION_AVAILABLE: ADVISORY,
-  FTC_FORM_1116_AMT_NON_PASSIVE_REVIEW: ADVISORY,
+  FTC_FORM_1116_AMT_NON_PASSIVE_REVIEW: {
+    disposition: "confirmable",
+    manualStep:
+      "Review non-passive AMT Form 1116 income, AMT preferences, and separate AMT foreign tax credit carryforwards for Form 6251 Line 8, or confirm that using regular foreign-source income and carryforward balances is accurate.",
+    confirmLabel: "Confirm as accurate",
+    confirmedSummary: "Non-passive AMT Form 1116 income and carryforwards verified",
+  },
   FTC_FORM_1116_BRANCH_CARRYFORWARD: ADVISORY,
   FTC_FORM_1116_CARRYFORWARD: ADVISORY,
   FTC_FORM_1116_CATEGORY_LOSS: {
@@ -27,7 +33,13 @@ export const INTERNATIONAL_WARNING_READINESS_POLICY = {
   },
   FTC_FORM_1116_EXPIRED: ADVISORY,
   FTC_FORM_1116_GENERAL_CARRYFORWARD: ADVISORY,
-  FTC_FORM_1116_GROSS_INCOME_REVIEW: ADVISORY,
+  FTC_FORM_1116_GROSS_INCOME_REVIEW: {
+    disposition: "confirmable",
+    manualStep:
+      "Enter gross income before expenses (such as Schedule C business receipts or Schedule K-3 gross income) for Form 1116 line 3e, or confirm that using the net-only amount is accurate.",
+    confirmLabel: "Confirm as accurate",
+    confirmedSummary: "Form 1116 line 3e gross income verified",
+  },
   FTC_FORM_1116_LINE_2_REVIEW: {
     disposition: "confirmable",
     manualStep:
@@ -35,7 +47,13 @@ export const INTERNATIONAL_WARNING_READINESS_POLICY = {
     confirmLabel: "Confirm as accurate",
     confirmedSummary: "Form 1116 line 2 business expenses verified",
   },
-  FTC_FORM_1116_LINE_3A_LUMP_SUM_REVIEW: ADVISORY,
+  FTC_FORM_1116_LINE_3A_LUMP_SUM_REVIEW: {
+    disposition: "confirmable",
+    manualStep:
+      "Enter Schedule A deduction components so U.S. charitable contributions, state income taxes, and interest are excluded from Form 1116 line 3a, or confirm that apportioning lump-sum itemized deductions is accurate.",
+    confirmLabel: "Confirm as accurate",
+    confirmedSummary: "Form 1116 line 3a itemized deduction apportionment verified",
+  },
   FTC_FORM_1116_LINE_4_INTEREST_REVIEW: {
     disposition: "confirmable",
     manualStep:

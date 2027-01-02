@@ -1,6 +1,6 @@
 import { isInheritedDate } from "../tax/core/guards.js";
 import type { CapitalLot } from "../tax/core/schemas.js";
-import { capitalDateWarnings, inferHoldingPeriod, parseHoldingPeriod } from "../tax/index.js";
+import { capitalDateWarnings, inferHoldingPeriod, isW2Jurisdiction, parseHoldingPeriod } from "../tax/index.js";
 import { parseQuantity, requiredMoneyCents } from "./amount.js";
 import {
   type ActiveSection,
@@ -11,6 +11,7 @@ import {
   cleanSymbol,
   cryptoGainWarning,
   cryptoProceedsWarning,
+  invalidBox14StateWarning,
   missingCoverageWarning,
   missingCryptoReportingWarning,
   negativeBasisMessage,
@@ -21,6 +22,7 @@ import {
   validateCapitalLotFast,
   washMoney,
 } from "./broker-csv-checks.js";
+import { normalizeState } from "./broker-csv-consolidated-cells.js";
 import { parseAccountIdCell, resolveLotBroker } from "./broker-dialect-values.js";
 import {
   coveredStatus,
@@ -242,6 +244,22 @@ export function parseCapitalLotRow(
     const accountType = cols.accountType >= 0 ? cell(cols.accountType).trim() || undefined : undefined;
     const quantity = cols.quantity >= 0 ? parseQuantity(cell(cols.quantity)) : undefined;
     const lotBroker = resolveLotBroker(broker, active.filename, cols.broker >= 0 ? cell(cols.broker) : "");
+    const rawBox4 = cols.box4FedWithheld >= 0 ? optionalMoney(cell(cols.box4FedWithheld), roundFractional) : null;
+    const box4FedWithheldCents = rawBox4 !== null ? Math.abs(rawBox4) : 0;
+    const state = cols.state >= 0 ? normalizeState(cell(cols.state)) : undefined;
+    const rawBox16 = cols.box16StateWithholding >= 0 ? optionalMoney(cell(cols.box16StateWithholding), roundFractional) : null;
+    const box16StateWithholdingCents = rawBox16 !== null ? Math.abs(rawBox16) : 0;
+    if (box16StateWithholdingCents > 0 && !isW2Jurisdiction(state)) {
+      warnings.push(invalidBox14StateWarning(rowLabel, state));
+    }
+    const state2 = cols.state2 >= 0 ? normalizeState(cell(cols.state2)) : undefined;
+    const rawBox16State2 = cols.box16StateWithholding2 >= 0 ? optionalMoney(cell(cols.box16StateWithholding2), roundFractional) : null;
+    const box16StateWithholding2Cents = rawBox16State2 !== null ? Math.abs(rawBox16State2) : 0;
+    if (box16StateWithholding2Cents > 0 && !isW2Jurisdiction(state2)) {
+      warnings.push(invalidBox14StateWarning(rowLabel, state2, true));
+    }
+    const additionalStates =
+      box16StateWithholding2Cents > 0 ? [{ state: state2 ?? "", withheldCents: box16StateWithholding2Cents }] : undefined;
     const unreported = box === "C" || box === "F" || box === "I" || box === "L" || boxlessCryptoHistory;
     const reportedOn1099B =
       box && isDigitalAssetBox(box) ? box === "G" || box === "H" || box === "J" || box === "K" : unreported ? false : undefined;
@@ -265,6 +283,10 @@ export function parseCapitalLotRow(
       washSaleDisallowedCents: wash,
       ...(adjustmentCents === null ? {} : { adjustmentCents }),
       ...(adjustmentCode === undefined ? {} : { adjustmentCode }),
+      ...(box4FedWithheldCents > 0 ? { box4FedWithheldCents } : {}),
+      ...(state ? { state } : {}),
+      ...(box16StateWithholdingCents > 0 ? { box16StateWithholdingCents } : {}),
+      ...(additionalStates ? { additionalStates } : {}),
     });
     capitalLots.push(lot);
     warnings.push(...capitalDateWarnings(lot).map((warning) => `${rowLabel}: ${warning.message}`));

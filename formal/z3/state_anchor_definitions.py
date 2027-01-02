@@ -153,7 +153,7 @@ STATE_MUNI_INTEREST_ANCHORS: dict[str, list[str]] = {
 }
 STATE_TREASURY_DIVIDENDS_ANCHORS: dict[str, list[str]] = {
     "src/tax/states/treasury-dividends.ts": [
-        "const STATE_TREASURY_FUND_MIN_ASSET_PERCENT: Partial<Record<FilingStateCode, number>> = { CA: 50, CT: 50, NY: 50 };",
+        "const STATE_TREASURY_FUND_MIN_ASSET_PERCENT: Partial<Record<FilingStateCode, number>> = { CA: 50, CT: 50, NJ: 80, NY: 50 };",
         "const threshold = STATE_TREASURY_FUND_MIN_ASSET_PERCENT[state];",
         "if (threshold === undefined || rawTotalCents <= 0) {",
         "if (form.usTreasuryFundAssetPercent === undefined) {",

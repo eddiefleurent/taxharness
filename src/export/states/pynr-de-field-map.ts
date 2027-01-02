@@ -163,7 +163,7 @@ export function mapDe20002Fields(
   const ostc = otherStateCreditCentsOf(s);
   const refundableExcess = s.refundableCreditsCents ?? 0;
   const totalNonrefCredits = sumSafeCents([proratedPersonalCredit, proratedAge60Credit, ostc, otherNonrefCredits46]);
-  const taxLiability43 = separateElected ? lineOf(s, "28") : sumSafeCents([s.totalTaxCents, totalNonrefCredits]);
+  const taxLiability43 = stateLineCents(s, "28") ?? (separateElected ? 0 : sumSafeCents([s.totalTaxCents, totalNonrefCredits]));
   const scheduleTax43 = ratioBps > 0 ? mulRateHalfUp(taxLiability43, 10_000, ratioBps) : taxLiability43;
   const withholding = sumSafeCents([s.withholdingCents, s.localWithholdingCents ?? 0]);
   const totalRefundable54 = sumSafeCents([withholding, s.estimatedPaymentsCents, refundableExcess]);

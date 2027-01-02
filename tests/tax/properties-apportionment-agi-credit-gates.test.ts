@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { DE_200_02_FIELDS, mapDe20002Fields } from "../../src/export/states/pynr-de-field-map.js";
 import { d } from "../../src/tax/core/index.js";
 import type { TaxReturnInputDraft, TaxYear } from "../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../src/tax/engine.js";
@@ -158,35 +159,89 @@ describe("DE Form PIT-NON prorated resident tax (30 Del. C. 1121)", () => {
     expect(row.totalTaxCents).toBe(naiveRatioTaxCents);
   });
 
-  it("prorates CDCC and EITC for DE part-year residents while gating both to 0 for nonresidents", () => {
-    const midIncome = eitcCdccReturn("DE", 2025, d(28_000));
-    const pyMid = rowOf({ ...midIncome, partYearStates: [{ state: "DE", residency: "part_year", apportionmentRatio: 0.5 }] }, "DE").row;
-    const nrMid = rowOf({ ...midIncome, partYearStates: [{ state: "DE", residency: "nonresident", apportionmentRatio: 0.5 }] }, "DE").row;
-    expect(nrMid.refundableCreditsCents ?? 0).toBe(0);
-    expect(nrMid.totalTaxCents).toBeGreaterThan(pyMid.totalTaxCents);
+  it("gates CDCC and EITC to 0 on Form 200-02 for both part-year and nonresident filers while preserving them on Form PIT-RES", () => {
+    const wholeDollars = (cents: number) => String(Math.floor((cents + 50) / 100));
+    runProperty({
+      name: "DE_FORM_200_02_CDCC_EITC_GATE_AND_PDF_ORACLE",
+      runs: 36,
+      baseSeed: 0xde20_0201,
+      generate: (rng) => ({
+        taxYear: rng.pick([2025, 2026] as const),
+        residency: rng.pick(["full_year", "part_year", "nonresident"] as const),
+        wagesDollars: rng.pick([9_500, 14_000, 22_000, 28_000, 38_000] as const),
+        ratioPct: rng.pick([15, 25, 50, 75] as const),
+      }),
+      check: ({ taxYear, residency, wagesDollars, ratioPct }) => {
+        const base = eitcCdccReturn("DE", taxYear, d(wagesDollars));
+        const ratio = ratioPct / 100;
+        const entry = residency === "full_year" ? undefined : { state: "DE" as const, residency, apportionmentRatio: ratio };
+        const input: TaxReturnInputDraft = entry ? { ...base, partYearStates: [entry] } : base;
+        const result = calculateReturn(input);
+        expect(result.invariants).toEqual([]);
+        const row = entry ? result.stateReturns?.find((stateRow) => stateRow.code === "DE") : result.state;
+        if (!row) throw new Error("Missing DE state result");
+        const fedCdccCents = result.federal.childAndDependentCareCreditCents ?? 0;
+        const fedEicCents = result.federal.earnedIncomeCreditCents ?? 0;
+        const fullTaxableCents = Math.max(0, d(wagesDollars) - d(3_250));
+        const fullGrossTaxCents = progressiveBracketTax(fullTaxableCents, DE_BRACKETS);
+        const fullPersonalCreditCents = d(110) * 2;
+        const warningCodes = row.warnings.map((warning) => warning.code);
 
-    const lowIncome = eitcCdccReturn("DE", 2025, d(14_000));
-    const pyLow = rowOf({ ...lowIncome, partYearStates: [{ state: "DE", residency: "part_year", apportionmentRatio: 0.5 }] }, "DE").row;
-    const nrLow = rowOf({ ...lowIncome, partYearStates: [{ state: "DE", residency: "nonresident", apportionmentRatio: 0.5 }] }, "DE").row;
-    expect(pyLow.refundableCreditsCents ?? 0).toBeGreaterThan(0);
-    expect(nrLow.refundableCreditsCents ?? 0).toBe(0);
+        if (residency === "full_year") {
+          const afterPersonalCents = Math.max(0, fullGrossTaxCents - fullPersonalCreditCents);
+          const deCdccCents = Math.min(afterPersonalCents, roundHalfUpCents(fedCdccCents * 0.5));
+          const afterCdccCents = afterPersonalCents - deCdccCents;
+          const deNonrefEitcCents = Math.min(afterCdccCents, roundHalfUpCents(fedEicCents * 0.2));
+          const deRefEitcCents = roundHalfUpCents(fedEicCents * 0.045);
+          const deEitcCents = Math.max(deNonrefEitcCents, deRefEitcCents);
+          expect(row.formName).toBe("Form PIT-RES");
+          expect(row.totalTaxCents).toBe(Math.max(0, afterCdccCents - deEitcCents));
+          expect(row.refundableCreditsCents ?? 0).toBe(Math.max(0, deEitcCents - afterCdccCents));
+          expect(warningCodes).not.toContain("DE_PART_YEAR_CREDITS_RESIDENT_ONLY");
+          return;
+        }
+
+        const grossApportionedTaxCents = Number((BigInt(fullGrossTaxCents) * BigInt(ratioPct) + 50n) / 100n);
+        const proratedPersonalCreditCents = roundHalfUpCents(fullPersonalCreditCents * ratio);
+        const expectedNetTaxCents = Math.max(0, grossApportionedTaxCents - proratedPersonalCreditCents);
+        expect(row.formName).toBe("Form 200-02");
+        expect(row.totalTaxCents).toBe(expectedNetTaxCents);
+        expect(row.refundableCreditsCents ?? 0).toBe(0);
+        expect(row.refundCents).toBe(0);
+        if (residency === "part_year" && (fedCdccCents > 0 || fedEicCents > 0)) {
+          expect(warningCodes).toContain("DE_PART_YEAR_CREDITS_RESIDENT_ONLY");
+        } else {
+          expect(warningCodes).not.toContain("DE_PART_YEAR_CREDITS_RESIDENT_ONLY");
+        }
+
+        const fields = mapDe20002Fields(input, row, result, entry);
+        expect(fields.text[DE_200_02_FIELDS.taxLiability43]).toBe(wholeDollars(grossApportionedTaxCents));
+        expect(fields.text[DE_200_02_FIELDS.otherNonrefCredits46]).toBe("0");
+        expect(fields.text[DE_200_02_FIELDS.totalNonrefCredits47]).toBe(wholeDollars(proratedPersonalCreditCents));
+        expect(fields.text[DE_200_02_FIELDS.balance48]).toBe(wholeDollars(expectedNetTaxCents));
+        expect(fields.text[DE_200_02_FIELDS.refundableCredits52]).toBe("0");
+      },
+    });
   });
 
-  it("evaluates DE part-year refundable vs nonrefundable EITC election against part-year tax liability", () => {
-    const lowIncome = eitcCdccReturn("DE", 2025, d(14_000));
-    const fullYear = calculateReturn(lowIncome);
-    const fedEicCents = fullYear.federal.earnedIncomeCreditCents ?? 0;
-    expect(fedEicCents).toBeGreaterThan(0);
+  it("keeps Form 200-02 Line 43 equal to apportioned tax before credits when prorated personal credits exceed tax", () => {
+    for (const taxYear of [2025, 2026] as const) {
+      const entry = { state: "DE" as const, residency: "part_year" as const, apportionmentRatio: 0.5 };
+      const input: TaxReturnInputDraft = { ...eitcCdccReturn("DE", taxYear, d(7_500)), partYearStates: [entry] };
+      const { result, row } = rowOf(input, "DE");
+      const expectedFullTaxCents = progressiveBracketTax(d(7_500) - d(3_250), DE_BRACKETS);
+      const expectedLine43Cents = roundHalfUpCents(expectedFullTaxCents * 0.5);
+      expect(expectedLine43Cents).toBeLessThan(d(110));
+      expect(row.totalTaxCents).toBe(0);
+      expect(row.refundableCreditsCents ?? 0).toBe(0);
 
-    const pySmallShare = rowOf(
-      { ...lowIncome, partYearStates: [{ state: "DE", residency: "part_year", apportionmentRatio: 0.2 }] },
-      "DE",
-    ).row;
-    const expectedProratedRefEitc = roundHalfUpCents(roundHalfUpCents(fedEicCents * 0.045) * 0.2);
-    expect(pySmallShare.totalTaxCents).toBe(0);
-    const taxAfterPersonalCreditsCents = 5_940 - 4_400;
-    expect(pySmallShare.refundableCreditsCents).toBe(expectedProratedRefEitc - taxAfterPersonalCreditsCents);
-    expect(pySmallShare.refundCents).toBe(expectedProratedRefEitc - taxAfterPersonalCreditsCents);
+      const fields = mapDe20002Fields(input, row, result, entry);
+      expect(fields.text[DE_200_02_FIELDS.taxLiability43]).toBe(String(Math.floor((expectedLine43Cents + 50) / 100)));
+      expect(fields.text[DE_200_02_FIELDS.otherNonrefCredits46]).toBe("0");
+      expect(fields.text[DE_200_02_FIELDS.totalNonrefCredits47]).toBe("110");
+      expect(fields.text[DE_200_02_FIELDS.balance48]).toBe("0");
+      expect(fields.text[DE_200_02_FIELDS.refundableCredits52]).toBe("0");
+    }
   });
 });
 

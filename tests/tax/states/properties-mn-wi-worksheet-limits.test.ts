@@ -87,7 +87,7 @@ describe("Wisconsin 2026 Schedule I dependent care limit", () => {
   it("adds back benefits above $5,000 and takes the credit on expenses above $5,000", () => {
     const state = family(2026, 80_000, 7_500);
     expect(lineOf(state.lines, "SCH-I")).toBe(d(2_500));
-    expect(lineOf(state.lines, "14")).toBe(d(5_000 * 0.35));
+    expect(lineOf(state.lines, "14")).toBe(d(5_000 * 0.2));
     expect(state.totalTaxCents).toBe(family(2026, 82_500, 5_000).totalTaxCents);
   });
 

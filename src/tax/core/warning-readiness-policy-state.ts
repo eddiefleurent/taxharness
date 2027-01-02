@@ -68,6 +68,7 @@ export const STATE_WARNING_READINESS_POLICY = {
     "Verify the official 2026 District of Columbia Form D-40 standard deduction amounts before filing.",
   ),
   DE_LOCAL_INCOME_TAX: ADVISORY,
+  DE_PART_YEAR_CREDITS_RESIDENT_ONLY: ADVISORY,
   DE_PENSION_EXCLUSION_UNATTRIBUTED_OWNER: ADVISORY,
   DE_PYNR_SEPARATE_TAX_ELECTION: blocking(
     "Prepare two separate Delaware Form PIT-NON returns under Filing Status 3, each with that spouse's own income, personal credit, and proration decimal.",
