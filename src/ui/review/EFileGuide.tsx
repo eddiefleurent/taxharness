@@ -191,6 +191,11 @@ export const EFileGuide = memo(function EFileGuide({
                   {txfManual.length > 0 && (
                     <li data-step={path === "desktop" ? "manual-forms" : undefined} data-testid="txf-manual-step">
                       <strong>Enter what TXF does not carry.</strong> Add these by hand: {txfManual.map((step) => step.title).join("; ")}.
+                      {txfManual.map((step) => (
+                        <div key={step.key} data-testid={`txf-manual-detail-${step.key}`}>
+                          <strong>{step.title}.</strong> {step.body}
+                        </div>
+                      ))}
                     </li>
                   )}
                   {stateRows.length > 0 ? (
