@@ -12,6 +12,7 @@ import {
 import { EQUIVALENT_MUTANTS_FEDERAL_FORMS } from "./equivalent-mutants-federal-forms.ts";
 import { EQUIVALENT_MUTANTS_BUSINESS_PROPERTY } from "./equivalent-mutants-business-property.ts";
 import { EQUIVALENT_MUTANTS_EXPANDED } from "./equivalent-mutants-expanded.ts";
+import { EQUIVALENT_MUTANTS_GRADUATED_C } from "./equivalent-mutants-graduated-c.ts";
 import { EQUIVALENT_MUTANTS_INDIVIDUAL_RETURN } from "./equivalent-mutants-individual-return.ts";
 import { EQUIVALENT_MUTANTS_STATE_HELPERS } from "./equivalent-mutants-state-helpers.ts";
 import { EQUIVALENT_MUTANTS_STATE_PAYMENTS } from "./equivalent-mutants-state-payments.ts";
@@ -383,6 +384,7 @@ export const EQUIVALENT_MUTANT_ENTRIES: Readonly<Record<string, EquivalenceEntry
   ...EQUIVALENT_MUTANTS_AST,
   ...EQUIVALENT_MUTANTS_FEDERAL_FORMS,
   ...EQUIVALENT_MUTANTS_EXPANDED,
+  ...EQUIVALENT_MUTANTS_GRADUATED_C,
   ...EQUIVALENT_MUTANTS_BUSINESS_PROPERTY,
   ...EQUIVALENT_MUTANTS_INDIVIDUAL_RETURN,
   ...EQUIVALENT_MUTANTS_SOURCES,

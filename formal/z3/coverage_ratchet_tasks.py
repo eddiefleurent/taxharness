@@ -126,18 +126,19 @@ def _expand_js_sub_runners(
 def _discover_task_modules(root: Path) -> dict[str, set[str]]:
     z3_dir = root / "formal" / "z3"
     tree = ast.parse((z3_dir / "check-tax.py").read_text(encoding="utf-8"))
+    replay_tree = ast.parse((z3_dir / "replay_tasks.py").read_text(encoding="utf-8"))
     imports: dict[str, str] = {}
     for node in tree.body:
         if isinstance(node, ast.ImportFrom) and node.module:
             for alias in node.names:
                 imports[alias.asname or alias.name] = node.module
     task_mods: dict[str, set[str]] = {}
-    for node in tree.body:
+    for node in [*tree.body, *replay_tree.body]:
         if isinstance(node, ast.Assign):
             for target in node.targets:
                 if not (isinstance(target, ast.Name) and isinstance(node.value, ast.Dict)):
                     continue
-                if target.id in {"_PROVE_PAIR_TASKS", "_ZERO_ARG_TASKS", "_TABLE_ARG_TASKS", "_REPLAY_TASKS"}:
+                if target.id in {"_PROVE_PAIR_TASKS", "_ZERO_ARG_TASKS", "_TABLE_ARG_TASKS", "REPLAY_TASKS"}:
                     for k, v in zip(node.value.keys, node.value.values):
                         if not (isinstance(k, ast.Constant) and isinstance(k.value, str)):
                             continue

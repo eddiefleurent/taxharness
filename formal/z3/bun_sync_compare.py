@@ -17,6 +17,7 @@ from business_property_sync_tasks import BUSINESS_PROPERTY_SYNC_SPECS
 from individual_return_sync_tasks import INDIVIDUAL_RETURN_SYNC_SPECS
 from state_sync_tasks import STATE_SYNC_SPECS
 from graduated_ab_sync_tasks import GRADUATED_AB_COMPARE_SPECS
+from graduated_c_sync_tasks import GRADUATED_C_COMPARE_SPECS
 
 EXTRA_SYNC_SPECS = (
     ("form1116", "form1116 rows across both modes"),
@@ -50,6 +51,7 @@ EXTRA_SYNC_SPECS = (
     *INDIVIDUAL_RETURN_SYNC_SPECS,
     *STATE_SYNC_SPECS,
     *GRADUATED_AB_COMPARE_SPECS,
+    *GRADUATED_C_COMPARE_SPECS,
 )
 
 

@@ -77,12 +77,6 @@ _CATEGORY_RULES: tuple[tuple[str, re.Pattern[str], frozenset[str]], ...] = (
 # Every entry must exist in NON_COMPUTATIONAL_ALLOWLIST and is limited to its declared indicators.
 STRUCTURAL_ALLOWLIST_EXCEPTIONS: dict[str, frozenset[str]] = {
     "src/tax/business-investor-breaks.ts": frozenset({"Math.max", "sumSafeCents"}),
-    "src/tax/core/box14-ny.ts": frozenset({"sumSafeCents"}),
-    "src/tax/core/capital-lot-withholding.ts": frozenset({"sumSafeCents"}),
-    "src/tax/core/form-1040-lines.ts": frozenset({"sumSafeCents"}),
-    "src/tax/core/info-return-totals.ts": frozenset({"sumSafeCents"}),
-    "src/tax/core/param-indexing.ts": frozenset({"Math.max"}),
-    "src/tax/core/w2-box12-evidence.ts": frozenset({"sumSafeCents"}),
     "src/tax/engine.ts": frozenset({"mulRateHalfUp", "roundToWholeDollarsCents", "sumSafeCents"}),
     "src/tax/federal-adjusted-income.ts": frozenset({"sumSafeCents"}),
     "src/tax/federal-state-context.ts": frozenset({"Math.max", "sumSafeCents"}),
@@ -97,7 +91,6 @@ STRUCTURAL_ALLOWLIST_EXCEPTIONS: dict[str, frozenset[str]] = {
     "src/tax/schedule-a-seed.ts": frozenset({"sumSafeCents"}),
     "src/tax/second-opinion-lines.ts": frozenset({"Math.max", "roundToWholeDollarsCents", "sumSafeCents"}),
     "src/tax/states/client.ts": frozenset({"sumSafeCents"}),
-    "src/tax/states/tier-zero.ts": frozenset({"Math.max", "sumSafeCents"}),
     "src/tax/supporting-forms.ts": frozenset({"sumSafeCents"}),
 }
 
@@ -374,4 +367,3 @@ def self_test_allowlist_audit(
         state_warn = "src/tax/states/synthetic-warnings.ts"
         check_fn(ordered, **merge_shared(shared, state_files=[*state_files, state_warn], state_allowlist=state_allowlist | {state_warn}, allowlist_sources={state_warn: "export const w = (a: number) => sumSafeCents([a]);"}))
         expect_failure_fn("state-warn-disallowed-indicator", state_warn, ordered, **merge_shared(shared, state_files=[*state_files, state_warn], state_allowlist=state_allowlist | {state_warn}, allowlist_sources={state_warn: "export const w = (x: number) => Math.trunc(x);"}))
-
