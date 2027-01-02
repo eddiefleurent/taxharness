@@ -23,7 +23,7 @@ import {
   type FormalCellExecutionRecord,
 } from "./state-oracle-math.js";
 import { vaPublishedTaxCents, vaZeroTaxThresholdCents } from "./state-thresholds.js";
-import { requireFirstStateReturn } from "./state-oracle-rows.js";
+import { createStateVariantRunner, requireFirstStateReturn } from "./state-oracle-rows.js";
 import { wiPublishedDeductionCents, wiPublishedTaxCents } from "./wi-printed-tables-oracle.js";
 import { scScheduleNrOracle } from "./state-sc-schedule-nr-oracle.js";
 
@@ -565,103 +565,114 @@ function verifyStateSpecificInputs(): number {
   return checks;
 }
 
-export function verifyCoastalInteriorApportionmentOracles(
+const COASTAL_SCENARIOS = [
+  { wages: 4_500_000, interest: 150_000, treasury: 50_000, gain: 300_000 },
+  { wages: 8_500_000, interest: 300_000, treasury: 250_000, gain: 1_200_000 },
+  { wages: 28_000_000, interest: 500_000, treasury: 400_000, gain: 3_000_000 },
+  { wages: 120_000_000, interest: 1_000_000, treasury: 500_000, gain: 5_000_000 },
+] as const;
+
+export function verifyCoastalInteriorStateSpecificInputs(): number {
+  return verifyStateSpecificInputs();
+}
+
+export function verifyCoastalInteriorApportionmentOracleState(
+  state: CoastalInteriorState,
+  startIdx: number,
   cellCollector?: Map<string, FormalCellExecutionRecord>,
 ): number {
   let checks = 0;
   const modes: readonly RoundingMode[] = ["cents", "wholeDollar"];
-  const scenarios = [
-    { wages: 4_500_000, interest: 150_000, treasury: 50_000, gain: 300_000 },
-    { wages: 8_500_000, interest: 300_000, treasury: 250_000, gain: 1_200_000 },
-    { wages: 28_000_000, interest: 500_000, treasury: 400_000, gain: 3_000_000 },
-    { wages: 120_000_000, interest: 1_000_000, treasury: 500_000, gain: 5_000_000 },
-  ];
-  let idx = 0;
-  for (const state of COASTAL_INTERIOR_STATES) {
-    for (const taxYear of TAX_YEARS) {
-      const allDays = taxYear % 4 === 0 ? 366 : 365;
-      for (const oracleStatus of ORACLE_FILING_STATUSES) {
-        const filingStatus = oracleSchemaFilingStatus(oracleStatus);
-        const isJointSpouse = isOracleJointSpouse(oracleStatus);
-        for (const mode of modes) {
-          const s = scenarios[idx % scenarios.length];
-          if (s === undefined) throw new Error(`Missing scenario at index ${idx}`);
-          const base: TaxReturnInputDraft = {
-            taxYear,
-            ...oracleFilingInput(oracleStatus),
-            state,
-            roundingMode: mode,
-            w2s: [{ id: "w", owner: "primary", employer: "Co", state, box1WagesCents: s.wages, box2FedWithheldCents: 0, box17StateWithheldCents: 300_000 }],
-            form1099Ints: [{ id: "i", payer: "Bank", box1InterestCents: s.interest, box3UsTreasuryInterestCents: s.treasury }],
-            capitalLots: [{ id: "g", source: "1099-b", broker: "B", description: "LT", term: "long", proceedsCents: s.gain, costBasisCents: 0 }],
-          };
-          const resident = calculateReturn(base);
-          const fedAgi = resident.federal.agiCents;
-          const worldIncome = state === "KY" || state === "SC" || state === "VA" || state === "WI"
-            ? fedAgi
-            : Math.max(0, fedAgi - bigLine(s.treasury, mode));
+  let idx = startIdx;
+  for (const taxYear of TAX_YEARS) {
+    const allDays = taxYear % 4 === 0 ? 366 : 365;
+    for (const oracleStatus of ORACLE_FILING_STATUSES) {
+      const filingStatus = oracleSchemaFilingStatus(oracleStatus);
+      const isJointSpouse = isOracleJointSpouse(oracleStatus);
+      for (const mode of modes) {
+        const s = COASTAL_SCENARIOS[idx % COASTAL_SCENARIOS.length];
+        if (s === undefined) throw new Error(`Missing scenario at index ${idx}`);
+        const base: TaxReturnInputDraft = {
+          taxYear,
+          ...oracleFilingInput(oracleStatus),
+          state,
+          roundingMode: mode,
+          w2s: [{ id: "w", owner: "primary", employer: "Co", state, box1WagesCents: s.wages, box2FedWithheldCents: 0, box17StateWithheldCents: 300_000 }],
+          form1099Ints: [{ id: "i", payer: "Bank", box1InterestCents: s.interest, box3UsTreasuryInterestCents: s.treasury }],
+          capitalLots: [{ id: "g", source: "1099-b", broker: "B", description: "LT", term: "long", proceedsCents: s.gain, costBasisCents: 0 }],
+        };
+        const runner = createStateVariantRunner(base);
+        const resident = runner.resident;
+        const fedAgi = resident.federal.agiCents;
+        const worldIncome = state === "KY" || state === "SC" || state === "VA" || state === "WI"
+          ? fedAgi
+          : Math.max(0, fedAgi - bigLine(s.treasury, mode));
 
-          for (const residency of ["part_year", "nonresident"] as const) {
-            let cellChecks = 0;
-            const fracRatio = [0.3487, 0.5, 0.6513][idx % 3] ?? 0.5;
-            const residentDays = (state === "VA" || state === "DC") && residency === "part_year"
-              ? Math.max(1, Math.floor(allDays * fracRatio))
-              : undefined;
-            const residentMonths = (state === "NJ" || state === "ID") && residency === "part_year"
-              ? Math.max(1, Math.min(11, Math.round(12 * fracRatio)))
-              : undefined;
+        for (const residency of ["part_year", "nonresident"] as const) {
+          let cellChecks = 0;
+          const fracRatio = [0.3487, 0.5, 0.6513][idx % 3] ?? 0.5;
+          const residentDays = (state === "VA" || state === "DC") && residency === "part_year"
+            ? Math.max(1, Math.floor(allDays * fracRatio))
+            : undefined;
+          const residentMonths = (state === "NJ" || state === "ID") && residency === "part_year"
+            ? Math.max(1, Math.min(11, Math.round(12 * fracRatio)))
+            : undefined;
 
-            for (const ratioVal of [0, fracRatio, 1]) {
-              const effDays = residentDays !== undefined ? (ratioVal === 0 ? 0 : ratioVal === 1 ? allDays : residentDays) : undefined;
-              const effMonths = residentMonths !== undefined ? (ratioVal === 0 ? 0 : ratioVal === 1 ? 12 : residentMonths) : undefined;
-              const row = requireFirstStateReturn(calculateReturn({
-                ...base,
-                partYearStates: [{
-                  state,
-                  residency,
-                  apportionmentRatio: ratioVal,
-                  ...(effDays !== undefined ? { residentDays: effDays } : {}),
-                  ...(effMonths !== undefined ? { residentMonths: effMonths } : {}),
-                }],
-              }));
-              assert.equal(row.formName, expectedFormName(state, residency));
-              const oracle = oracleCoastalInterior({
-                state, taxYear, filingStatus, isJointSpouse, mode, residency, resident,
-                wagesCents: s.wages, treasuryCents: s.treasury, explicitRatio: ratioVal,
-                residentDays: effDays, residentMonths: effMonths,
-              });
-              assert.equal(row.taxableIncomeCents, oracle.taxable, `ratio taxable ${state}/${taxYear}/${oracleStatus}/${residency}/${mode}/${ratioVal}`);
-              assert.equal(row.totalTaxCents, oracle.totalTax, `ratio tax ${state}/${taxYear}/${oracleStatus}/${residency}/${mode}/${ratioVal}`);
-              checks++;
-              cellChecks++;
-            }
-
-            const srcVal = Math.floor((worldIncome * 4123) / 10_000);
-            const srcRow = requireFirstStateReturn(calculateReturn({
-              ...base,
-              partYearStates: [{
-                state,
-                residency,
-                stateSourceIncomeCents: srcVal,
-                ...(residentDays !== undefined ? { residentDays } : {}),
-                ...(residentMonths !== undefined ? { residentMonths } : {}),
-              }],
-            }));
-            const srcOracle = oracleCoastalInterior({
+          for (const ratioVal of [0, fracRatio, 1]) {
+            const effDays = residentDays !== undefined ? (ratioVal === 0 ? 0 : ratioVal === 1 ? allDays : residentDays) : undefined;
+            const effMonths = residentMonths !== undefined ? (ratioVal === 0 ? 0 : ratioVal === 1 ? 12 : residentMonths) : undefined;
+            const row = runner.first([{
+              state,
+              residency,
+              apportionmentRatio: ratioVal,
+              ...(effDays !== undefined ? { residentDays: effDays } : {}),
+              ...(effMonths !== undefined ? { residentMonths: effMonths } : {}),
+            }]);
+            assert.equal(row.formName, expectedFormName(state, residency));
+            const oracle = oracleCoastalInterior({
               state, taxYear, filingStatus, isJointSpouse, mode, residency, resident,
-              wagesCents: s.wages, treasuryCents: s.treasury, sourceCents: srcVal,
-              residentDays, residentMonths,
+              wagesCents: s.wages, treasuryCents: s.treasury, explicitRatio: ratioVal,
+              residentDays: effDays, residentMonths: effMonths,
             });
-            assert.equal(srcRow.taxableIncomeCents, srcOracle.taxable, `source taxable ${state}/${taxYear}/${oracleStatus}/${residency}/${mode}`);
-            assert.equal(srcRow.totalTaxCents, srcOracle.totalTax, `source tax ${state}/${taxYear}/${oracleStatus}/${residency}/${mode}`);
+            assert.equal(row.taxableIncomeCents, oracle.taxable, `ratio taxable ${state}/${taxYear}/${oracleStatus}/${residency}/${mode}/${ratioVal}`);
+            assert.equal(row.totalTaxCents, oracle.totalTax, `ratio tax ${state}/${taxYear}/${oracleStatus}/${residency}/${mode}/${ratioVal}`);
             checks++;
             cellChecks++;
-            recordFormalCellPass(cellCollector, state, oracleStatus, residency, "formal/states/state-apportionment-coastal-interior-oracle.ts", cellChecks);
           }
-          idx++;
+
+          const srcVal = Math.floor((worldIncome * 4123) / 10_000);
+          const srcRow = runner.first([{
+            state,
+            residency,
+            stateSourceIncomeCents: srcVal,
+            ...(residentDays !== undefined ? { residentDays } : {}),
+            ...(residentMonths !== undefined ? { residentMonths } : {}),
+          }]);
+          const srcOracle = oracleCoastalInterior({
+            state, taxYear, filingStatus, isJointSpouse, mode, residency, resident,
+            wagesCents: s.wages, treasuryCents: s.treasury, sourceCents: srcVal,
+            residentDays, residentMonths,
+          });
+          assert.equal(srcRow.taxableIncomeCents, srcOracle.taxable, `source taxable ${state}/${taxYear}/${oracleStatus}/${residency}/${mode}`);
+          assert.equal(srcRow.totalTaxCents, srcOracle.totalTax, `source tax ${state}/${taxYear}/${oracleStatus}/${residency}/${mode}`);
+          checks++;
+          cellChecks++;
+          recordFormalCellPass(cellCollector, state, oracleStatus, residency, "formal/states/state-apportionment-coastal-interior-oracle.ts", cellChecks);
         }
+        idx++;
       }
     }
+  }
+  return checks;
+}
+
+export function verifyCoastalInteriorApportionmentOracles(
+  cellCollector?: Map<string, FormalCellExecutionRecord>,
+): number {
+  let checks = 0;
+  const perState = TAX_YEARS.length * ORACLE_FILING_STATUSES.length * 2;
+  for (const [i, state] of COASTAL_INTERIOR_STATES.entries()) {
+    checks += verifyCoastalInteriorApportionmentOracleState(state, i * perState, cellCollector);
   }
   return checks + verifyStateSpecificInputs();
 }

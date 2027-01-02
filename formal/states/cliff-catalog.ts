@@ -1765,9 +1765,8 @@ export async function sweepTaxCliffsSharded(scope: "federal" | "state", options:
     return mergeCliffReports(tasks.map(runCliffShardTask));
   }
   const shardReports = await runWorkerPool<CliffShardTask, CliffReport>(
-    new URL("./cliff-worker.ts", import.meta.url),
-    tasks,
-    workerCount,
+    new URL("./cliff-worker.ts", import.meta.url), tasks, workerCount,
+    scope === "federal" ? tasks.map((_, i) => tasks.length - 1 - i) : undefined,
   );
   return mergeCliffReports(shardReports);
 }

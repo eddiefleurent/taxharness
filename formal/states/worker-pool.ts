@@ -24,10 +24,15 @@ export async function runWorkerPool<TTask, TResult>(
   workerUrl: URL,
   tasks: readonly TTask[],
   workerCount: number,
+  dispatchOrder?: readonly number[],
 ): Promise<TResult[]> {
   if (tasks.length === 0) return [];
   const safeWorkerCount = Number.isFinite(workerCount) ? Math.floor(workerCount) : 1;
   const count = Math.min(Math.max(1, safeWorkerCount), tasks.length);
+  const order =
+    dispatchOrder !== undefined && dispatchOrder.length === tasks.length
+      ? dispatchOrder
+      : Array.from({ length: tasks.length }, (_, index) => index);
   const workers: Worker[] = [];
   const terminateAll = () => {
     for (const worker of workers) {
@@ -45,7 +50,7 @@ export async function runWorkerPool<TTask, TResult>(
       const results = new Array<TResult>(tasks.length);
       const inFlight = new Map<Worker, number>();
       const completedSlots = new Set<number>();
-      let nextIndex = 0;
+      let nextPos = 0;
       let settled = false;
 
       const fail = (error: unknown) => {
@@ -56,8 +61,9 @@ export async function runWorkerPool<TTask, TResult>(
       };
 
       const dispatch = (worker: Worker) => {
-        if (settled || nextIndex >= tasks.length) return;
-        const index = nextIndex++;
+        if (settled || nextPos >= order.length) return;
+        const index = order[nextPos++];
+        if (index === undefined) return;
         inFlight.set(worker, index);
         try {
           worker.postMessage({ index, task: tasks[index] });
