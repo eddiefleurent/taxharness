@@ -312,6 +312,7 @@ describe("per-lane test sharding and measured weight hygiene", () => {
     const cacheDir = mkdtempSync(path.join(tmpdir(), "taxharness-cached-nobun-cache-"));
     try {
       mkdirSync(path.join(root, "tests", "isolated"), { recursive: true });
+      symlinkSync(path.join(process.cwd(), "tests", "setup-fast-check.ts"), path.join(root, "tests", "setup-fast-check.ts"));
       for (const entry of readdirSync(process.cwd())) {
         if (entry !== "tests" && entry !== ".git") symlinkSync(path.join(process.cwd(), entry), path.join(root, entry));
       }

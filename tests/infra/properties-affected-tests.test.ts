@@ -382,6 +382,25 @@ describe("affected-tests global triggers and meta tests", () => {
     });
   });
 
+  it("triggers a full suite when the fast-check seed setup file changes", () => {
+    const root = workspace({ ...files, "tests/setup-fast-check.ts": "export const DEFAULT_FC_SEED = 1;\n" });
+    for (const changed of ["tests/setup-fast-check.ts", "./tests/setup-fast-check.ts"]) {
+      const result = computeAffectedTests(root, [changed]);
+      expect(result.fullSuite).toBe(true);
+      expect(result.affected).toEqual([
+        "tests/a.test.ts",
+        "tests/docs.test.ts",
+        "tests/gone.test.ts",
+        "tests/other.test.ts",
+        "tests/scan-src.test.ts",
+      ]);
+      expect(result.total).toBe(5);
+    }
+    const repoResult = repoResolver()(["tests/setup-fast-check.ts"]);
+    expect(repoResult.fullSuite).toBe(true);
+    expect(repoResult.affected.length).toBe(repoResult.total);
+  });
+
   it("includes repo-scanning tests for added files under their roots and directly changed tests", () => {
     const select = createAffectedResolver(workspace(files));
     expect(select(["src/brand-new.ts"]).affected).toEqual(["tests/scan-src.test.ts"]);
