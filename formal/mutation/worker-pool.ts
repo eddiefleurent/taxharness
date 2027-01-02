@@ -396,6 +396,7 @@ export interface PersistentPoolContext {
   sidecarPaths?: Record<string, string>;
   replay: CertifiedReplay;
   activeTargets: readonly MutationTarget[];
+  reachability?: StaticReachability;
 }
 
 function buildLegacyChain(
@@ -425,7 +426,7 @@ export async function runPersistentMutationEvaluation(
   const allSections = listPayloadSectionKeys(ctx.replay.payload);
   const firstDir = realDirs[0];
   if (firstDir === undefined) throw new Error("expected at least one worker directory");
-  const reachability = buildStaticReachability(firstDir, allSections);
+  const reachability = ctx.reachability ?? buildStaticReachability(firstDir, allSections);
 
   const activeSectionsSet = new Set<string>();
   const activeSidecarsSet = new Set<string>();

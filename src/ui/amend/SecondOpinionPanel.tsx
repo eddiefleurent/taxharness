@@ -122,6 +122,7 @@ export function SecondOpinionPanel({
   const [raw, setRaw] = useState("");
   const [notice, setNotice] = useState("");
   const [confirmed, setConfirmed] = useState(false);
+  const [legacySchedule2, setLegacySchedule2] = useState(false);
   const [flatPdf, setFlatPdf] = useState(false);
   const [compared, setCompared] = useState<FiledPacket | null>(null);
   const guard = useRequestGuard();
@@ -129,17 +130,21 @@ export function SecondOpinionPanel({
     guard.cancel();
     setRaw(text);
     setConfirmed(false);
+    setLegacySchedule2(false);
     setNotice("");
     setCompared(null);
     onReport(null);
   }
   const handoff = report && compared ? amendmentDraftFromSecondOpinion(report, compared) : null;
 
-  async function evaluate(text: string, isConfirmed: boolean, gen: number): Promise<boolean> {
+  async function evaluate(text: string, isConfirmed: boolean, isLegacySchedule2: boolean, gen: number): Promise<boolean> {
     if (text.length > 2_000_000) throw new Error();
     const decoded: unknown = parseReturnJson(text, 2_000_000);
     const packet = FiledPacketSchema.parse(decoded);
     packet.inputsConfirmed = isConfirmed;
+    if (isLegacySchedule2 && packet.taxYear !== undefined && packet.taxYear >= 2026 && packet.schedule2Layout === undefined) {
+      packet.schedule2Layout = "legacy";
+    }
     const replay =
       packet.input && isConfirmed && packet.input.taxYear === result.federal.taxYear && packet.taxYear === result.federal.taxYear
         ? await calculateReturnAsync(packet.input)
@@ -160,7 +165,7 @@ export function SecondOpinionPanel({
     onReport(null);
     setNotice("Checking packet…");
     try {
-      if (await evaluate(raw, confirmed, gen)) setNotice("");
+      if (await evaluate(raw, confirmed, legacySchedule2, gen)) setNotice("");
     } catch {
       if (guard.isCurrent(gen))
         setNotice(
@@ -177,6 +182,7 @@ export function SecondOpinionPanel({
     onReport(null);
     setRaw("");
     setConfirmed(false);
+    setLegacySchedule2(false);
     setFlatPdf(false);
     setCompared(null);
     if (file.size > MAX_PDF_BYTES) {
@@ -201,7 +207,7 @@ export function SecondOpinionPanel({
       }
       const text = JSON.stringify(extracted.packet);
       setRaw(text);
-      if (await evaluate(text, false, gen))
+      if (await evaluate(text, false, false, gen))
         setNotice(
           `Read ${extracted.packet.lines.length} lines from ${extracted.extractedFormCount} forms in this PDF. ${extracted.skippedFieldCount} other filled fields were not used.`,
         );
@@ -278,6 +284,20 @@ export function SecondOpinionPanel({
         />{" "}
         I verified the included filed inputs are complete for this packet.
       </label>
+      <label>
+        <input
+          type="checkbox"
+          data-testid="opinion-legacy-schedule2"
+          checked={legacySchedule2}
+          onChange={(event) => {
+            guard.cancel();
+            setLegacySchedule2(event.currentTarget.checked);
+            onReport(null);
+            setNotice("");
+          }}
+        />{" "}
+        Use legacy 2026 Schedule 2 layout (older extracted JSON with combined line 11, NIIT on 12, uncollected FICA on 13).
+      </label>
       <div className="cross-check-actions">
         <button type="button" className="btn btn-sm btn-secondary" disabled={!raw.trim()} onClick={() => void compare()}>
           Compare packet
@@ -293,8 +313,9 @@ export function SecondOpinionPanel({
             const text = JSON.stringify(packet);
             setRaw(text);
             setConfirmed(false);
+            setLegacySchedule2(false);
             const { gen } = guard.start();
-            void evaluate(text, false, gen)
+            void evaluate(text, false, false, gen)
               .catch(() => guard.isCurrent(gen) && setNotice("Could not compare the confirmed lines."))
               .finally(() => guard.finish(gen));
           }}

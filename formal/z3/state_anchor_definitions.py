@@ -1,3 +1,6 @@
+from state_anchor_definitions_graduated import STATE_GRADUATED_SHARED_ANCHORS as STATE_GRADUATED_SHARED_ANCHORS
+
+
 STATE_COMMUNITY_PROPERTY_ANCHORS: dict[str, list[str]] = {
     "src/tax/states/community-property.ts": [
         'export const COMMUNITY_PROPERTY_INCOME_TAX_STATES: ReadonlySet<FilingStateCode> = new Set(["AZ", "CA", "ID", "LA", "NM", "WI"]);',
@@ -17,14 +20,19 @@ STATE_COMMUNITY_PROPERTY_ANCHORS: dict[str, list[str]] = {
 }
 STATE_OSTC_ANCHORS: dict[str, list[str]] = {
     "src/tax/states/ostc-drafts.ts": [
+        "const unattributable = untaggedAddbackCents > 0 || directHsaCents > 0 || caExtraCents > 0;",
         "const { deltaCents } = runPostOstcAdjustment(row, input, row.ostcEligibleTaxCents, math);",
+        "const flatBase = flatOstcBaseFields(row, flatClaimants, input, federal, math);",
         "apportionedTaxBeforeCreditsCents: row.ostcEligibleTaxCents,",
         "taxPaidCents: Math.max(0, sumSafeCents([row.ostcEligibleTaxCents, Math.min(0, deltaCents)])),",
     ],
     "src/tax/states/ostc-income-share.ts": [
         "const toScale = options?.truncates === true ? truncateStateRatio : roundStateRatio;",
         "return Math.min(row.apportionedTaxBeforeCreditsCents, math.line(Math.max(0, row.otherStateIncomeTaxCents(incomeCents, otherState))));",
+        "const excludedCents = Math.min(identifiedCents, Math.max(0, sumSafeCents([source, -adjustment.w2Box1Cents])));",
         'claiming.hasFormIncomeBase === true || claiming.otherStateIncomeTaxCents !== undefined || rule?.denominator === "taxable_income";',
+        'if ((rule?.capMethod !== "proportional" && rule?.capMethod !== "flat") || (entersPercentage && rule.ratioRounding === "truncate"))',
+        'if (rule.capMethod === "flat") return flatFormIncomeCents(claiming, other, source, usePreExclusion);',
         "const open = rows.filter((row) => row.units < row.room).sort((left, right) => right.remainder - left.remainder);",
         "const totalCredit = Math.max(0, Math.min(aggregateCap, totalOtherCaps, claimCap));",
     ],
@@ -32,10 +40,13 @@ STATE_OSTC_ANCHORS: dict[str, list[str]] = {
         "apportionedTaxBeforeCreditsCents: otherDraft.taxPaidCents ?? otherDraft.apportionedTaxBeforeCreditsCents,",
         "if (EXCISE_ONLY_OSTC_EXCLUDED_SOURCES.has(otherRow.entry.state) || rule?.excludedSources?.has(otherRow.entry.state)) return;",
         "const explicitTaxPaid = baseExplicitTaxPaid !== undefined ? sumSafeCents([baseExplicitTaxPaid, eligiblePtetCents]) : undefined;",
+        'flatRateOverlapFallback = flatRate !== undefined && claimingRow.entry.residency === "full_year";',
         "const claimCap = expectDefined(remClaim.get(claimingRow.entry.state));",
         "const otherCap = explicitTaxPaid ?? Math.max(0, sumSafeCents([remOtherAvailable, ptetNetAdjustmentCents]));",
         "let creditCents = Math.max(0, Math.min(claimingTaxOnOverlap, otherTaxOnOverlap, claimCap, otherCap));",
+        "if (appliedFlatRate !== undefined) {",
         "creditCents = Math.min(creditCents, sumSafeCents([taxableCap, -claimedCents]));",
+        "if (flatRateOverlapFallback && ptetWarningsByState) {",
         "remClaim.set(claimingRow.entry.state, sumSafeCents([claimCap, -creditCents]));",
         "const incomeResidents = residents.filter((row) => !EXCISE_ONLY_OSTC_EXCLUDED_SOURCES.has(row.entry.state));",
         "const incomeNonresidents = nonresidents.filter((row) => !EXCISE_ONLY_OSTC_EXCLUDED_SOURCES.has(row.entry.state));",
@@ -293,6 +304,7 @@ STATE_ITEMIZED_DEDUCTIONS_ANCHORS: dict[str, list[str]] = {
         "const mortgageAndPropertyCents = cap(sumSafeCents([mortgageCents, propertyTaxesCents]), opts?.mortgageAndPropertyCapCents);",
         ": Math.max(0, opts?.federal?.investmentInterestCents ?? components.investmentInterestCents);",
         "const otherTaxesCents = opts?.includeOtherTaxes === false ? 0 : Math.max(0, components.otherTaxesCents);",
+        "{ ...input.scheduleA, charitableCashCents: components.enteredCharitableCashCents ?? input.scheduleA.charitableCashCents },",
         'opts?.gamblingMode === "uncapped90"',
         "opts?.includeCasualtyAndTheftLosses === true ? Math.max(0, components.casualtyAndTheftLossCents ?? 0) : 0;",
         "sumSafeCents([medicalCents, mortgageAndPropertyCents, investmentInterestCents, otherTaxesCents, saltCents, charityCents, gamblingCents, otherCents, casualtyCents])",

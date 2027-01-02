@@ -169,7 +169,13 @@ export const FEDERAL_BREAKS_WARNING_READINESS_POLICY = {
     confirmLabel: "Confirm as accurate",
     confirmedSummary: "Section 83(i) election timing reviewed",
   },
-  FORM_4952_ROYALTY_EXPENSES_COMBINED: { disposition: "advisory" },
+  FORM_4952_ROYALTY_EXPENSES_COMBINED: {
+    disposition: "confirmable",
+    manualStep:
+      "Remove any duplicated Schedule E portfolio royalty expenses or depletion from investmentExpensesCents for Form 4952 Line 5, or confirm that the combined expenses are distinct.",
+    confirmLabel: "Confirm as accurate",
+    confirmedSummary: "Form 4952 manual and Schedule E royalty expenses confirmed as distinct",
+  },
   FORM_8824_PROPERTY_TYPE_UNSPECIFIED: {
     disposition: "confirmable",
     manualStep:
@@ -177,7 +183,13 @@ export const FEDERAL_BREAKS_WARNING_READINESS_POLICY = {
     confirmLabel: "Confirm as investment property",
     confirmedSummary: "Form 8824 property type confirmed as investment property for Form 4952",
   },
-  NIIT_FORM_4797_BUSINESS_ATTRIBUTION_REVIEW: { disposition: "advisory" },
+  NIIT_FORM_4797_BUSINESS_ATTRIBUTION_REVIEW: {
+    disposition: "confirmable",
+    manualStep:
+      "Review non-K-1 Form 4797 ordinary gains or losses included on Form 8960 line 5a. TaxHarness only applies Form 8960 line 5b active-business exclusions automatically for K-1 Section 1231 entries (niitAdditionalModificationsCents is nonnegative only and cannot exclude a direct loss); confirm you have reviewed this treatment before exporting, or adjust Form 8960 line 5b outside TaxHarness.",
+    confirmLabel: "Confirm as reviewed",
+    confirmedSummary: "Form 4797 NIIT line 5a/5b attribution reviewed",
+  },
   QSBS_LEGACY_PRIOR_EXCLUDED_USED: {
     disposition: "confirmable",
     manualStep:
@@ -198,5 +210,26 @@ export const FEDERAL_BREAKS_WARNING_READINESS_POLICY = {
       "Review IRS Pub. 915 and IRC section 1341 repayment rules for negative SSA-1099 Box 5 net benefits (taxable Social Security is $0), or confirm that no additional repayment relief applies.",
     confirmLabel: "Confirm as accurate",
     confirmedSummary: "Negative SSA-1099 net benefits and IRC section 1341 rules reviewed",
+  },
+  FORM_1099R_EXCESS_RETURN_MISSING_BOX2A: {
+    disposition: "confirmable",
+    manualStep:
+      "For code 8, enter the taxable net income in Box 2a (0 if no earnings). For code P (taxable in the year before the year printed on the Form 1099-R), enter earnings in Box 2a only on that prior-year return; on a same-year return, do not enter prior-year earnings in Box 2a—confirm $0 here and report any earnings on the prior-year return or Form 1040-X.",
+    confirmLabel: "Confirm as accurate",
+    confirmedSummary: "Form 1099-R excess-contribution $0 taxable earnings confirmed",
+  },
+  FORM_2441_OVERLAPPING_DEEMED_MONTHS: {
+    disposition: "confirmable",
+    manualStep:
+      "Adjust primary and spouse student or disabled months on Form 2441 so overlapping months are not double-counted, or confirm the 12-month clamped deemed-income estimate.",
+    confirmLabel: "Confirm as accurate",
+    confirmedSummary: "Form 2441 clamped deemed earned-income months confirmed",
+  },
+  FORM_8396_SCHEDULE_A_MORTGAGE_INTEREST_MISSING: {
+    disposition: "confirmable",
+    manualStep:
+      "Enter your Form 1098 mortgage interest in scheduleA.mortgageInterestCents so Schedule A reflects the deductible balance after the Form 8396 reduction, or confirm that $0 Schedule A mortgage interest is accurate.",
+    confirmLabel: "Confirm as accurate",
+    confirmedSummary: "Schedule A $0 mortgage interest with Form 8396 confirmed",
   },
 } satisfies Record<string, WarningReadinessPolicy>;

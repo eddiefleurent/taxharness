@@ -7,9 +7,12 @@ type StateRow = NonNullable<ReturnType<typeof calculateReturn>["stateReturns"]>[
 // 2025 single filers with wages only. Each entry is the state's own credit form, not a share of its tax:
 // MD Form 502CR Part A (tax with and without the other state's taxable net income), KY 740 Worksheet A
 // (4% with and without the other income), AR1000TC line 2 (three-step difference), GA IT-511
-// other-state worksheet (5.19% of the other income less its share of deductions), and VA Schedule OSC
-// (lines 3/4/8/9: other state's qualifying taxable income divided by Virginia taxable income to 0.1%).
+// other-state worksheet (5.19% of the other income less its share of deductions), VA Schedule OSC
+// (lines 3/4/8/9: other state's qualifying taxable income divided by Virginia taxable income to 0.1%),
+// IN Form IT-40 Schedule 6 (3.00% flat rate on min(source, taxable)), and PA Schedule G-L (3.07% flat rate).
 const CREDIT_FORMS: Record<string, ((home: StateRow, away: StateRow, agi: number, source: number) => number) | undefined> = {
+  IN: (home, _away, _agi, source) => bigRational(Math.min(source, home.taxableIncomeCents), 300n, 10_000n, "cents"),
+  PA: (home, _away, _agi, source) => bigRational(Math.min(source, home.taxableIncomeCents), 307n, 10_000n, "cents"),
   MD: (home, away, _agi, source) => {
     const taxedThere = away.taxableIncomeCents <= source
       ? away.taxableIncomeCents

@@ -1,6 +1,6 @@
 import type { TaxReturnInputDraft } from "../tax/core/schemas.js";
 import type { TaxCalculationResult } from "../tax/engine.js";
-import { FEDERAL_FORM_SOURCES, FEDERAL_FORM_SOURCES_2026 } from "./acroform-packet-federal-sources.js";
+import { federalFormSourcesForYear } from "./acroform-packet-federal-sources.js";
 import type { FormSource } from "./acroform-packet-source-kit.js";
 import { FORM_1040_FIELDS, mapForm1040Fields } from "./federal/f1040-fields.js";
 import { FORM_1040_2026_FIELDS, mapForm10402026Fields } from "./federal/f1040-fields-2026.js";
@@ -125,7 +125,7 @@ const PIPELINE_2025: AcroFormYearPipeline = {
     f8959: { layout: "2025", fields: FORM_8959_FIELDS },
     f8962: { layout: "2025", fields: form8962FieldsForYear(2025) },
   },
-  federalFormSources: FEDERAL_FORM_SOURCES,
+  federalFormSources: federalFormSourcesForYear(2025),
 };
 
 const PIPELINE_2026: AcroFormYearPipeline = {
@@ -154,7 +154,7 @@ const PIPELINE_2026: AcroFormYearPipeline = {
     f8959: { layout: "2026", fields: FORM_8959_2026_FIELDS },
     f8962: { layout: "2026", fields: form8962FieldsForYear(2026) },
   },
-  federalFormSources: FEDERAL_FORM_SOURCES_2026,
+  federalFormSources: federalFormSourcesForYear(2026),
 };
 
 const ACROFORM_YEAR_PIPELINES: Readonly<Record<number, AcroFormYearPipeline>> = { 2025: PIPELINE_2025, 2026: PIPELINE_2026 };

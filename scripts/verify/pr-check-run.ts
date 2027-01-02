@@ -40,9 +40,10 @@ export interface PrCheckStepResult {
 
 export interface ExecutePlanOptions extends PrCheckProgress {
   lightConcurrency?: number;
+  precomputedAffected?: AffectedPayload | null;
 }
 
-interface AffectedPayload {
+export interface AffectedPayload {
   fullSuite: boolean;
   affected: string[];
 }
@@ -139,7 +140,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function parseAffected(raw: string): AffectedPayload | null {
+export function parseAffected(raw: string): AffectedPayload | null {
   let parsed: unknown;
   try {
     parsed = JSON.parse(raw);
@@ -199,6 +200,13 @@ async function executeActiveStep(state: ExecutionState, step: PrCheckStepPlan): 
   }
   if (step.kind === "e2e" && deps.some((dep) => dep.name === "vite-build" && dep.status === "failed")) {
     return finish(step, "skipped", 0, "vite-build did not pass", "");
+  }
+  if (step.kind === "affected-tests") {
+    const precomputed = state.affected.get(step.name);
+    if (precomputed !== undefined) {
+      state.progress.onStepStart?.(step);
+      return finish(step, "passed", 0, "reused pr-plan affected tests", JSON.stringify(precomputed));
+    }
   }
   if (step.kind === "tests" && step.after.length > 0) {
     state.progress.onStepStart?.(step);
@@ -288,6 +296,9 @@ export async function executePlan(plan: PrCheckPlan, root: string, options: Exec
   const formalPairSteps = plan.steps.filter((step) => !step.skipped && PARALLEL_FORMAL_KINDS.has(step.kind) && step.after.length === 0);
   const parallelFormal = formalPairSteps.length === 2;
   const z3CaptureDir = needsCapture ? mkdtempSync(join(tmpdir(), "taxharness-z3-capture-")) : undefined;
+  const precomputed = options.precomputedAffected ?? null;
+  const affected = new Map<string, AffectedPayload>();
+  if (precomputed !== null) affected.set("affected-tests", precomputed);
   const state: ExecutionState = {
     root,
     plan,
@@ -298,7 +309,7 @@ export async function executePlan(plan: PrCheckPlan, root: string, options: Exec
     formalPair: parallelFormal ? { remaining: formalPairSteps.length } : undefined,
     lightGate: createConcurrencyGate(options.lightConcurrency ?? defaultLightConcurrency()),
     promises: new Map(),
-    affected: new Map(),
+    affected,
     heavyQueue: Promise.resolve(),
   };
   try {

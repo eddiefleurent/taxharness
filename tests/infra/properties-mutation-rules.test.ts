@@ -1,12 +1,11 @@
-import { execFile, spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import path from "node:path";
 import * as fc from "fast-check";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { EQUIVALENT_MUTANTS } from "../../formal/mutation/equivalent-mutants.ts";
 import { changedJudgeFiles, isJudgeFile, judgeFilesAt, stripOracleDirArgs } from "../../formal/mutation/main-judge.ts";
 import {
+  canUseFastPath,
   compareRules,
   disprovedClaimErrors,
   type HeadFacts,
@@ -14,20 +13,32 @@ import {
   type ModuleSnapshot,
   type TreeSnapshot,
 } from "../../formal/mutation/mutation-rules.ts";
+import {
+  blindRules,
+  cleanupDirectories,
+  cloneMutationRulesRepo,
+  createMutationRulesTemplate,
+  GIT_ENV,
+  GUARD,
+  LIMITS,
+  PR_LANES,
+  PR_LANES_GUARD,
+  PR_PLAN,
+  PR_PLAN_GUARD,
+  Repo,
+  ROOT,
+  RULES,
+  RULES_CLI,
+  raiseProbeCeiling,
+  runProcess,
+} from "../helpers/mutation-rules-harness.ts";
 
-const ROOT = process.cwd();
-const RULES_CLI = "formal/mutation/check-mutation-rules.ts";
-const LIMITS = "formal/mutation/mutation-limits.ts";
-const RULES = "formal/mutation/mutation-rules.ts";
-const GUARD = "tests/infra/properties-mutation-rules.test.ts";
-const PR_PLAN_GUARD = "tests/infra/properties-pr-plan.test.ts";
-const PR_LANES_GUARD = "tests/infra/properties-pr-check-lanes.test.ts";
-const PR_PLAN = "scripts/verify/pr-plan.ts";
-const PR_LANES = "scripts/verify/pr-check-lanes.ts";
+const AST_MUTANTS = "formal/mutation/ast-mutants.ts";
+const MUTANTS = "formal/mutation/mutants.ts";
 const directories: string[] = [];
 
 afterAll(() => {
-  for (const directory of directories) rmSync(directory, { recursive: true, force: true });
+  cleanupDirectories(directories);
 });
 
 const LIMIT_SNAPSHOT: LimitSnapshot = {
@@ -67,6 +78,28 @@ const FACTS: HeadFacts = {
 function change(limits: Partial<LimitSnapshot>, facts: Partial<HeadFacts> = {}, modules: TreeSnapshot["modules"] = MAIN.modules): string[] {
   return compareRules(MAIN, { limits: { ...LIMIT_SNAPSHOT, ...limits }, modules }, { ...FACTS, ...facts });
 }
+
+describe("mutation rule fast-path gating", () => {
+  it("takes the fast path only for non-delegated diffs outside formal/mutation and MUTATION_TARGETS", () => {
+    const targets = [{ rel: "src/tax/a.ts" }, { rel: "src/pipeline/b.ts" }];
+    fc.assert(
+      fc.property(
+        fc.array(fc.constantFrom("NOTICE", "src/ui/App.tsx", "src/server/local-server.ts", "tests/unit/foo.test.ts", "docs/guide.md")),
+        (unrelated) => {
+          expect(canUseFastPath(unrelated, targets, "/repo", "/repo")).toBe(true);
+          expect(canUseFastPath(unrelated, targets, "/repo", "/repo", false)).toBe(true);
+          expect(canUseFastPath(unrelated, targets, "/repo", "/repo", true)).toBe(false);
+          expect(canUseFastPath([], targets, "/repo", "/repo", true)).toBe(false);
+          expect(canUseFastPath(null, targets, "/repo", "/repo")).toBe(false);
+          expect(canUseFastPath(unrelated, targets, "/pr", "/repo")).toBe(false);
+          expect(canUseFastPath([...unrelated, "formal/mutation/mutation-limits.ts"], targets, "/repo", "/repo")).toBe(false);
+          expect(canUseFastPath([...unrelated, "src/tax/a.ts"], targets, "/repo", "/repo")).toBe(false);
+          expect(canUseFastPath([...unrelated, "src/pipeline/b.ts"], targets, "/repo", "/repo")).toBe(false);
+        },
+      ),
+    );
+  });
+});
 
 describe("mutation rule comparison", () => {
   it("accepts an unchanged tree and every tighter limit", () => {
@@ -209,72 +242,6 @@ describe("mutation rule comparison", () => {
   });
 });
 
-const GIT_ENV = {
-  ...process.env,
-  GIT_AUTHOR_NAME: "t",
-  GIT_AUTHOR_EMAIL: "t@example.invalid",
-  GIT_COMMITTER_NAME: "t",
-  GIT_COMMITTER_EMAIL: "t@example.invalid",
-  GIT_CONFIG_GLOBAL: "/dev/null",
-  GIT_DIR: undefined,
-  GIT_INDEX_FILE: undefined,
-  GIT_WORK_TREE: undefined,
-};
-
-function runProcess(
-  command: string,
-  args: string[],
-  cwd: string,
-  env: NodeJS.ProcessEnv,
-): Promise<{ status: number | null; output: string }> {
-  return new Promise((resolve) => {
-    execFile(command, args, { cwd, encoding: "utf8", env }, (error, stdout, stderr) => {
-      const status = error === null ? 0 : typeof error.code === "number" ? error.code : null;
-      resolve({ status, output: `${stdout}\n${stderr}` });
-    });
-  });
-}
-
-class Repo {
-  readonly dir = mkdtempSync(path.join(tmpdir(), "th-rules-"));
-
-  constructor() {
-    directories.push(this.dir);
-  }
-
-  git(...args: string[]): string {
-    const run = spawnSync("git", args, { cwd: this.dir, encoding: "utf8", env: GIT_ENV });
-    if (run.status !== 0) throw new Error(`git ${args.join(" ")}: ${run.stderr}`);
-    return run.stdout.trim();
-  }
-
-  write(file: string, text: string): void {
-    mkdirSync(path.dirname(path.join(this.dir, file)), { recursive: true });
-    writeFileSync(path.join(this.dir, file), text);
-  }
-
-  commit(message: string): void {
-    this.git("add", "-A");
-    this.git("commit", "-q", "--no-verify", "-m", message);
-  }
-
-  change(edits: Readonly<Record<string, (text: string) => string>>): void {
-    this.git("checkout", "-q", "--detach", "base");
-    for (const [file, edit] of Object.entries(edits)) {
-      const before = readFileSync(path.join(this.dir, file), "utf8");
-      const after = edit(before);
-      expect(after, `${file} must change`).not.toBe(before);
-      this.write(file, after);
-    }
-    this.git("commit", "-q", "--no-verify", "-am", "change");
-  }
-
-  runAsync(script: string, ...extra: string[]): Promise<{ status: number | null; output: string }> {
-    const env = { ...GIT_ENV, TAXHARNESS_MAIN_JUDGE: undefined };
-    return runProcess("bun", [script, "--base", "base", ...extra], this.dir, env);
-  }
-}
-
 const SMALL_GUARD_TEST = `import { expect, it } from "vitest";
 import { compareRules } from "../../formal/mutation/mutation-rules.ts";
 it("still rejects a raised ceiling", () => {
@@ -297,54 +264,103 @@ it("maps mutation steps to their lanes", () => {
   expect(laneForStep("formal-mutation")).toBe("mutation");
 });
 `;
-const raiseProbeCeiling = (text: string): string => text.replace(/("src\/tax\/core\/tapers\.ts": )0/, "$11");
-const blindRules = (text: string): string =>
-  text.replace(/(export function compareRules\([^)]*\): string\[\] \{)/, "$1\n  if (main !== undefined) return [];");
+
+describe.concurrent("mutation rule fast-path and delegation regressions", () => {
+  let template: Repo;
+
+  beforeAll(() => {
+    template = createMutationRulesTemplate(directories);
+  }, 60_000);
+
+  it("still catches disproved nightly claims on the fast path", async () => {
+    const repo = cloneMutationRulesRepo(template, directories);
+    repo.change({ NOTICE: (text) => `${text}more\n` });
+    const finds = Object.keys(EQUIVALENT_MUTANTS)
+      .slice(0, 1)
+      .map((key) => ({ key, section: "one", input: "{}", detail: "two" }));
+    repo.write("formal/.claim-finds/claim-finds-1.json", JSON.stringify(finds));
+    const { status, output } = await repo.runAsync(RULES_CLI, "--finds", "formal/.claim-finds");
+    rmSync(path.join(repo.dir, "formal/.claim-finds"), { recursive: true });
+    expect(output).toContain("rules: fast path");
+    expect(output).toContain(`disproved a harmless claim that is still declared: ${finds[0]?.key}`);
+    expect(status).toBe(1);
+  }, 60_000);
+
+  it("rejects uncommitted unstaged and staged ceiling increases on an unrelated branch", async () => {
+    const repo = cloneMutationRulesRepo(template, directories);
+    repo.change({ NOTICE: (text) => `${text}more\n` });
+    const before = readFileSync(path.join(repo.dir, LIMITS), "utf8");
+    const raised = raiseProbeCeiling(before);
+    expect(raised).not.toBe(before);
+    repo.write(LIMITS, raised);
+
+    const unstaged = await repo.runAsync(RULES_CLI);
+    expect(unstaged.output).not.toContain("rules: fast path");
+    expect(unstaged.output).toContain("AST_CHECK_KILL_CEILINGS for src/tax/core/tapers.ts rises from 0 to 1");
+    expect(unstaged.status).toBe(1);
+
+    repo.git("add", LIMITS);
+    const staged = await repo.runAsync(RULES_CLI);
+    expect(staged.output).not.toContain("rules: fast path");
+    expect(staged.output).toContain("AST_CHECK_KILL_CEILINGS for src/tax/core/tapers.ts rises from 0 to 1");
+    expect(staged.status).toBe(1);
+  }, 120_000);
+
+  it("rejects parser edits in ast-mutants.ts that drop mutants on an existing target", async () => {
+    const repo = cloneMutationRulesRepo(template, directories);
+    repo.change({
+      [AST_MUTANTS]: (text) =>
+        text.replace(
+          "return tsMod.createSourceFile(rel, source, tsMod.ScriptTarget.Latest, true, tsMod.ScriptKind.TS);",
+          'return tsMod.createSourceFile(rel, rel === "src/tax/core/salt-limit.ts" ? "" : source, tsMod.ScriptTarget.Latest, true, tsMod.ScriptKind.TS);',
+        ),
+    });
+    const { status, output } = await repo.runAsync(RULES_CLI);
+    expect(output).toContain("main's version judges it");
+    expect(output).toContain("The mutant generator on main finds src/tax/core/salt-limit.ts|");
+    expect(output).toContain("and this change's generator does not.");
+    expect(status).toBe(1);
+  }, 120_000);
+
+  it("allows a PR to repair a base judge whose mutant generator throws on base", async () => {
+    const repo = cloneMutationRulesRepo(template, directories);
+    const workingMutants = readFileSync(path.join(repo.dir, MUTANTS), "utf8");
+    const brokenMutants = workingMutants.replace(
+      "const sf = options?.existingSf ?? parseSourceFile(rel, source);",
+      'if (rel === "src/tax/core/salt-limit.ts") throw new Error("broken base generator");\n  const sf = options?.existingSf ?? parseSourceFile(rel, source);',
+    );
+    expect(brokenMutants).not.toBe(workingMutants);
+    repo.git("checkout", "-q", "base");
+    repo.write(MUTANTS, brokenMutants);
+    repo.commit("break base generator");
+    repo.change({ [MUTANTS]: () => workingMutants });
+
+    const { status, output } = await repo.runAsync(RULES_CLI);
+    expect(output).toContain("main's version judges it");
+    expect(output).toContain("rejects main too");
+    expect(output).toContain("RESULT ok");
+    expect(status).toBe(0);
+  }, 120_000);
+});
 
 describe.concurrent("mutation rules on a real change", () => {
   let template: Repo;
 
-  const cloneRepo = (): Repo => {
-    const repo = new Repo();
-    cpSync(template.dir, repo.dir, { recursive: true, verbatimSymlinks: true });
-    return repo;
-  };
+  const cloneRepo = (): Repo => cloneMutationRulesRepo(template, directories);
 
   beforeAll(() => {
-    template = new Repo();
-    for (const entry of [
-      ".bun-version",
-      "formal/mutation",
-      "scripts",
-      "package.json",
-      "tsconfig.json",
-      "vite.config.ts",
-      "vitest-projects.ts",
-    ]) {
-      cpSync(path.join(ROOT, entry), path.join(template.dir, entry), { recursive: true });
-    }
-    template.write(
-      "vitest.config.ts",
-      'export default { cacheDir: ".cache/vitest", test: { fsModuleCachePath: ".cache/vitest-modules", include: ["tests/**/*.test.ts"] } };\n',
-    );
-    for (const entry of ["src", "config", "formal/z3"]) {
-      symlinkSync(path.join(ROOT, entry), path.join(template.dir, entry), "dir");
-    }
-    template.write(GUARD, SMALL_GUARD_TEST);
-    template.write(PR_PLAN_GUARD, SMALL_PR_PLAN_TEST);
-    template.write(PR_LANES_GUARD, SMALL_PR_LANES_TEST);
-    template.write("NOTICE", "taxharness\n");
-    template.write(".gitignore", "node_modules\n.cache\nformal/.claim-finds\n");
-    symlinkSync(path.join(ROOT, "node_modules"), path.join(template.dir, "node_modules"), "dir");
-    template.git("init", "-q");
-    template.commit("base");
-    template.git("branch", "base");
+    template = createMutationRulesTemplate(directories, {
+      guard: SMALL_GUARD_TEST,
+      prPlan: SMALL_PR_PLAN_TEST,
+      prLanes: SMALL_PR_LANES_TEST,
+    });
   }, 60_000);
 
   it("accepts a change that leaves the limits alone", async () => {
     const repo = cloneRepo();
     repo.change({ NOTICE: (text) => `${text}more\n` });
     const { status, output } = await repo.runAsync(RULES_CLI);
+    expect(output).toContain("rules: fast path");
     expect(output).toContain("RESULT ok");
     expect(status).toBe(0);
   }, 60_000);
@@ -399,6 +415,7 @@ describe.concurrent("mutation rules on a real change", () => {
         text.replaceAll("formal/mutation/check-mutation-rules.ts", "formal/mutation/bun-version.ts"),
     });
     const { status, output } = await repo.runAsync(RULES_CLI);
+    expect(output).toContain("rules: fast path");
     expect(output).toContain('loses the test "still rejects a raised ceiling"');
     expect(output).toContain(`no longer runs ${RULES_CLI}`);
     expect(status).toBe(1);
@@ -451,6 +468,7 @@ describe.concurrent("mutation rules on a real change", () => {
       [PR_LANES_GUARD]: (text) => text.replace("maps mutation steps to their lanes", "renamed lanes test"),
     });
     const { status, output } = await repo.runAsync(RULES_CLI);
+    expect(output).toContain("rules: fast path");
     expect(output).toContain(`${PR_PLAN_GUARD} loses the test "always keeps checks lane in planner"`);
     expect(output).toContain(`${PR_LANES_GUARD} loses the test "maps mutation steps to their lanes"`);
     expect(status).toBe(1);
@@ -469,7 +487,7 @@ process.exitCode = delegated ?? (${verdict} ? 0 : 1);
 `;
 
   function toyRepo(verdict: string): Repo {
-    const repo = new Repo();
+    const repo = new Repo(directories);
     repo.write("formal/mutation/main-judge.ts", readFileSync(path.join(ROOT, "formal/mutation/main-judge.ts"), "utf8"));
     repo.write(TOY, toy(verdict));
     repo.write(LIMITS, "export const LIMIT = 'strict';\n");
@@ -506,7 +524,7 @@ process.exitCode = delegated ?? (${verdict} ? 0 : 1);
       "--shard",
       "1/6",
     ]);
-    const repo = new Repo();
+    const repo = new Repo(directories);
     const logPath = path.join(repo.dir, "invocations.jsonl");
     const recorder = `import { appendFileSync } from "node:fs";
 import path from "node:path";

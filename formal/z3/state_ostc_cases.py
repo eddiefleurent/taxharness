@@ -7,6 +7,7 @@ exhausted ledger, or a pair of states with its own rule.
 from __future__ import annotations
 
 from common import ROUNDING_MODES
+from state_ostc_draft_cases import draft_cases
 
 
 def _row(state: str, residency: str, ratio=(1, 1), tax: int = 400_000, taxable: int = 8_000_000, income: int = 10_000_000, **fields) -> dict:
@@ -84,6 +85,20 @@ def _shares() -> list[dict]:
             for change in (
                 dict(row=full("NC")), dict(row=full("NC", formBase=False)), dict(row=part("NC", formBase=True)),
                 dict(row=full("NC", ownForm=dict(perCent=0, flat={}))), dict(row=full("VA"), ruleState="VA"), dict(row=full("PA"), ruleState="PA"),
+                dict(row=full("IN"), ruleState="IN"), dict(row=part("IN"), ruleState="IN"),
+                dict(row=full("IN", worldwide=14_600_000), other=away("CA", source=7_500_000, worldwide=15_000_000, flatBase={"IN": {"w2AddbackCents": 400_000, "w2Box1Cents": 7_100_000, "unattributable": False}}), ruleState="IN"),
+                dict(row=full("IN", worldwide=14_600_000), other=away("CA", source=7_100_000, worldwide=15_000_000, flatBase={"IN": {"w2AddbackCents": 400_000, "w2Box1Cents": 7_100_000, "unattributable": False}}), ruleState="IN"),
+                dict(row=full("IN", worldwide=14_600_000), other=away("CA", source=7_300_000, worldwide=15_000_000, flatBase={"IN": {"w2AddbackCents": 400_000, "w2Box1Cents": 7_100_000, "unattributable": False}}), ruleState="IN"),
+                dict(row=full("IN", worldwide=14_600_000), other=away("CA", source=300_000, worldwide=15_000_000, flatBase={"IN": {"w2AddbackCents": 400_000, "w2Box1Cents": 0, "unattributable": False}}), ruleState="IN"),
+                dict(row=full("IN", worldwide=14_600_000), other=away("CA", source=7_500_000, worldwide=15_000_000, flatBase={"IN": {"w2AddbackCents": 400_000, "w2Box1Cents": 7_100_000, "unattributable": True}}), ruleState="IN"),
+                dict(row=full("IN", worldwide=14_600_000), other=away("CA", source=7_500_000, worldwide=15_000_001, flatBase={"IN": {"w2AddbackCents": 400_000, "w2Box1Cents": 7_100_000, "unattributable": False}}), ruleState="IN"),
+                dict(row=full("IN", worldwide=14_600_000), other=away("CA", source=7_500_000, worldwide=14_600_001), ruleState="IN"),
+                dict(row=full("IN", worldwide=14_600_000), other=away("CA", source=7_500_000, worldwide=14_600_000), ruleState="IN"),
+                dict(row=full("IN", worldwide=14_600_000), other=away("NC", source=0, worldwide=10_600_000, ptetExclusion=4_000_000, preExclusionSource=4_000_000), ruleState="IN", eligiblePtet=180_000),
+                dict(row=full("IN", worldwide=14_600_000), other=away("NC", source=0, worldwide=10_600_001, ptetExclusion=4_000_000, preExclusionSource=4_000_000), ruleState="IN", eligiblePtet=180_000),
+                dict(row=full("IN", worldwide=14_600_000), other=away("NC", source=0, worldwide=14_600_000, preExclusionSource=4_000_000), ruleState="IN", eligiblePtet=180_000),
+                dict(row=full("IN"), other=away("CA", source=7_500_000, worldwide=15_000_000), ruleState="IN"),
+                dict(row=full("IN", worldwide=14_600_000), other=away("CA", source=7_500_000, flatBase={"IN": {"w2AddbackCents": 0, "w2Box1Cents": 0, "unattributable": False}}), ruleState="IN"),
                 dict(other=away("NY", exempt=True)), dict(other=away("NY", exempt=False)), dict(other=part("NY")), dict(ruleState="WI"), dict(ruleState="WA"),
                 dict(other=away("NY", enteredRatio=0.4, enteredShare=3_900_000)), dict(other=away("NY", enteredRatio=0.4)),
                 dict(ruleState="OH"), dict(ruleState="OH", other=away("NY", enteredRatio=0.4, enteredShare=3_900_000)),
@@ -93,6 +108,12 @@ def _shares() -> list[dict]:
                         (3_999_999, {}), (4_000_000, {}), (4_000_001, {}), (20_000_000, {}), (3_500_000, dict(status="no_income_tax")),
                     )
                 ],
+                dict(other=away("NC", source=0, preExclusionSource=4_000_000)),
+                dict(other=away("NC", source=0, preExclusionSource=4_000_000), eligiblePtet=1),
+                dict(ruleState="MD", other=away("NC", taxable=0, source=0, ratio=(0, 1), ptetExclusion=4_000_000, preExclusionSource=4_000_000, preExclusionRatio=(1, 2)), eligiblePtet=180_000),
+                dict(ruleState="MD", other=away("NC", taxable=6_000_000, source=0, ratio=(1, 2), preExclusionSource=4_000_000), eligiblePtet=180_000),
+                dict(ruleState="MD", other=away("NC", taxable=6_000_000, source=4_000_000, ratio=(1, 2), ptetExclusion=4_000_000, preExclusionSource=4_000_000, preExclusionRatio=(1, 3)), eligiblePtet=180_000),
+                dict(ruleState="MD", other=away("NC", taxable=6_000_000, source=4_000_000, ratio=(1, 2), ptetExclusion=4_000_000, preExclusionSource=4_000_000, preExclusionRatio=(1, 3)), eligiblePtet=0),
             )
         ],
         *[
@@ -229,7 +250,16 @@ def _nonresident_returns() -> list[dict]:
         _return(full("PA"), *[away(state, (3, 10), tax=900_000, **_listed("PA", double=double)) for state, double in (("GA", 9_000_000), ("NC", 4_500_000))]),
         _return(full("PA"), away("NY")),
         _return(full("PA"), away("NY", paid=9_000)),
+        _return(full("PA"), away("GA", (5, 10), source=5_000_000, tax=900_000), away("NY", (5, 10), source=5_000_000, tax=900_000)),
+        _return(part("PA", (6, 10), taxable=1_000_000), away("NY")),
         *[_return(full("IN"), away("NY", double=3_000_000, tax=900_000), year=year) for year in (2022, 2026)],
+        *[_return(full("IN"), away("NY", tax=900_000), year=year) for year in (2022, 2025, 2026)],
+        _return(full("IN"), away("GA", (5, 10), source=5_000_000, tax=900_000), away("NY", (5, 10), source=5_000_000, tax=900_000), year=2025),
+        _return(part("IN", (6, 10)), away("NY"), year=2025),
+        _return(full("IN", worldwide=14_600_000, taxable=14_500_000, tax=435_000), away("CA", (1, 2), source=7_500_000, worldwide=15_000_000, tax=500_000), year=2025),
+        _return(full("IN", worldwide=14_600_000, taxable=14_500_000, tax=435_000), away("CA", (1, 2), source=7_500_000, worldwide=15_000_000, tax=500_000, flatBase={"IN": {"w2AddbackCents": 400_000, "w2Box1Cents": 7_100_000, "unattributable": False}}), year=2025),
+        _return(full("IN", worldwide=14_600_000, taxable=14_500_000, tax=435_000), away("CA", (1, 2), source=7_500_000, worldwide=15_000_000, tax=0, paid=0), year=2025),
+        _return(part("IN", (6, 10), worldwide=14_600_000), away("CA", (6, 10), source=7_500_000, worldwide=15_000_000, tax=500_000), year=2025),
         *[_return(full("WI"), away(state, **fields)) for state in ("IL", "NY") for fields in (dict(double=3_000_000), dict(double=0), paid, dict(paid=80_000), {})],
         _return(full("WI"), away("MN", double=0, **_listed("WI", entity=5_000))),
         _return(full("WI"), away("NY", double=1_234_567)),
@@ -267,6 +297,20 @@ def _nonresident_returns() -> list[dict]:
         _return(full("AR", formBase=True), away("NY"), away("GA", (3, 10), tax=90_000)),
         _return(part("AR", (9, 10), formBase=True, group=arkansas["group"]), away("NY"), away("GA", (3, 10), tax=90_000)),
         _return(full("CA", formBase=True, group=arkansas["group"]), away("NY"), away("GA", (3, 10), tax=90_000)),
+        _return(
+            full("NY", formBase=True, base=20_500_000),
+            away("NC", (0, 1), tax=0, taxable=0, source=0, ptetExclusion=10_000_000, preExclusionRatio=[1, 2], preExclusionSource=10_000_000),
+            elections=[["NC", 500_000, 0]],
+        ),
+        _return(full("NY", formBase=True, base=0, ownForm=dict(perCent=0, flat={"NY": 0, "NC": 40_000})), away("NC", (4, 10))),
+        _return(full("NY", formBase=True, base=1, ownForm=dict(perCent=0, flat={"NC": 40_000})), away("NC", (4, 10))),
+        _return(full("CO", **_listed("GA", entity=0)), away("GA", (1, 2), preExclusionRatio=[11, 21]), elections=[["GA", 50_000, 0]]),
+        _return(full("CO"), away("GA", (0, 1), tax=0, taxable=0, source=0, preExclusionRatio=[4, 10]), elections=[["GA", 1, 0]]),
+        _return(
+            full("AR", formBase=True),
+            away("NC", (0, 1), tax=0, taxable=0, source=0, ptetExclusion=4_000_000, preExclusionRatio=[4, 10], preExclusionSource=4_000_000),
+            elections=[["NC", 180_000, 0]],
+        ),
     ]
 
 
@@ -302,13 +346,23 @@ def _part_year_returns() -> list[dict]:
         _return(part("NC"), part("NY", (6, 10)), part("WA", (6, 10))),
         _return(part("WA"), part("WI", (6, 10)), part("WV", (6, 10))),
         _return(part("NC", **paid), part("NY", (6, 10)), part("WA", (3, 10))),
+        _return(
+            part("CO", (7, 10), preExclusionRatio=[1, 10]),
+            part("GA", (0, 1), tax=0, taxable=0, source=0, preExclusionRatio=[6, 10]),
+            elections=[["GA", 30_000, 0]],
+        ),
+        _return(
+            part("CO", (1, 2)),
+            part("GA", (0, 1), tax=0, taxable=0, source=0, preExclusionRatio=[1, 4]),
+            part("NY", (1, 2)),
+            elections=[["GA", 30_000, 0]],
+        ),
+        _return(
+            part("AR", (7, 10), preExclusionRatio=[1, 10]),
+            part("GA", (0, 1), tax=0, taxable=0, source=0, preExclusionRatio=[6, 10]),
+            elections=[["GA", 30_000, 0]],
+        ),
     ]
-
-
-def _drafts() -> list[dict]:
-    rows = [("CA", "full_year", 90_000, None), ("CA", "full_year", 90_000, 5_000), ("CA", "part_year", 90_000, -5_000), ("CA", "full_year", 90_000, -90_000),
-            ("CA", "full_year", 90_000, -90_001), ("NY", "nonresident", 90_000, -5_000), ("CA", "full_year", 0, -5_000), ("CA", "full_year", 90_000, 0)]
-    return [dict(drafts=[dict(state=state, residency=residency, eligible=eligible, **({} if delta is None else dict(delta=delta)))]) for state, residency, eligible, delta in rows]
 
 
 def _both_modes(rows: list[dict]) -> list[dict]:
@@ -317,7 +371,7 @@ def _both_modes(rows: list[dict]) -> list[dict]:
 
 def cases() -> dict[str, list[dict]]:
     return {
-        "stateOstcDrafts": _both_modes(_drafts()),
+        "stateOstcDrafts": _both_modes(draft_cases()),
         "stateOstcShares": _both_modes(_shares()),
         "stateOstcCredits": _both_modes([*_nonresident_returns(), *_part_year_returns()]),
     }

@@ -60,6 +60,11 @@ export const PROVISIONAL_2026_GOV_SOURCES: Record<Provisional2026WarningCode, Pr
     agency: "California Franchise Tax Board",
     url: "https://www.ftb.ca.gov/file/personal/credits/california-earned-income-tax-credit.html",
   },
+  DC_CHILDLESS_EITC_2026_ESTIMATE: {
+    formName: "Form D-40 (2026) Childless Earned Income Tax Credit Worksheet",
+    agency: "DC Office of Tax and Revenue",
+    url: "https://otr.cfo.dc.gov/page/individual-income-tax-filing",
+  },
   DC_STANDARD_DEDUCTION_2026_ESTIMATE: {
     formName: "Form D-40 (2026) Standard Deduction",
     agency: "DC Office of Tax and Revenue",

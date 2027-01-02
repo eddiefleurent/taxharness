@@ -196,9 +196,12 @@ function evaluateOwnerDistributions(
     }
     if (form.box1GrossDistributionCents > 0 && form.box2aTaxableAmountCents === undefined) {
       if (isIraOrRothExcessReturn(form)) {
+        const isPriorYearExcess = parseBox7DistributionCodes(form.box7DistributionCode).includes("P");
         warnings.push({
           code: "FORM_1099R_EXCESS_RETURN_MISSING_BOX2A",
-          message: `${ownerLabel} Form 1099-R (${form.payer}) has excess contribution return code ${form.box7DistributionCode} with omitted Box 2a; taxable amount defaults to $0 instead of Box 1 gross (${formatUsd(form.box1GrossDistributionCents)}). Enter only the taxable net income in Box 2a (0 if no earnings).`,
+          message: isPriorYearExcess
+            ? `${ownerLabel} Form 1099-R (${form.payer}) has prior-year excess contribution return code ${form.box7DistributionCode} with omitted Box 2a; taxable amount defaults to $0 instead of Box 1 gross (${formatUsd(form.box1GrossDistributionCents)}). Code P is taxable in the year before the year printed on the form: enter taxable net income in Box 2a only on that prior-year return; on a same-year return, leave Box 2a at $0 (or confirm $0) and report any earnings on the prior-year return or Form 1040-X.`
+            : `${ownerLabel} Form 1099-R (${form.payer}) has excess contribution return code ${form.box7DistributionCode} with omitted Box 2a; taxable amount defaults to $0 instead of Box 1 gross (${formatUsd(form.box1GrossDistributionCents)}). Enter only the taxable net income in Box 2a (0 if no earnings).`,
         });
       } else if (parseBox7DistributionCodes(form.box7DistributionCode).some((code) => ROTH_BASIS_REQUIRED_CODES.has(code))) {
         warnings.push({

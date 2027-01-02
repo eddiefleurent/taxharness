@@ -122,20 +122,24 @@ export function referenceHsa(draft: TaxReturnInputDraft, status: RefStatus, extr
   const primaryPart3 = (hsa?.lastMonthRuleFailureCents ?? 0) + (hsa?.qhfdFailureCents ?? 0);
   const spousePart3 = joint ? (hsa?.spouseLastMonthRuleFailureCents ?? 0) + (hsa?.spouseQhfdFailureCents ?? 0) : 0;
   const hasSpouseHsa = spouseEmployer > 0 || spouseDirect > 0 || (spousePrior > 0 && hsa?.coverage === "family");
-  const spouseCoverage = joint
-    ? (hsa?.spouseCoverage ?? (hasSpouseHsa ? hsa?.coverage : undefined))
+  const rawSpouseCoverage = hsa?.spouseCoverage;
+  const resolvedSpouseCoverage = joint
+    ? (rawSpouseCoverage ?? (hasSpouseHsa ? hsa?.coverage : undefined))
     : status === "mfs"
-      ? hsa?.spouseCoverage
+      ? rawSpouseCoverage
       : undefined;
+  const spouseCoverage = resolvedSpouseCoverage === "none" ? undefined : resolvedSpouseCoverage;
   const primaryClaimable = draft.primaryClaimable === true;
   const spouseClaimable = joint && draft.spouseClaimable === true;
   const sharesFamily =
     !primaryClaimable && !spouseClaimable && spouseCoverage !== undefined && (hsa?.coverage === "family" || spouseCoverage === "family");
-  const primaryMonths = effectiveHsaMonths(hsa?.eligibleMonths ?? 12, hsa?.lastMonthRule, hsa?.medicareStartMonth);
-  const spouseMonths = effectiveHsaMonths(hsa?.spouseEligibleMonths ?? 12, hsa?.spouseLastMonthRule, hsa?.spouseMedicareStartMonth);
+  const primaryMonths = hsa?.coverage ? effectiveHsaMonths(hsa.eligibleMonths ?? 12, hsa.lastMonthRule, hsa.medicareStartMonth) : 0;
+  const spouseMonths = spouseCoverage
+    ? effectiveHsaMonths(hsa?.spouseEligibleMonths ?? 12, hsa?.spouseLastMonthRule, hsa?.spouseMedicareStartMonth)
+    : 0;
   const prorate = (amt: number, months: number): number => mulRate(amt, months, 12);
 
-  let primaryBase = hsa ? prorate(limitFor(hsa.coverage), primaryMonths) : 0;
+  let primaryBase = hsa?.coverage ? prorate(limitFor(hsa.coverage), primaryMonths) : 0;
   let spouseBase = spouseCoverage ? prorate(limitFor(spouseCoverage), spouseMonths) : 0;
   if (sharesFamily) {
     const primaryMax = prorate(limits.familyCents, primaryMonths);
@@ -176,7 +180,7 @@ export function referenceHsa(draft: TaxReturnInputDraft, status: RefStatus, extr
     isPrimaryAgeAtLeast(draft, 65),
   );
   const spouse =
-    joint && (spouseCoverage || spouseSa.length > 0 || spousePrior > 0 || spousePart3 > 0)
+    joint && (spouseCoverage || spouseSa.length > 0 || spouseEmployer > 0 || spouseDirect > 0 || spousePrior > 0 || spousePart3 > 0)
       ? evalHsaAccount(
           spouseLimit,
           spouseEmployer,

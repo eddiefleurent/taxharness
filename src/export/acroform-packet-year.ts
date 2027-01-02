@@ -1,15 +1,13 @@
 import { TaxYearSchema } from "../tax/core/schemas.js";
+import { federalFormSourcesForYear, REGISTERED_FEDERAL_SOURCE_YEARS } from "./acroform-packet-federal-sources.js";
 import type { FormSource } from "./acroform-packet-source-kit.js";
-import { acroFormYearPipeline, REGISTERED_ACROFORM_YEARS } from "./acroform-year-registry.js";
 import { SUPPORTED_ACROFORM_YEARS } from "./acroform-years.js";
 import type { BoundedAcroFormIndex } from "./pdf/pdf-acroform-structure.js";
 
 const REVISION_DATE = /\brev(?:ised|ision)?\b[\s.:]*(?:[a-z]+\.?\s+|\d{1,2}[-/])(?:19|20)\d{2}\b/gi;
 const TITLE_YEAR = /(?<!\d)(?:19|20)\d{2}(?!\d)/g;
 
-const ALL_FEDERAL_SOURCES: readonly FormSource[] = REGISTERED_ACROFORM_YEARS.flatMap(
-  (year) => acroFormYearPipeline(year).federalFormSources,
-);
+const ALL_FEDERAL_SOURCES: readonly FormSource[] = REGISTERED_FEDERAL_SOURCE_YEARS.flatMap((year) => federalFormSourcesForYear(year));
 
 function matchesSourcePrefix(prefix: string, source: FormSource): boolean {
   return prefix === source.key || (source.copies === "sum" && prefix.startsWith(`${source.key}_`));
@@ -43,14 +41,14 @@ function probeRegisteredTaxYear(index: BoundedAcroFormIndex): number | undefined
     ALL_FEDERAL_SOURCES.some((source) => matchesSourcePrefix(prefix, source)),
   );
   if (presentFederalPrefixes.length > 0) {
-    const matched = REGISTERED_ACROFORM_YEARS.filter((year) =>
-      pipelineMatchesPacked(index, acroFormYearPipeline(year).federalFormSources, presentFederalPrefixes),
+    const matched = REGISTERED_FEDERAL_SOURCE_YEARS.filter((year) =>
+      pipelineMatchesPacked(index, federalFormSourcesForYear(year), presentFederalPrefixes),
     );
     return matched.length === 1 ? matched[0] : undefined;
   }
-  const standaloneMatched = REGISTERED_ACROFORM_YEARS.map((year) => ({
+  const standaloneMatched = REGISTERED_FEDERAL_SOURCE_YEARS.map((year) => ({
     year,
-    sources: acroFormYearPipeline(year).federalFormSources.filter((source) => hasStandaloneSignature(index, source)),
+    sources: federalFormSourcesForYear(year).filter((source) => hasStandaloneSignature(index, source)),
   })).filter(({ sources }) => sources.length > 0);
   if (standaloneMatched.length === 1) return standaloneMatched[0]?.year;
   const [layoutYear, ...otherLayoutYears] = SUPPORTED_ACROFORM_YEARS;
