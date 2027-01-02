@@ -317,6 +317,7 @@ export const Z3_TARGET_MANIFEST: Readonly<Record<string, Z3TargetManifestEntry>>
   "formal/z3/passthrough_cases.py": "full-suite",
   "formal/z3/pipeline_crossfoot.py": "full-suite",
   "formal/z3/pipeline_dedupe.py": "full-suite",
+  "formal/z3/pipeline_dedupe_cases.py": "full-suite",
   "formal/z3/pipeline_dedupe_lots.py": "full-suite",
   "formal/z3/premium_credit_months_sync.js": targetSet(LINE_AND_PARAMS_CLOSURE, "src/tax/core/form-8962.ts"),
   "formal/z3/premium_credit_months_sync.py": "full-suite",

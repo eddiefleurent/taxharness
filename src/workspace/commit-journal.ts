@@ -173,13 +173,14 @@ function removeUncommittedRevisionsAboveHead(dir: string, currentHead: { head: n
   } catch {
     return;
   }
-  const redoSet = new Set(currentHead.redo);
+  let maxCommitted = currentHead.head;
+  for (const rev of currentHead.redo) if (rev > maxCommitted) maxCommitted = rev;
   let removed = false;
   for (const name of entries) {
     const match = REVISION_FILE_PATTERN.exec(name);
     if (!match?.[1]) continue;
     const rev = Number(match[1]);
-    if (rev <= currentHead.head || redoSet.has(rev)) continue;
+    if (rev <= maxCommitted) continue;
     if (unlinkIfPresent(join(revisionsDir, name))) removed = true;
   }
   if (removed) syncDir(revisionsDir);

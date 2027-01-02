@@ -1,0 +1,312 @@
+import { describe, expect, it } from "vitest";
+import { RecordIdentityShape } from "../../src/ai/native-pdf/native-pdf-schema-info-returns.js";
+import { mergeStructuredIngest } from "../../src/mcp/ingest/merge.js";
+import { mergeReconciledWithDraft } from "../../src/mcp/submit/assembly.js";
+import { normalizePersistedAccountLast4 } from "../../src/pipeline/draft-lifecycle-merge.js";
+import type { PostExtractionAssemblyResult } from "../../src/pipeline/post-extract-assembly.js";
+import { mergeDraftBatch } from "../../src/pipeline/return-merge.js";
+import { createStructuredIngestSink } from "../../src/pipeline/structured-intake.js";
+import { Form1099IntSchema, Form1099NecSchema, type TaxReturnInput, TaxReturnInputSchema, W2Schema } from "../../src/tax/core/schemas.js";
+import { runProperty } from "../helpers/property-harness.js";
+
+function draftOf(overrides: Partial<TaxReturnInput> = {}): TaxReturnInput {
+  return TaxReturnInputSchema.parse({ taxYear: 2025, filingStatus: "mfj", roundingMode: "cents", state: "none", ...overrides });
+}
+
+function emptyReconciled(overrides: Partial<PostExtractionAssemblyResult["reconciled"]> = {}): PostExtractionAssemblyResult["reconciled"] {
+  return {
+    w2s: [],
+    form1099Ints: [],
+    form1099Divs: [],
+    form1099Rs: [],
+    form1099Necs: [],
+    form1099Miscs: [],
+    form1099Gs: [],
+    form1099Ks: [],
+    formW2Gs: [],
+    form1098Es: [],
+    form1099Qs: [],
+    form1099SAs: [],
+    ssa1099s: [],
+    form1098s: [],
+    form3921s: [],
+    form3922s: [],
+    form1095As: [],
+    form1098Ts: [],
+    form1099Ltcs: [],
+    form1099Cs: [],
+    scheduleK1s: [],
+    capitalLots: [],
+    supersededCount: 0,
+    warnings: [],
+    ...overrides,
+  };
+}
+
+function compatibleScore(
+  left: { accountLast4?: string; recipientName?: string },
+  right: { accountLast4?: string; recipientName?: string },
+): number {
+  const la = left.accountLast4;
+  const ra = right.accountLast4;
+  const lr = left.recipientName?.toLowerCase();
+  const rr = right.recipientName?.toLowerCase();
+  if (la !== undefined && ra !== undefined && la !== ra) return -1;
+  if (lr !== undefined && rr !== undefined && lr !== rr) return -1;
+  if (la === ra && lr === rr) return 3;
+  return (la !== undefined && la === ra) || (lr !== undefined && lr === rr) ? 2 : 1;
+}
+
+function oracleMaxMatches(
+  left: ReadonlyArray<{ accountLast4?: string; recipientName?: string }>,
+  right: ReadonlyArray<{ accountLast4?: string; recipientName?: string }>,
+): number {
+  const memo = new Map<number, number>();
+  const solve = (index: number, usedMask: number): number => {
+    if (index === right.length) return 0;
+    const key = index * (1 << left.length) + usedMask;
+    const cached = memo.get(key);
+    if (cached !== undefined) return cached;
+    let best = solve(index + 1, usedMask);
+    for (let j = 0; j < left.length; j += 1) {
+      if ((usedMask & (1 << j)) !== 0) continue;
+      if (compatibleScore(left[j]!, right[index]!) >= 1) {
+        best = Math.max(best, 1 + solve(index + 1, usedMask | (1 << j)));
+      }
+    }
+    memo.set(key, best);
+    return best;
+  };
+  return solve(0, 0);
+}
+
+function makeIntSink(ints: TaxReturnInput["form1099Ints"]) {
+  const sink = createStructuredIngestSink({
+    taxYear: 2025,
+    importWarnings: [],
+    sources: new WeakMap(),
+    pdfSources: new WeakMap(),
+    lifecycles: new WeakMap(),
+    accountIds: new WeakMap(),
+  });
+  sink.structured1099Ints.push(...ints);
+  return sink;
+}
+
+describe("Cross-batch compatible identity matching and short mask normalization", () => {
+  it("deduplicates a 1099-INT when only one side carries an accountLast4 and preserves distinct accounts", () => {
+    runProperty({
+      name: "one-sided 1099-INT accountLast4 suppresses duplicates while distinct accounts stay separate",
+      runs: 40,
+      baseSeed: 0xca11_0101,
+      generate: (rng) => ({
+        interestCents: rng.int(100, 500_000),
+        acctA: String(rng.int(1000, 4999)),
+        acctB: String(rng.int(5000, 9999)),
+        savedHasAccount: rng.int(0, 1) === 0,
+      }),
+      check: ({ interestCents, acctA, acctB, savedHasAccount }) => {
+        const meta = { taxYear: 2025, filingStatus: "mfj", state: "none" };
+        const withAcct = Form1099IntSchema.parse({
+          id: "int-a",
+          payer: "Chase Bank",
+          box1InterestCents: interestCents,
+          accountLast4: acctA,
+        });
+        const withoutAcct = Form1099IntSchema.parse({ id: "int-b", payer: "Chase Bank", box1InterestCents: interestCents });
+        const otherAcct = Form1099IntSchema.parse({
+          id: "int-c",
+          payer: "Chase Bank",
+          box1InterestCents: interestCents,
+          accountLast4: acctB,
+        });
+        const [first, second] = savedHasAccount ? [withAcct, withoutAcct] : [withoutAcct, withAcct];
+
+        const draft = mergeDraftBatch(
+          { taxInput: draftOf({ form1099Ints: [first] }), audit: [], fileKeys: ["a.pdf:1"], importWarnings: [], totalCostUsd: 0 },
+          { taxInput: draftOf({ form1099Ints: [second] }), fileKeys: ["b.pdf:1"] },
+        );
+        expect(draft.taxInput.form1099Ints).toHaveLength(1);
+        expect(draft.taxInput.form1099Ints![0]!.box1InterestCents).toBe(interestCents);
+        expect(draft.stats.duplicatesSkipped).toBe(1);
+
+        const submitted = mergeReconciledWithDraft(
+          draftOf({ form1099Ints: [first] }),
+          emptyReconciled({ form1099Ints: [second] }),
+          "primary",
+        );
+        expect(submitted.records.form1099Ints).toHaveLength(1);
+        expect(submitted.records.form1099Ints[0]!.box1InterestCents).toBe(interestCents);
+
+        const structured = mergeStructuredIngest(draftOf({ form1099Ints: [first] }), makeIntSink([second]), [], meta);
+        const parsedStructured = TaxReturnInputSchema.parse(structured.merged);
+        expect(parsedStructured.form1099Ints).toHaveLength(1);
+        expect(structured.duplicatesDropped).toBe(1);
+
+        const distinct = mergeDraftBatch(
+          { taxInput: draftOf({ form1099Ints: [withAcct] }), audit: [], fileKeys: ["d1.pdf:1"], importWarnings: [], totalCostUsd: 0 },
+          { taxInput: draftOf({ form1099Ints: [otherAcct] }), fileKeys: ["d2.pdf:1"] },
+        );
+        expect(distinct.taxInput.form1099Ints).toHaveLength(2);
+        expect(distinct.taxInput.form1099Ints!.reduce((s, r) => s + r.box1InterestCents, 0)).toBe(interestCents * 2);
+      },
+    });
+  });
+
+  it("reconciles manual W-2s with named imported W-2s while keeping distinct recipients separate", () => {
+    const names = ["Jane Doe", "Alex Rivera", "Pat Morgan"] as const;
+    runProperty({
+      name: "manual W-2 and named imported W-2 do not double-count wages or withholding",
+      runs: 35,
+      baseSeed: 0xca11_0102,
+      generate: (rng) => ({
+        wages: rng.int(10_000_00, 180_000_00),
+        fed: rng.int(500_00, 40_000_00),
+        nameIdx: rng.int(0, names.length - 1),
+      }),
+      check: ({ wages, fed, nameIdx }) => {
+        const nameA = names[nameIdx]!;
+        const nameB = names[(nameIdx + 1) % names.length]!;
+        const manual = W2Schema.parse({
+          id: "w2-m",
+          owner: "primary",
+          employer: "Acme Corp",
+          box1WagesCents: wages,
+          box2FedWithheldCents: fed,
+        });
+        const namedA = W2Schema.parse({
+          id: "w2-a",
+          owner: "primary",
+          employer: "Acme Corp",
+          box1WagesCents: wages,
+          box2FedWithheldCents: fed,
+          recipientName: nameA,
+        });
+        const namedB = W2Schema.parse({
+          id: "w2-b",
+          owner: "primary",
+          employer: "Acme Corp",
+          box1WagesCents: wages,
+          box2FedWithheldCents: fed,
+          recipientName: nameB,
+        });
+
+        const manualToImport = mergeDraftBatch(
+          { taxInput: draftOf({ w2s: [manual] }), audit: [], fileKeys: ["m.pdf:1"], importWarnings: [], totalCostUsd: 0 },
+          { taxInput: draftOf({ w2s: [namedA] }), fileKeys: ["i.pdf:1"] },
+        );
+        expect(manualToImport.taxInput.w2s).toHaveLength(1);
+        expect(manualToImport.taxInput.w2s![0]!.box1WagesCents).toBe(wages);
+        expect(manualToImport.taxInput.w2s![0]!.box2FedWithheldCents).toBe(fed);
+
+        const importToManual = mergeDraftBatch(
+          { taxInput: draftOf({ w2s: [namedA] }), audit: [], fileKeys: ["i.pdf:1"], importWarnings: [], totalCostUsd: 0 },
+          { taxInput: draftOf({ w2s: [manual] }), fileKeys: ["m.pdf:1"] },
+        );
+        expect(importToManual.taxInput.w2s).toHaveLength(1);
+
+        const distinct = mergeDraftBatch(
+          { taxInput: draftOf({ w2s: [namedA] }), audit: [], fileKeys: ["a.pdf:1"], importWarnings: [], totalCostUsd: 0 },
+          { taxInput: draftOf({ w2s: [namedB] }), fileKeys: ["b.pdf:1"] },
+        );
+        expect(distinct.taxInput.w2s).toHaveLength(2);
+        expect(distinct.taxInput.w2s!.reduce((s, w) => s + w.box1WagesCents, 0)).toBe(wages * 2);
+
+        const exactPriority = mergeDraftBatch(
+          { taxInput: draftOf({ w2s: [manual, namedA] }), audit: [], fileKeys: ["e1.pdf:1"], importWarnings: [], totalCostUsd: 0 },
+          { taxInput: draftOf({ w2s: [namedA, namedB] }), fileKeys: ["e2.pdf:1"] },
+        );
+        expect(exactPriority.taxInput.w2s).toHaveLength(2);
+        expect(exactPriority.taxInput.w2s!.reduce((s, w) => s + w.box1WagesCents, 0)).toBe(wages * 2);
+      },
+    });
+  });
+
+  it("strips masking characters consistently for short numeric and alphanumeric accountLast4 suffixes", () => {
+    const masks = ["", "*", "**", "***", "****", "XX", "XXX", "x-", "•••", "* * "] as const;
+    const suffixes = ["7", "42", "123", "A12", "B9", "Z4B", "AX1"] as const;
+    for (const pureMask of ["****", "XXXX", "•••", "---", "   ", "*x-•"]) {
+      expect(normalizePersistedAccountLast4(pureMask)).toBeUndefined();
+    }
+    runProperty({
+      name: "masked short accountLast4 deduplicates between native and engine formats",
+      runs: 40,
+      baseSeed: 0xca11_0103,
+      generate: (rng) => ({
+        suffix: suffixes[rng.int(0, suffixes.length - 1)]!,
+        mask: masks[rng.int(0, masks.length - 1)]!,
+        amountCents: rng.int(100, 250_000),
+      }),
+      check: ({ suffix, mask, amountCents }) => {
+        const masked = `${mask}${suffix}`;
+        const nativeAcct = RecordIdentityShape.accountLast4.parse(masked) ?? undefined;
+        expect(normalizePersistedAccountLast4(nativeAcct)).toBe(normalizePersistedAccountLast4(masked));
+        expect(normalizePersistedAccountLast4(masked)).toBe(normalizePersistedAccountLast4(suffix));
+
+        const nativeRec = Form1099NecSchema.parse({
+          id: "nec-native",
+          payer: "Client LLC",
+          box1NonemployeeCompensationCents: amountCents,
+          accountLast4: nativeAcct,
+        });
+        const engineRec = Form1099NecSchema.parse({
+          id: "nec-engine",
+          payer: "Client LLC",
+          box1NonemployeeCompensationCents: amountCents,
+          accountLast4: masked,
+        });
+        const merged = mergeDraftBatch(
+          { taxInput: draftOf({ form1099Necs: [nativeRec] }), audit: [], fileKeys: ["n.pdf:1"], importWarnings: [], totalCostUsd: 0 },
+          { taxInput: draftOf({ form1099Necs: [engineRec] }), fileKeys: ["e.pdf:1"] },
+        );
+        expect(merged.taxInput.form1099Necs).toHaveLength(1);
+        expect(merged.taxInput.form1099Necs![0]!.box1NonemployeeCompensationCents).toBe(amountCents);
+        expect(merged.stats.duplicatesSkipped).toBe(1);
+      },
+    });
+  });
+
+  it("matches an independent bipartite compatibility oracle for random identity multisets", () => {
+    const accts = [undefined, "1111", "2222"] as const;
+    const recips = [undefined, "Alice", "Bob"] as const;
+    runProperty({
+      name: "compatible identity matching obeys independent bipartite oracle",
+      runs: 50,
+      baseSeed: 0xca11_0104,
+      generate: (rng) => {
+        const build = (prefix: string) =>
+          Array.from({ length: rng.int(1, 4) }, (_, idx) => {
+            const accountLast4 = accts[rng.int(0, accts.length - 1)];
+            const recipientName = recips[rng.int(0, recips.length - 1)];
+            return Form1099IntSchema.parse({
+              id: `${prefix}-${idx}`,
+              payer: "Chase Bank",
+              box1InterestCents: 10_000,
+              ...(accountLast4 ? { accountLast4 } : {}),
+              ...(recipientName ? { recipientName } : {}),
+            });
+          });
+        return { existing: build("e"), incoming: build("i") };
+      },
+      check: ({ existing, incoming }) => {
+        const merged = mergeDraftBatch(
+          { taxInput: draftOf({ form1099Ints: existing }), audit: [], fileKeys: ["o1.pdf:1"], importWarnings: [], totalCostUsd: 0 },
+          { taxInput: draftOf({ form1099Ints: incoming }), fileKeys: ["o2.pdf:1"] },
+        );
+        const maxMatches = oracleMaxMatches(existing, incoming);
+        expect(merged.stats.duplicatesSkipped).toBeLessThanOrEqual(maxMatches);
+        expect(merged.stats.recordsAdded + merged.stats.duplicatesSkipped).toBe(incoming.length);
+        expect(merged.taxInput.form1099Ints).toHaveLength(existing.length + merged.stats.recordsAdded);
+        expect(merged.taxInput.form1099Ints!.reduce((s, r) => s + r.box1InterestCents, 0)).toBe(
+          merged.taxInput.form1099Ints!.length * 10_000,
+        );
+        if (
+          existing.every((e) => e.accountLast4 !== undefined && e.recipientName === undefined) &&
+          incoming.every((i) => i.accountLast4 !== undefined && i.recipientName === undefined)
+        ) {
+          expect(merged.stats.duplicatesSkipped).toBe(maxMatches);
+        }
+      },
+    });
+  });
+});

@@ -59,24 +59,6 @@ export const REQUIRED_HEADLESS_TOOLS: readonly string[] = [
   "taxharness_workspace_undo",
 ];
 
-export const REQUIRED_SEMANTIC_CHECKS: readonly string[] = [
-  "ui-merge-nonempty",
-  "ui-merge-dedupe",
-  "ui-interview-checklist",
-  "editor-interview-checklist",
-  "full-federal-calculation",
-  "full-state-calculation",
-  "workspace-amendment",
-];
-
-export const REQUIRED_RECOVERY_CHECKS: readonly string[] = [
-  "sigkill-restart",
-  "staged-batch-restart",
-  "zero-byte-lock-recovery",
-  "stale-lock-break-recovery",
-  "non-root-cwd-pdf-export",
-];
-
 export function sortedHeadlessIds(ids: Iterable<string>): string[] {
   return [...new Set(ids)].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
 }

@@ -11,12 +11,11 @@ import {
   type SectionBannerState,
 } from "./excel-banners.js";
 import { cellText, parseMoneyOrNull } from "./excel-cell.js";
+import { finalizeSheetIncomeBlocks, finalizeWorkbookIncomeIdentities } from "./excel-income-finalize.js";
 import {
   closeIncomeBlock,
   createIncomeSectionAccumulator,
   type ExcelImportOptions,
-  finalizeSheetIncomeBlocks,
-  finalizeWorkbookIncomeIdentities,
   IncomeIdentityCollector,
   observeIncomeBlockIdentity,
   type PendingWorkbookIdentity,
@@ -232,6 +231,7 @@ export function createExcelWorkbookConsumer(options: ExcelImportOptions = {}) {
         result.form1099Ints,
         pendingWorkbookPayerRecords,
         pendingWorkbookIdentityRecords,
+        result.warnings,
       );
       if (sheetContext && (sheetContext === "div" || sheetContext === "int") && !incomeAcc.blocks.length) {
         result.warnings.push(`${label}: no 1099-${sheetContext.toUpperCase()} box rows recognized`);
@@ -247,7 +247,8 @@ export function createExcelWorkbookConsumer(options: ExcelImportOptions = {}) {
         pendingWorkbookIdentityRecords,
       );
       if (!result.capitalLots.length && !result.form1099Divs.length && !result.form1099Ints.length && !incomeAcc.incomeRowsSeen) {
-        throw new Error("Spreadsheet has no 1099-B lot table and no 1099-DIV or 1099-INT box rows");
+        const detail = incomeAcc.malformedWarnings.length > 0 ? `; ${incomeAcc.malformedWarnings.join("; ")}` : "";
+        throw new Error(`Spreadsheet has no 1099-B lot table and no 1099-DIV or 1099-INT box rows${detail}`);
       }
       return result;
     },

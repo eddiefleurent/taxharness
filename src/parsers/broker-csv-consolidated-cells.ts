@@ -1,6 +1,11 @@
 import { parseMoneyCents } from "./amount.js";
 import { ACCOUNT_ID_HEADERS } from "./broker-dialect-headers.js";
-import { OPTIONAL_PLACEHOLDER } from "./broker-dialects.js";
+import { columnsFor, normalizeHeader, OPTIONAL_PLACEHOLDER } from "./broker-dialects.js";
+
+export const CONSOLIDATED_DIV_TAG = "1099div";
+export const CONSOLIDATED_INT_TAG = "1099int";
+export const CONSOLIDATED_B_TAG = "1099b";
+export const CONSOLIDATED_DA_TAG = "1099da";
 
 const BOX2B_COLS =
   "unrecapsec1250gain unrecap1250gain unrecap1250 unrecapturedsec1250gain unrecapturedsection1250gain box2bunrecapsec1250gain box2bunrecapturedsection1250gain 2bunrecapsec1250gain 2bunrecapturedsection1250gain box2b".split(
@@ -159,4 +164,99 @@ export function resolvePayerAt(row: readonly string[], cols: ConsolidatedIdentit
 
 export function sameNormalizedHeaders(a: readonly string[], b: readonly string[]): boolean {
   return a.length === b.length && a.every((header, index) => header === b[index]);
+}
+
+interface Consolidated1099Detector {
+  onRow: (row: string[]) => boolean;
+}
+
+export function isConsolidatedHeader(row: string[], tag: string): boolean {
+  if (row.length < 4 || normalizeHeader(row[0] ?? "") !== tag) return false;
+  const normalized = row.map(normalizeHeader);
+  if (tag === CONSOLIDATED_DIV_TAG) {
+    return normalized.includes("ordinarydiv") || normalized.includes("totalordinarydividends");
+  }
+  if (tag === CONSOLIDATED_INT_TAG) {
+    return normalized.includes("intincome") || normalized.includes("interestincome");
+  }
+  if (tag === CONSOLIDATED_DA_TAG) {
+    if (normalizeHeader(row[1] ?? "") === "header") return false;
+    const cols = columnsFor(row);
+    return cols.description >= 0 && cols.proceeds >= 0;
+  }
+  if (normalizeHeader(row[1] ?? "") === "header") return false;
+  const cols = columnsFor(row);
+  return cols.description >= 0 && cols.proceeds >= 0 && cols.basis >= 0;
+}
+
+export function createConsolidated1099Detector(): Consolidated1099Detector {
+  let detected = false;
+  let firstBHeader: string[] | null = null;
+  let sawIbkrBHeader = false;
+  let sawIbkrDaHeader = false;
+  let sawOther1099Tag = false;
+
+  const onRow = (row: string[]): boolean => {
+    if (detected) return true;
+    const tag = normalizeHeader(row[0] ?? "");
+    if (!tag) return false;
+    if (tag === CONSOLIDATED_DIV_TAG && isConsolidatedHeader(row, CONSOLIDATED_DIV_TAG)) {
+      detected = true;
+      return true;
+    }
+    if (tag === CONSOLIDATED_INT_TAG && isConsolidatedHeader(row, CONSOLIDATED_INT_TAG)) {
+      detected = true;
+      return true;
+    }
+    if (tag === CONSOLIDATED_DA_TAG && isConsolidatedHeader(row, CONSOLIDATED_DA_TAG)) {
+      detected = true;
+      return true;
+    }
+    if (normalizeHeader(row[1] ?? "") === "header") {
+      if (tag === CONSOLIDATED_B_TAG || tag === CONSOLIDATED_DA_TAG) {
+        if (tag === CONSOLIDATED_B_TAG) sawIbkrBHeader = true;
+        else sawIbkrDaHeader = true;
+        if (firstBHeader !== null || sawOther1099Tag) {
+          detected = true;
+          return true;
+        }
+      }
+      return false;
+    }
+    if (tag === CONSOLIDATED_B_TAG && isConsolidatedHeader(row, CONSOLIDATED_B_TAG)) {
+      const normalized = row.map(normalizeHeader);
+      if (
+        sawIbkrBHeader ||
+        sawIbkrDaHeader ||
+        sawOther1099Tag ||
+        (firstBHeader !== null && !sameNormalizedHeaders(firstBHeader, normalized))
+      ) {
+        detected = true;
+        return true;
+      }
+      if (firstBHeader === null) firstBHeader = normalized;
+      return false;
+    }
+    if (
+      /^1099[a-z]+$/.test(tag) &&
+      tag !== CONSOLIDATED_DIV_TAG &&
+      tag !== CONSOLIDATED_INT_TAG &&
+      tag !== CONSOLIDATED_B_TAG &&
+      !(tag === CONSOLIDATED_DA_TAG && sawIbkrDaHeader)
+    ) {
+      sawOther1099Tag = true;
+      if (firstBHeader !== null || sawIbkrBHeader) {
+        detected = true;
+        return true;
+      }
+    }
+    return false;
+  };
+
+  return { onRow };
+}
+
+export function isConsolidated1099Csv(rows: readonly string[][]): boolean {
+  const detector = createConsolidated1099Detector();
+  return rows.some((row) => detector.onRow(row));
 }
