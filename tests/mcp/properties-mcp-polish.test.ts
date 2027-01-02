@@ -110,7 +110,11 @@ describe("MCP ergonomics round 2 polish", () => {
     if (!folder.ok) return;
     const folderText = folder.prompt.messages.map((m) => (m.content.type === "text" ? m.content.text : "")).join("\n");
     expect(folderText).toMatch(/taxharness_filing_plan with compact: false/);
-    for (const option of ["$0 e-file", "Cash App Taxes", "FreeTaxUSA", "OLT", "taxharness_txf", "taxharness_filing_packet"]) {
+    for (const option of [
+      "eligible free and low-cost e-file options (such as Cash App Taxes, FreeTaxUSA, or OLT) with their federal/state costs",
+      "taxharness_txf",
+      "taxharness_filing_packet",
+    ]) {
       expect(folderText).toContain(option);
     }
     expect(folderText).toMatch(/chooses their filing path before downloading paper PDF templates/i);
