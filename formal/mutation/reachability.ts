@@ -19,6 +19,7 @@ function loadTs(): typeof ts {
 }
 
 export function extractRuntimeRelativeImports(fileName: string, text: string): string[] {
+  if (!text.includes("import") && !text.includes("export")) return [];
   const tsMod = loadTs();
   const kind = fileName.endsWith(".js") ? tsMod.ScriptKind.JS : tsMod.ScriptKind.TS;
   const sf = tsMod.createSourceFile(fileName, text, tsMod.ScriptTarget.Latest, false, kind);
@@ -51,20 +52,22 @@ export function extractRuntimeRelativeImports(fileName: string, text: string): s
     }
   }
 
-  const visitDynamic = (node: ts.Node): void => {
-    if (
-      tsMod.isCallExpression(node) &&
-      node.expression.kind === tsMod.SyntaxKind.ImportKeyword &&
-      node.arguments.length >= 1
-    ) {
-      const first = node.arguments[0];
-      if (first && tsMod.isStringLiteral(first) && first.text.startsWith(".")) {
-        specifiers.push(first.text);
+  if (text.includes("import(")) {
+    const visitDynamic = (node: ts.Node): void => {
+      if (
+        tsMod.isCallExpression(node) &&
+        node.expression.kind === tsMod.SyntaxKind.ImportKeyword &&
+        node.arguments.length >= 1
+      ) {
+        const first = node.arguments[0];
+        if (first && tsMod.isStringLiteral(first) && first.text.startsWith(".")) {
+          specifiers.push(first.text);
+        }
       }
-    }
-    tsMod.forEachChild(node, visitDynamic);
-  };
-  visitDynamic(sf);
+      tsMod.forEachChild(node, visitDynamic);
+    };
+    visitDynamic(sf);
+  }
 
   return specifiers;
 }

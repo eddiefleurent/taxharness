@@ -24,7 +24,7 @@ import {
   recordFormalCellPass,
   type FormalCellExecutionRecord,
 } from "./state-oracle-math.js";
-import { requireFirstStateReturn } from "./state-oracle-rows.js";
+import { createStateVariantRunner, requireFirstStateReturn } from "./state-oracle-rows.js";
 import { oracleCtBaseline, oracleMeBaseline } from "./state-ratio-and-ostc-oracle.js";
 import { oracleMtWholeDollarOrdinaryTax2026 } from "./state-ty2026-rate-oracle.js";
 
@@ -598,6 +598,7 @@ export function verifyNortheastPlainsMountainApportionmentOracleState(
               }
             : {}),
         };
+        const runner = createStateVariantRunner(base);
         const fracRatio = [0.3147, 0.5, 0.6853][idx % 3] ?? 0.5;
 
         for (const residency of RESIDENCIES) {
@@ -617,10 +618,7 @@ export function verifyNortheastPlainsMountainApportionmentOracleState(
           const worldwideCents = baseline.worldwideCents;
 
           for (const ratioVal of [0, fracRatio, 1]) {
-            const row = requireFirstStateReturn(calculateReturn({
-              ...base,
-              partYearStates: [{ state, residency, apportionmentRatio: ratioVal }],
-            }));
+            const row = runner.first([{ state, residency, apportionmentRatio: ratioVal }]);
             assert.equal(row.formName, expectedFormName(state, residency), `formName ${state}/${taxYear}/${oracleStatus}/${residency}/${mode}`);
             const ratio = resolveOracleRatio({ state, worldwideCents, explicitRatio: ratioVal });
             let expectedTaxable: number;
@@ -652,10 +650,7 @@ export function verifyNortheastPlainsMountainApportionmentOracleState(
           }
 
           const srcVal = Math.floor((worldwideCents * 4123) / 10_000);
-          const srcRow = requireFirstStateReturn(calculateReturn({
-            ...base,
-            partYearStates: [{ state, residency, stateSourceIncomeCents: srcVal }],
-          }));
+          const srcRow = runner.first([{ state, residency, stateSourceIncomeCents: srcVal }]);
           assert.equal(srcRow.formName, expectedFormName(state, residency), `source formName ${state}/${taxYear}/${oracleStatus}/${residency}/${mode}`);
           const srcRatio = resolveOracleRatio({ state, worldwideCents, sourceCents: srcVal });
           let expectedSrcTaxable: number;

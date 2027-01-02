@@ -52,19 +52,28 @@ function addDependent(reverse: Map<string, Set<string>>, imported: string, depen
   deps.add(dependent);
 }
 
-function indexedImports(root: string, rel: string): string[] {
+function indexedImports(root: string, rel: string, cache?: Map<string, string[]>): string[] {
+  const cached = cache?.get(rel);
+  if (cached !== undefined) return cached;
   const text = readFileSync(path.join(root, rel), "utf8");
-  return extractRuntimeRelativeImports(rel, text)
+  const imports = extractRuntimeRelativeImports(rel, text)
     .map((spec) => resolveRelativeTsImport(root, rel, spec))
     .filter((imported): imported is string => imported !== null && isIndexedSourcePath(imported));
+  cache?.set(rel, imports);
+  return imports;
 }
 
-function addStateTargetClosure(root: string, reverse: Map<string, Set<string>>, targetRel: string): void {
+function addStateTargetClosure(
+  root: string,
+  reverse: Map<string, Set<string>>,
+  targetRel: string,
+  cache: Map<string, string[]>,
+): void {
   if (!existsSync(path.join(root, targetRel))) return;
   const queue = [targetRel];
   const seen = new Set(queue);
   for (const current of queue) {
-    for (const imported of indexedImports(root, current)) {
+    for (const imported of indexedImports(root, current, cache)) {
       if (seen.has(imported)) continue;
       seen.add(imported);
       queue.push(imported);
@@ -78,15 +87,16 @@ export function buildReverseTaxImportGraph(
   targets: readonly MutationTarget[] = MUTATION_TARGETS,
 ): Map<string, Set<string>> {
   const reverse = new Map<string, Set<string>>();
+  const importCache = new Map<string, string[]>();
   for (const prefix of INDEXED_SOURCE_ROOTS) {
     const dir = path.join(root, prefix.slice(0, -1));
     if (!existsSync(dir)) continue;
     for (const rel of listIndexedTsFiles(root, dir)) {
-      for (const imported of indexedImports(root, rel)) addDependent(reverse, imported, rel);
+      for (const imported of indexedImports(root, rel, importCache)) addDependent(reverse, imported, rel);
     }
   }
   for (const target of targets) {
-    if (target.rel.startsWith("src/tax/states/")) addStateTargetClosure(root, reverse, target.rel);
+    if (target.rel.startsWith("src/tax/states/")) addStateTargetClosure(root, reverse, target.rel, importCache);
   }
   return reverse;
 }
@@ -107,6 +117,17 @@ export function gitChangedFiles(root: string, ref: string): string[] {
     .filter((line) => line.length > 0);
 }
 
+const targetMapCache = new WeakMap<readonly MutationTarget[], Map<string, MutationTarget>>();
+
+function targetByRelMap(targets: readonly MutationTarget[]): Map<string, MutationTarget> {
+  let cached = targetMapCache.get(targets);
+  if (cached === undefined) {
+    cached = new Map(targets.map((t) => [t.rel, t]));
+    targetMapCache.set(targets, cached);
+  }
+  return cached;
+}
+
 export function selectTargetsForChangedFiles(
   changedFiles: readonly string[],
   targets: readonly MutationTarget[],
@@ -114,7 +135,7 @@ export function selectTargetsForChangedFiles(
   z3Manifest: Readonly<Record<string, Z3TargetManifestEntry>> = Z3_TARGET_MANIFEST,
   equivalenceModules: readonly string[] | null = null,
 ): { targets: MutationTarget[]; reason: string } {
-  const byRel = new Map(targets.map((t) => [t.rel, t]));
+  const byRel = targetByRelMap(targets);
   const selected = new Set<string>();
   const visited = new Set<string>();
   let touchedFormalHarness = false;
@@ -168,6 +189,9 @@ export function selectTargetsForChangedFiles(
 
   if (touchedFormalHarness) {
     return { targets: [...targets], reason: "full suite (formal harness changed)" };
+  }
+  if (selected.size === 0) {
+    return { targets: [], reason: "diff-scoped targets" };
   }
 
   return { targets: targets.filter((t) => selected.has(t.rel)), reason: "diff-scoped targets" };
