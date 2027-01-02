@@ -5,7 +5,7 @@ import { type DraftMergeBase, mergeDraftBatch } from "../../src/pipeline/return-
 import { type CapitalLot, TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../src/tax/engine.js";
 import { makeXlsx } from "../helpers/excel-fixtures.js";
-import { runAsyncProperty } from "../helpers/property-harness.js";
+import { runAsyncProperty, runProperty } from "../helpers/property-harness.js";
 
 const dollars = (cents: number): string => `${Math.trunc(cents / 100)}.${String(cents % 100).padStart(2, "0")}`;
 
@@ -119,6 +119,39 @@ describe("property: Box 4, 14, and 16 withholding round-trips across all four ca
             scheduleASaltCents: stateCents,
           });
         }
+      },
+    });
+  });
+
+  it("credits both states and sums both into Schedule A SALT for a two-state consolidated 1099-B CSV", () => {
+    const states = ["CA", "NY", "NC"] as const;
+    runProperty({
+      name: "capital-lot-two-state-consolidated-e2e",
+      runs: 25,
+      baseSeed: 0x1099_b2e2,
+      generate: (rng) => {
+        const state1 = rng.pick(states);
+        const state2 = rng.pick(states.filter((code) => code !== state1));
+        return { state1, state2, wh1: rng.int(2_000, 120_000), wh2: rng.int(2_000, 120_000), fedCents: rng.int(5_000, 200_000) };
+      },
+      check: ({ state1, state2, wh1, wh2, fedCents }) => {
+        const csv = [
+          "1099-B,PAYER NAME 1,DESCRIPTION,DATE ACQUIRED,DATE SOLD,PROCEEDS,COST BASIS,COVERED,FED TAX WH,STATE,STATE TAX WH,STATE 2,STATE TAX WH 2",
+          `1099-B,Broker,Acme Stock,01/05/2025,06/10/2025,20000.00,15000.00,Yes,${dollars(fedCents)},${state1},${dollars(wh1)},${state2},${dollars(wh2)}`,
+        ].join("\n");
+        const parsed = parseCapitalCsv(csv, "Broker", "consolidated.csv");
+        expect(parsed.warnings).toEqual([]);
+        expect(parsed.capitalLots).toHaveLength(1);
+        expect(evaluateWithholding(parsed.capitalLots, state1)).toEqual({
+          federalWithheldCents: fedCents,
+          stateWithheldCents: wh1,
+          scheduleASaltCents: wh1 + wh2,
+        });
+        expect(evaluateWithholding(parsed.capitalLots, state2)).toEqual({
+          federalWithheldCents: fedCents,
+          stateWithheldCents: wh2,
+          scheduleASaltCents: wh1 + wh2,
+        });
       },
     });
   });

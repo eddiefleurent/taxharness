@@ -30,6 +30,8 @@ export interface CapitalColumns {
   box4FedWithheld: number;
   state: number;
   box16StateWithholding: number;
+  state2: number;
+  box16StateWithholding2: number;
   splitGains: boolean;
   ibkrRowType: number;
   has1099DaHeaders: boolean;

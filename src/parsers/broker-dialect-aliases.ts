@@ -257,3 +257,22 @@ export const BOX16_STATE_WITHHELD_ALIASES = [
   "statewithholding1",
   "box16",
 ];
+
+export const BOX14_STATE2_ALIASES = ["box14state2", "14state2", "state142", "state2", "statecode2", "withholdingstate2"];
+
+export const BOX16_STATE2_WITHHELD_ALIASES = [
+  "box16statetaxwithheld2",
+  "16statetaxwithheld2",
+  "statetaxwithheld2",
+  "box16stateincometaxwithheld2",
+  "16stateincometaxwithheld2",
+  "stateincometaxwithheld2",
+  "box16statewithholding2",
+  "16statewithholding2",
+  "statewithholding2",
+  "box16statetaxwh2",
+  "16statetaxwh2",
+  "statetaxwh2",
+  "stateincometaxwh2",
+  "statewithheld2",
+];
