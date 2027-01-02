@@ -194,7 +194,7 @@ export function ReviewQueueRail({
             {confirmedWarnings.map((entry) => (
               <li key={entry.code} className="review-queue-confirmed-item" data-confirmed-code={entry.code}>
                 <span className="review-queue-confirmed-label">{entry.label}</span>
-                {onUnconfirmWarning && (
+                {onUnconfirmWarning && entry.canUnconfirm !== false && (
                   <button
                     type="button"
                     className="review-queue-unconfirm"

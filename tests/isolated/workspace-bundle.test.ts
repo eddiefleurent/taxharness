@@ -139,7 +139,7 @@ describe("workspace production bundle boundary", () => {
       expect(reactVendorSources.some((source) => /(?:^|\/)node_modules\/react-dom\//.test(source))).toBe(true);
       expect(reactVendorSources.some((source) => /(?:^|\/)node_modules\/scheduler\//.test(source))).toBe(true);
       const sharedShellUi =
-        /(?:^|\/)src\/ui\/(?:chunk-recovery\.ts|components\/(?:LazyBoundary|ConfirmDialog|ErrorBoundary|primitives|ui-primitives|Field|Dialog|LiveAnnouncer|icons)\.tsx)$/;
+        /(?:^|\/)src\/ui\/(?:chunk-recovery\.ts|components\/(?:modal-isolation\.ts|(?:LazyBoundary|ConfirmDialog|ErrorBoundary|primitives|ui-primitives|Field|Dialog|LiveAnnouncer|icons)\.tsx))$/;
       const leakedUiSources = reactVendorSources.filter((source) => /(?:^|\/)src\/ui\//.test(source) && !sharedShellUi.test(source));
       expect(leakedUiSources, `unexpected src/ui/ modules leaked into ${reactVendorChunk}`).toEqual([]);
 

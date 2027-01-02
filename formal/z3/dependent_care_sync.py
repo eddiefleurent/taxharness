@@ -58,7 +58,7 @@ def expected(case: dict) -> dict:
         "ageUnconfirmed": And(claimed, unconfirmed),
         "noQualifyingPersons": And(claimed, persons == 0),
         "separateFilerIneligible": And(claimed, model["mfsIneligible"], model["qualifyingExpensesCents"] > 0),
-        "overlappingMonths": And(claimed, IntVal(months) > 12),
+        "overlappingMonths": And(claimed, IntVal(months) > 12, persons > 0),
         "taxableBenefits": And(claimed, model["taxableEmployerBenefitsCents"] > 0),
     })
     notices = {key: out[key] for key in NOTICES}

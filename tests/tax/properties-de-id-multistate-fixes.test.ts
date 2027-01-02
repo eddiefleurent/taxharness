@@ -278,7 +278,7 @@ describe("Idaho credit for tax paid to other states (Form 39R Part C, Form 40)",
       "NY",
     );
     const line42 = halfUp(BigInt(usd(34_250 - 9_622)) * 53n, 1_000n);
-    expect(row.otherStateTaxCredits.map((item) => item.nonresidentTaxPaidOnOverlapCents)).toEqual([line42 - usd(410)]);
+    expect(row.otherStateTaxCredits.map((item) => item.nonresidentTaxPaidOnOverlapCents)).toEqual([line42 - usd(410 + 4 * 155)]);
   });
 });
 
@@ -305,7 +305,7 @@ function calendarMonthsOver15Days(startIso: string, endIso: string): number {
   return counts.filter((days) => days > 15).length;
 }
 
-describe("Idaho Form 43 part-year grocery credit residency-month proration (Idaho Code 63-3024A(5))", () => {
+describe("Idaho Form 43 part-year grocery credit residency-month proration (Idaho Code 63-3024A(8))", () => {
   it("prorates by qualifying residency months divided by 12 regardless of income share across 2022-2026", () => {
     fc.assert(
       fc.property(
@@ -329,20 +329,21 @@ describe("Idaho Form 43 part-year grocery credit residency-month proration (Idah
           const filers = filingStatus === "mfj" ? 2 : 1;
           const seniors = (primaryAge >= 65 ? 1 : 0) + (filingStatus === "mfj" && spouseAge >= 65 ? 1 : 0);
           const fullGroceryCents = usd((filers + depCount) * perPerson + seniors * seniorBonus);
-          const expectedGroceryCents = halfUp(BigInt(fullGroceryCents) * BigInt(residentMonths), 12n);
+          const proratedGroceryCents = halfUp(BigInt(fullGroceryCents) * BigInt(residentMonths), 12n);
+          const taxBefore = amountOf(row, "3") ?? 0;
+          const ctc = amountOf(row, "4a") ?? 0;
+          const expectedGroceryCents = taxYear >= 2025 ? Math.min(proratedGroceryCents, taxBefore) : proratedGroceryCents;
 
           expect(amountOf(row, "4b")).toBe(expectedGroceryCents);
           expect(row.warnings.some((w) => w.code === "ID_GROCERY_RESIDENCY_MONTHS_REQUIRED")).toBe(false);
 
-          const taxBefore = amountOf(row, "3") ?? 0;
-          const ctc = amountOf(row, "4a") ?? 0;
           const pbf = row.taxableIncomeCents > 0 ? PBF_CENTS : 0;
           const netBeforeGrocery = Math.max(0, taxBefore - ctc) + pbf;
           expect(row.totalTaxCents - (row.refundableCreditsCents ?? 0)).toBe(netBeforeGrocery - expectedGroceryCents);
 
           if (incomePct === 0 && residentMonths > 0) {
             expect(row.totalTaxCents).toBe(0);
-            expect(row.refundableCreditsCents).toBe(expectedGroceryCents);
+            expect(row.refundableCreditsCents ?? 0).toBe(taxYear >= 2025 ? 0 : expectedGroceryCents);
           }
         },
       ),

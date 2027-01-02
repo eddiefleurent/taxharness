@@ -1,7 +1,13 @@
-import { roundToWholeDollarsCents, sumSafeCents } from "./core/money.js";
+import { schedule2AdditionalMedicareCents, schedule2LineLabels } from "./core/index.js";
+import { roundToWholeDollarsCents } from "./core/money.js";
 import type { TaxReturnInput } from "./core/schemas.js";
 import { form1040CrossCheckLineSpecs } from "./cross-check-1040.js";
-import { scheduleThreeCreditsCents, scheduleTwoPartTwoTaxCents } from "./family-filing-readiness.js";
+import {
+  scheduleOneAdditionalIncomeCents,
+  scheduleThreeCreditsCents,
+  scheduleThreePaymentsCents,
+  scheduleTwoPartTwoTaxCents,
+} from "./family-filing-readiness.js";
 import { allocateForm8949Lots, form8949Lots, sumColumns } from "./form-8949-allocation.js";
 import { homeSaleForm8949Lots } from "./provenance/home-sale-form-8949.js";
 import type { TaxCalculationResult } from "./results.js";
@@ -23,26 +29,31 @@ export const PACKET_FORMS = [
 ] as const;
 
 export type PacketLine = { form: (typeof PACKET_FORMS)[number]; line: string; state?: string | undefined; amountCents: number };
+export const SCHEDULE_2_LAYOUTS = ["legacy", "ty2026"] as const;
+type Schedule2Layout = (typeof SCHEDULE_2_LAYOUTS)[number];
+
+interface ComparablePacketOptions {
+  schedule2Layout?: Schedule2Layout | undefined;
+}
 
 export function packetKey({ form, line, state }: Omit<PacketLine, "amountCents">) {
   return JSON.stringify([form, state ?? "", line]);
 }
 
-export function comparablePacketLines(input: TaxReturnInput, result: TaxCalculationResult): PacketLine[] {
+export function comparablePacketLines(
+  input: TaxReturnInput,
+  result: TaxCalculationResult,
+  options?: ComparablePacketOptions,
+): PacketLine[] {
   const f = result.federal;
   const rows: PacketLine[] = [];
   const add = (form: PacketLine["form"], line: string, amountCents: number) => rows.push({ form, line, amountCents });
   for (const spec of form1040CrossCheckLineSpecs(f.taxYear)) {
     if (spec.key !== "line38PenaltyCents") add("Form 1040", spec.line, spec.taxharness(f));
   }
-  const addIncome = sumSafeCents([
-    f.otherIncomeCents,
-    f.scheduleCNetProfitCents,
-    f.scheduleEOrdinaryIncomeCents,
-    f.form4797OrdinaryLossCents,
-  ]);
+  const addIncome = scheduleOneAdditionalIncomeCents(f);
   const schedule3 = scheduleThreeCreditsCents(f);
-  const otherPayments = sumSafeCents([f.excessSocialSecurityCreditCents, f.netPremiumTaxCreditCents]);
+  const otherPayments = scheduleThreePaymentsCents(f);
   const otherTaxes = scheduleTwoPartTwoTaxCents(f);
   add("Form 1040", "2a", f.taxExemptInterestCents);
   add("Form 1040", "3a", f.qualifiedDividendsCents);
@@ -67,12 +78,22 @@ export function comparablePacketLines(input: TaxReturnInput, result: TaxCalculat
   add("Schedule 1", "15", f.deductibleHalfSeTaxCents);
   add("Schedule 1", "18", f.earlyWithdrawalPenaltyCents);
   add("Schedule 1", "26", f.adjustmentsCents);
+  const useLegacySchedule2 = f.taxYear < 2026 || options?.schedule2Layout === "legacy";
+  const s2 = schedule2LineLabels(useLegacySchedule2 ? 2025 : f.taxYear);
   add("Schedule 2", f.taxYear >= 2024 ? "1a" : "2", f.excessAptcRepaymentCents);
   add("Schedule 2", f.taxYear >= 2024 ? "2" : "1", f.amtCents);
   add("Schedule 2", "4", f.seTaxCents);
-  add("Schedule 2", "11", f.additionalMedicareTaxCents);
-  add("Schedule 2", "12", f.niitCents);
-  add("Schedule 2", "13", f.uncollectedFicaTaxCents);
+  if (!useLegacySchedule2) {
+    const addlMed = schedule2AdditionalMedicareCents(f);
+    add("Schedule 2", s2.niit, f.niitCents);
+    add("Schedule 2", s2.addlMedSe, addlMed.seCents);
+    add("Schedule 2", s2.addlMedWage, addlMed.wageCents);
+    add("Schedule 2", s2.uncollectedFica, f.uncollectedFicaTaxCents);
+  } else {
+    add("Schedule 2", s2.addlMedSe, f.additionalMedicareTaxCents);
+    add("Schedule 2", s2.niit, f.niitCents);
+    add("Schedule 2", s2.uncollectedFica, f.uncollectedFicaTaxCents);
+  }
   add("Schedule 2", "21", otherTaxes);
   add("Schedule 3", "1", f.foreignTaxCreditCents);
   add("Schedule 3", "2", f.childAndDependentCareCreditCents);

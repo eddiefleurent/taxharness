@@ -69,6 +69,15 @@ const TRACED_GATES: Record<TracedGateName, TracedGateDefinition> = {
 };
 
 const repoRootCache = new Map<TracedGateName, ResolvedGateInputs>();
+const specsCache = new Map<TracedGateName, readonly CacheSpecSlice[]>();
+
+function getGateSpecs(gateName: TracedGateName): readonly CacheSpecSlice[] {
+  const cached = specsCache.get(gateName);
+  if (cached !== undefined) return cached;
+  const specs = TRACED_GATES[gateName].specs();
+  specsCache.set(gateName, specs);
+  return specs;
+}
 
 function hasUsableEntrypoint(root: string, entrypoint: string): boolean {
   const abs = path.resolve(root, entrypoint);
@@ -78,13 +87,17 @@ function hasUsableEntrypoint(root: string, entrypoint: string): boolean {
 }
 
 function resolveGateInputs(gateName: TracedGateName, root: string, fallbackRoot: string): ResolvedGateInputs {
+  const resolvedRoot = path.resolve(root);
+  const resolvedFallback = path.resolve(fallbackRoot);
+  if (resolvedRoot === REPO_ROOT && resolvedFallback === REPO_ROOT) {
+    const cached = repoRootCache.get(gateName);
+    if (cached !== undefined) return cached;
+  }
   const definition = TRACED_GATES[gateName];
-  const specs = definition.specs();
+  const specs = getGateSpecs(gateName);
   if (specs.length === 0) return { failed: true, tracedFiles: new Set(), extraInputs: [] };
   const entrypoints = [...(definition.runnerEntrypoints ?? []), ...specs.flatMap((spec) => spec.entrypoints ?? [])];
   const extraInputs = specs.flatMap((spec) => spec.extraInputs ?? []);
-  const resolvedRoot = path.resolve(root);
-  const resolvedFallback = path.resolve(fallbackRoot);
   const allFromRepoRoot =
     resolvedFallback === REPO_ROOT && entrypoints.every((ep) => !hasUsableEntrypoint(resolvedRoot, ep) || resolvedRoot === REPO_ROOT);
   if (allFromRepoRoot) {

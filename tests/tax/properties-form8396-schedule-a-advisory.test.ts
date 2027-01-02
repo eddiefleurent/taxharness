@@ -40,8 +40,15 @@ describe("Form 8396 missing Schedule A mortgage interest advisory", () => {
         expect(warning?.message ?? "").toContain("Form 8396");
         expect(result.federal.scheduleA?.mortgageInterestCents ?? 0).toBe(0);
         expect(result.invariants).toEqual([]);
-        expect(warningReadinessPolicy("FORM_8396_SCHEDULE_A_MORTGAGE_INTEREST_MISSING")?.disposition).toBe("advisory");
-        expect(filingReadiness(input, result).status).toBe("ready");
+        expect(warningReadinessPolicy("FORM_8396_SCHEDULE_A_MORTGAGE_INTEREST_MISSING")?.disposition).toBe("confirmable");
+        const readiness = filingReadiness(input, result);
+        expect(readiness.status).toBe("draft");
+        expect(readiness.reasons.some((r) => r.code === "FORM_8396_SCHEDULE_A_MORTGAGE_INTEREST_MISSING" && r.confirmable === true)).toBe(
+          true,
+        );
+        expect(filingReadiness({ ...input, reviewedWarnings: ["FORM_8396_SCHEDULE_A_MORTGAGE_INTEREST_MISSING"] }, result).status).toBe(
+          "ready",
+        );
       },
     });
   });

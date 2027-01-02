@@ -1,15 +1,18 @@
+import { mergeCarryoverLedgers, mergeForeignTaxCreditVintages } from "../tax/carryover-merge.js";
 import { sumSafeCents } from "../tax/core/money.js";
 import {
   Form2210InputSchema,
-  Form8606InputSchema,
   type ScheduleAInput,
   ScheduleAInputSchema,
   type TaxReturnInputDraft,
   TaxReturnInputSchema,
 } from "../tax/core/schemas.js";
+import type { MergeWarningEntry } from "./iso-merge.js";
+import { type Form2210Draft, mergeFileKeys, parseForm2210, parseForm8606 } from "./return-merge-draft-helpers.js";
 
 export { type MergeWarningEntry, mergeDraftIso, mergeIso, mergeIsoExercises } from "./iso-merge.js";
 export { mergeAcceleratedDeathBenefits, mergeForm982, mergeSpecialFormFields } from "./special-forms-merge.js";
+export { mergeFileKeys };
 
 export type ScheduleAMergeStrategy =
   "sum_required" | "sum_optional" | "sum_investment_interest" | "or_optional_bool" | "concat_array" | "adopt_if_absent";
@@ -178,6 +181,13 @@ export function mergeScheduleA(
   return next;
 }
 
+const CARRYFORWARD_CONTEXT_SCALARS = [
+  "priorForeignTaxCreditCarryforwardCents",
+  "priorForeignGeneralTaxCreditCarryforwardCents",
+  "priorForeignBranchTaxCreditCarryforwardCents",
+  "priorYearNonActivePassiveLossCents",
+] as const;
+
 const CARRYFORWARD_SCALARS = [
   "priorShortTermLossCarryforwardCents",
   "priorLongTermLossCarryforwardCents",
@@ -205,7 +215,6 @@ export const CARRYFORWARD_FIELD_REGISTRY = {
 
 export type CarryforwardFieldKey = keyof typeof CARRYFORWARD_FIELD_REGISTRY;
 
-type Form2210Draft = Partial<NonNullable<TaxReturnInputDraft["form2210"]>>;
 type CarryforwardDraft = Omit<Partial<TaxReturnInputDraft>, "form2210"> & { form2210?: Form2210Draft };
 
 const FORM_2210_FIELDS = [
@@ -232,10 +241,6 @@ function assertForm2210FieldsExhaustive(): void {
 }
 
 assertForm2210FieldsExhaustive();
-
-function hasCarryoverLedger(ledger: TaxReturnInputDraft["carryoverLedger"]): boolean {
-  return ledger !== undefined && (ledger.entries.length > 0 || ledger.expectedDocuments.length > 0 || ledger.warnings.length > 0);
-}
 
 function mergeForm8606Basis(
   existing: TaxReturnInputDraft["form8606"],
@@ -267,9 +272,18 @@ function mergeForm2210(existing: Form2210Draft | undefined, incoming: Form2210Dr
 export function mergeCarryforwardFields(
   existing: Partial<TaxReturnInputDraft>,
   incoming: Partial<TaxReturnInputDraft>,
+  onWarning?: (warning: MergeWarningEntry) => void,
 ): Partial<TaxReturnInputDraft>;
-export function mergeCarryforwardFields(existing: CarryforwardDraft, incoming: CarryforwardDraft): CarryforwardDraft;
-export function mergeCarryforwardFields(existing: CarryforwardDraft, incoming: CarryforwardDraft): CarryforwardDraft {
+export function mergeCarryforwardFields(
+  existing: CarryforwardDraft,
+  incoming: CarryforwardDraft,
+  onWarning?: (warning: MergeWarningEntry) => void,
+): CarryforwardDraft;
+export function mergeCarryforwardFields(
+  existing: CarryforwardDraft,
+  incoming: CarryforwardDraft,
+  onWarning?: (warning: MergeWarningEntry) => void,
+): CarryforwardDraft {
   const next: CarryforwardDraft = {};
   for (const field of CARRYFORWARD_SCALARS) {
     const value = incoming[field];
@@ -292,72 +306,38 @@ export function mergeCarryforwardFields(existing: CarryforwardDraft, incoming: C
       next.nolCarryforward = { post2017CarryforwardCents, pre2018CarryforwardCents };
     }
   }
-  if (hasCarryoverLedger(incoming.carryoverLedger) && !hasCarryoverLedger(existing.carryoverLedger)) {
-    next.carryoverLedger = incoming.carryoverLedger;
-  }
-  if ((incoming.foreignTaxCreditVintages?.length ?? 0) > 0 && (existing.foreignTaxCreditVintages?.length ?? 0) === 0) {
-    next.foreignTaxCreditVintages = [...(incoming.foreignTaxCreditVintages ?? [])];
-  }
-  return next;
-}
-
-function parseForm8606(value: unknown): TaxReturnInputDraft["form8606"] {
-  const parsed = Form8606InputSchema.safeParse(value);
-  if (parsed.success) return parsed.data;
-  if (typeof value === "object" && value !== null && "priorBasisCents" in value && typeof value.priorBasisCents === "number") {
-    return { priorBasisCents: value.priorBasisCents };
-  }
-  return undefined;
-}
-
-export function mergeFileKeys(
-  existing: readonly string[],
-  incoming: readonly string[],
-): { fileKeys: string[]; uploadMap: number[]; filesAdded: number } {
-  const fileKeys = [...existing];
-  const at = new Map(existing.map((key, index) => [key, index] as const));
-  const uploadMap = incoming.map((key) => {
-    const known = at.get(key);
-    if (known !== undefined) return known;
-    at.set(key, fileKeys.length);
-    fileKeys.push(key);
-    return fileKeys.length - 1;
+  const effectiveDraft: CarryforwardDraft = { ...existing, ...next };
+  const effectiveTaxYear =
+    existing.taxYear ??
+    incoming.taxYear ??
+    (existing.carryoverLedger ? existing.carryoverLedger.sourceYear + 1 : undefined) ??
+    (incoming.carryoverLedger ? incoming.carryoverLedger.sourceYear + 1 : undefined);
+  const ledgerMerge = mergeCarryoverLedgers(existing.carryoverLedger, incoming.carryoverLedger, {
+    policy: "keep_existing",
+    reconcileAggregates: true,
+    retainedScalars: effectiveDraft,
   });
-  return { fileKeys, uploadMap, filesAdded: fileKeys.length - existing.length };
-}
-
-function parseForm2210(value: unknown): Form2210Draft | undefined {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) return undefined;
-  const out: Form2210Draft = {};
-  const read = <K extends keyof Form2210Draft>(
-    key: K,
-    schema: { safeParse(v: unknown): { success: true; data: Form2210Draft[K] } | { success: false } },
-  ): void => {
-    if (!(key in value)) return;
-    const raw: unknown = Reflect.get(value, key);
-    if (raw === undefined) return;
-    const parsed = schema.safeParse(raw);
-    if (parsed.success && parsed.data !== undefined) out[key] = structuredClone(parsed.data);
-  };
-  const s = Form2210InputSchema.shape;
-  read("priorYearTaxCents", s.priorYearTaxCents);
-  read("priorYearAgiCents", s.priorYearAgiCents);
-  read("priorYearFilingStatus", s.priorYearFilingStatus);
-  read("priorYearJointTaxAllocationRatio", s.priorYearJointTaxAllocationRatio);
-  read("priorYearSpouseSeparateTaxCents", s.priorYearSpouseSeparateTaxCents);
-  read("quarterlyEstimatedPaymentsCents", s.quarterlyEstimatedPaymentsCents);
-  read("quarterlyWithholdingCents", s.quarterlyWithholdingCents);
-  read("annualizedTaxCents", s.annualizedTaxCents);
-  read("quarterlyAnnualizedIncomeCents", s.quarterlyAnnualizedIncomeCents);
-  read("scheduleAI", s.scheduleAI);
-  read("letIrsCalculatePenalty", s.letIrsCalculatePenalty);
-  read("penaltyTiming", s.penaltyTiming);
-  return Object.keys(out).length > 0 ? out : undefined;
+  if (ledgerMerge.changed && ledgerMerge.ledger) next.carryoverLedger = ledgerMerge.ledger;
+  for (const message of ledgerMerge.warnings) onWarning?.({ filename: "Carryover Ledger", message });
+  const vintageMerge = mergeForeignTaxCreditVintages(existing.foreignTaxCreditVintages, incoming.foreignTaxCreditVintages, {
+    policy: "keep_existing",
+    ...(effectiveTaxYear !== undefined ? { taxYear: effectiveTaxYear } : {}),
+    existingScalars: effectiveDraft,
+  });
+  if (vintageMerge.changed && vintageMerge.vintages) next.foreignTaxCreditVintages = vintageMerge.vintages;
+  for (const message of vintageMerge.warnings) onWarning?.({ filename: "Foreign Tax Credit", message });
+  return next;
 }
 
 export function extractCarryforwardDraft(raw: Readonly<Record<string, unknown>>): CarryforwardDraft {
   const out: CarryforwardDraft = {};
+  const yearParsed = TaxReturnInputSchema.shape.taxYear.safeParse(raw.taxYear);
+  if (yearParsed.success) out.taxYear = yearParsed.data;
   for (const field of CARRYFORWARD_SCALARS) {
+    const value = raw[field];
+    if (typeof value === "number") out[field] = value;
+  }
+  for (const field of CARRYFORWARD_CONTEXT_SCALARS) {
     const value = raw[field];
     if (typeof value === "number") out[field] = value;
   }
