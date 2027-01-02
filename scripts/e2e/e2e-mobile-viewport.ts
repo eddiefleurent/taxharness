@@ -4,6 +4,7 @@ import type { BrowserSession } from "./e2e-browser.js";
 import { openWorkbenchWithSample } from "./e2e-sample-flow.js";
 
 const MOBILE_VIEWPORTS = [
+  ["412", "915"],
   ["390", "844"],
   ["375", "812"],
   ["320", "568"],
@@ -16,6 +17,10 @@ const MobileLayoutSchema = z.object({
   clientWidth: z.number(),
   pillVisible: z.boolean(),
   blockedButtonVisible: z.boolean(),
+  actionBarVisible: z.boolean(),
+  actionBarInBounds: z.boolean(),
+  returnBarVisible: z.boolean(),
+  returnBarInBounds: z.boolean(),
 });
 
 const MOBILE_LAYOUT_EXPR = `(() => {
@@ -23,6 +28,10 @@ const MOBILE_LAYOUT_EXPR = `(() => {
     const rect = el.getBoundingClientRect();
     const style = getComputedStyle(el);
     return rect.width > 0 && rect.height > 0 && style.visibility !== "hidden" && style.display !== "none" && !el.closest("details:not([open]) > :not(summary)");
+  };
+  const inBounds = (el) => {
+    const rect = el.getBoundingClientRect();
+    return rect.left >= -1 && rect.right <= document.documentElement.clientWidth + 1;
   };
   const tabs = document.querySelector('.tabs[role="tablist"]');
   const fields = [...document.querySelectorAll("input, select, textarea")].filter(
@@ -33,6 +42,8 @@ const MOBILE_LAYOUT_EXPR = `(() => {
     .map((el) => (el.getAttribute("aria-label") || el.id || el.tagName) + " " + getComputedStyle(el).fontSize);
   const pill = document.querySelector('[data-testid="export-blocked-pill"] > summary');
   const blocked = document.querySelector('[data-testid="export-filing-pdf"]');
+  const actionBar = document.querySelector('[data-testid="next-action-bar"]');
+  const returnBar = document.querySelector('[aria-label="Return setup and export"]');
   return JSON.stringify({
     tabsY: tabs ? tabs.getBoundingClientRect().top + window.scrollY : null,
     smallInputs: smallInputs.slice(0, 8),
@@ -40,6 +51,10 @@ const MOBILE_LAYOUT_EXPR = `(() => {
     clientWidth: document.documentElement.clientWidth,
     pillVisible: pill ? shown(pill) : false,
     blockedButtonVisible: blocked ? shown(blocked) : false,
+    actionBarVisible: actionBar ? shown(actionBar) : false,
+    actionBarInBounds: actionBar ? inBounds(actionBar) : false,
+    returnBarVisible: returnBar ? shown(returnBar) : false,
+    returnBarInBounds: returnBar ? inBounds(returnBar) : false,
   });
 })()`;
 
@@ -139,8 +154,38 @@ function assertDrawersAtViewport(session: BrowserSession, width: string, height:
   );
 }
 
+function assertNarrowKeyboardFocus(session: BrowserSession, width: string, height: string): void {
+  session.eval(`document.querySelector('.tabs[role="tablist"] button.active')?.focus(); "focused"`);
+  session.run(["press", "Tab"]);
+  const focus = z.object({ tag: z.string(), insideViewport: z.boolean(), notBody: z.boolean() }).parse(
+    JSON.parse(
+      session.eval(`(() => {
+          const el = document.activeElement;
+          if (!el || el === document.body) {
+            return JSON.stringify({ tag: "BODY", insideViewport: false, notBody: false });
+          }
+          const rect = el.getBoundingClientRect();
+          const insideViewport =
+            rect.width > 0 &&
+            rect.height > 0 &&
+            rect.left >= -1 &&
+            rect.right <= document.documentElement.clientWidth + 1;
+          return JSON.stringify({ tag: el.tagName, insideViewport, notBody: true });
+        })()`),
+    ),
+  );
+  if (!focus.notBody) {
+    throw new Error(`FAIL: Tab from active tab at ${width}x${height} lost focus to document.body`);
+  }
+  if (!focus.insideViewport) {
+    throw new Error(`FAIL: Tab from active tab at ${width}x${height} moved focus to off-viewport ${focus.tag}`);
+  }
+}
+
 export function runMobileViewportFlow(session: BrowserSession, baseUrl: string): void {
-  console.log("==> 13b. Narrow workbench: tabs above the fold, 16px form fields, compact PDF status and no horizontal overflow");
+  console.log(
+    "==> 13b. Narrow workbench: tabs above the fold, 16px form fields, action bar visibility, keyboard focus and no horizontal overflow",
+  );
   try {
     for (const [width, height] of MOBILE_VIEWPORTS) {
       session.run(["set", "viewport", width, height]);
@@ -158,13 +203,20 @@ export function runMobileViewportFlow(session: BrowserSession, baseUrl: string):
           throw new Error(`FAIL: ${label} overflows horizontally (${layout.scrollWidth} > ${layout.clientWidth})`);
         }
         if (layout.smallInputs.length > 0) throw new Error(`FAIL: ${label} has form fields under 16px: ${layout.smallInputs.join(", ")}`);
-        if (layout.tabsY === null || (width === "390" && layout.tabsY >= 500)) {
+        if (layout.tabsY === null || ((width === "390" || width === "412" || width === "375") && layout.tabsY >= 500)) {
           throw new Error(`FAIL: ${label} workflow tabs start at ${layout.tabsY ?? "nowhere"}px, below the first screen`);
         }
         if (layout.blockedButtonVisible || !layout.pillVisible) {
           throw new Error(`FAIL: ${label} shows the full-width blocked PDF button instead of the compact status pill`);
         }
+        if (!layout.actionBarVisible || !layout.actionBarInBounds) {
+          throw new Error(`FAIL: ${label} next-action bar is hidden or overflows viewport bounds`);
+        }
+        if (!layout.returnBarVisible || !layout.returnBarInBounds) {
+          throw new Error(`FAIL: ${label} return action bar is hidden or overflows viewport bounds`);
+        }
       }
+      assertNarrowKeyboardFocus(session, width, height);
       assertDrawersAtViewport(session, width, height);
     }
     session.clickButton("3. Results & Checks");
@@ -181,6 +233,6 @@ export function runMobileViewportFlow(session: BrowserSession, baseUrl: string):
     session.run(["set", "viewport", "1280", "900"]);
   }
   console.log(
-    "    Narrow workbench kept tabs above the fold, 16px fields, the compact PDF status pill, drawer bounds and zero horizontal overflow.",
+    "    Narrow workbench kept tabs above the fold, 16px fields, visible action bars, keyboard focus, compact PDF status pill, drawer bounds and zero horizontal overflow.",
   );
 }
