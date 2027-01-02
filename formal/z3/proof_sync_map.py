@@ -46,6 +46,20 @@ STATE_OSTC_PROOFS = (
 )
 
 SOURCE_PROOF_MODULES: dict[str, tuple[str, ...]] = {
+    "src/tax/states/apportionment.ts": (
+        "formal/z3/state_apportionment.py",
+        "formal/z3/state_apportionment_amounts.py",
+        "formal/z3/state_apportionment_cases.py",
+        "formal/z3/state_apportionment_outputs.py",
+        "formal/z3/state_apportionment_presentation.py",
+        "formal/z3/state_apportionment_ptet.py",
+    ),
+    "src/tax/states/apportionment-summary.ts": (
+        "formal/z3/state_apportionment_summary.py",
+        "formal/z3/state_apportionment_summary_amounts.py",
+        "formal/z3/state_apportionment_summary_cases.py",
+        "formal/z3/state_apportionment_summary_presentation.py",
+    ),
     "src/tax/states/dispositions.ts": ("formal/z3/state_schedule_helpers.py",),
     "src/tax/states/mfs-deduction.ts": ("formal/z3/state_schedule_helpers.py",),
     "src/tax/states/schedule-e-structured.ts": ("formal/z3/state_schedule_helpers.py",),

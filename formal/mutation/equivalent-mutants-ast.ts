@@ -54,7 +54,7 @@ export const EQUIVALENT_MUTANTS_AST: Readonly<Record<string, EquivalenceEntry>> 
   [`${APPORTIONMENT}|calculateApportionedStateReturns|!reciprocalFullExempt && (postOstc.statutory?.localWithholdingCents ?? 0) > 0 ? postOstc.statutory?.localWithholdingCents : undefined;|postOstc.statutory?.localWithholdingCents ?? 0->postOstc.statutory?.localWithholdingCents#1`]:
     mathEntry("Absent withholding and its zero default both fail the strict positive comparison."),
   [`${APPORTIONMENT}|calculateApportionedStateReturns|!reciprocalFullExempt && (postOstc.statutory?.localWithholdingCents ?? 0) > 0 ? postOstc.statutory?.localWithholdingCents : undefined;|0->1#1`]:
-    mathEntry("Changing only the default to one still fails the strict positive comparison, and defined withholding is unchanged."),
+    mathEntry("When localWithholdingCents is absent, the mutated default makes the condition true, but both branches still return undefined; defined withholding is unchanged."),
   [`${APPORTIONMENT}|calculateApportionedStateReturns|const wiredExclusion = state.ptetExclusionCents ?? state.lines.find((line) => line.line === "PTET-EXCL")?.amountCents ?? 0;|state.ptetExclusionCents ?? state.lines.find((line) => line.line === "PTET-EXCL")?.amountCents ?? 0->state.ptetExclusionCents ?? state.lines.find((line) => line.line === "PTET-EXCL")?.amountCents#1`]:
     mathEntry("Absent exclusion and its zero default both fail the strict positive comparison."),
   [`${APPORTIONMENT}|calculateApportionedStateReturns|const adjPayments = statutoryPaymentsAdjustmentCents ?? state.paymentsAdjustmentCents;|statutoryPaymentsAdjustmentCents ?? state.paymentsAdjustmentCents->statutoryPaymentsAdjustmentCents#1`]:
