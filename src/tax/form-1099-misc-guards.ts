@@ -53,7 +53,6 @@ export function scheduleCMiscCombinedWarnings(input: TaxReturnInput): EngineWarn
     {
       code: "SCHEDULE_C_MISC_AND_NET_PROFIT_COMBINED",
       message: `Form 1099-MISC self-employment income (${formatUsd(miscCents)}) and Schedule C business income (${formatUsd(baseCents)}) are added together. If the 1099-MISC income is already included in scheduleCBusinesses or Schedule C net profit, keep the Form 1099-MISC record (so any Box 4 or state withholding is preserved) and remove the duplicated receipts from Schedule C; if they are separate business income streams, keep both.`,
-      target: { section: "review-section-tech" },
     },
   ];
 }
@@ -104,7 +103,6 @@ export function scheduleCNecCombinedWarnings(rawInput: TaxReturnInput): EngineWa
     {
       code: "SCHEDULE_C_NEC_AND_NET_PROFIT_COMBINED",
       message: `Form 1099-NEC income (${formatUsd(necCents)}) and ${fields} (${formatUsd(baseCents)}) are added together as ${formatUsd(sumSafeCents([necCents, baseCents]))} before expenses. If the 1099-NEC income is already included in ${fields}, keep the Form 1099-NEC record (so any Box 4 withholding is preserved) and remove the duplicated amount from ${fields}; if they are separate business income streams, keep both. To count a 1099-NEC as receipts of one of your listed businesses, link the 1099-NEC record to that business and leave the amount out of its gross receipts. ${expenseNote}`,
-      target: { section: "review-section-tech" },
     },
   ];
 }

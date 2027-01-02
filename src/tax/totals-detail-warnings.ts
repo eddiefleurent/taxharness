@@ -33,7 +33,7 @@ function parallelOverlapWarnings(input: TaxReturnInput, includedW2s: readonly W2
       warnings.push({
         code: "PARALLEL_INPUT_OVERLAP_REVIEW",
         message: `Form 4137 reports both top-level tip fields (${formatUsd(singletonTips)}) and an employers list, which are combined together. Move all employers into form4137.employers and zero the top-level fields, or confirm they represent separate tips.`,
-        target: { section: "review-section-tech" },
+        target: { section: "review-section-advanced-forms-form4137" },
       });
     }
   }
@@ -141,7 +141,6 @@ function businessAndRentalDetailWarnings(input: TaxReturnInput, includesSpouse: 
       warnings.push({
         code: "SCHEDULE_E_DAYS_EXCEED_YEAR",
         message: `Schedule E property "${prop.name ?? prop.address ?? prop.id ?? `#${index + 1}`}" reports ${totalDays} combined fairRentalDays and personalUseDays, exceeding ${maxDays} days in ${input.taxYear}. Correct the day counts.`,
-        target: { section: "review-section-tech" },
       });
     }
   });
@@ -159,7 +158,6 @@ function form1099QAnd2210Warnings(input: TaxReturnInput, includesSpouse: boolean
       warnings.push({
         code: "FORM_1099Q_BOX_SUM_MISMATCH",
         message: `Form 1099-Q #${index + 1} Box 2 earnings (${formatUsd(form.box2EarningsCents)}) plus Box 3 basis (${formatUsd(form.box3BasisCents)}) does not equal Box 1 gross distribution (${formatUsd(form.box1GrossDistributionCents)}). Verify the boxes against Form 1099-Q or confirm they are accurate.`,
-        target: { section: "review-section-tech" },
       });
     }
   });
@@ -168,7 +166,6 @@ function form1099QAnd2210Warnings(input: TaxReturnInput, includesSpouse: boolean
     warnings.push({
       code: "FORM_2210_ESTIMATED_PAYMENTS_MISMATCH",
       message: `Form 2210 estimated payments sum (${formatUsd(f2210Sum)}) disagrees with fedEstimatedPaymentsCents (${formatUsd(input.fedEstimatedPaymentsCents)}); TaxHarness uses the Form 2210 sum on Form 1040 Line 26. Reconcile the two amounts or confirm the Form 2210 payments.`,
-      target: { section: "review-section-tech" },
     });
   }
   return warnings;

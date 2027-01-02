@@ -426,7 +426,7 @@ describe("Form 8889 W-2 Box 12 Code W and missing HSA coverage readiness", () =>
         expect(missingResult.federal.hsa?.primary.excessContributionExciseCents).toBe(missingOracle.exciseTaxCents);
         expect(missingResult.federal.hsa?.additionalTaxesCents).toBe(missingOracle.exciseTaxCents);
         const missingWarn = missingResult.warnings.find((w) => w.code === "W2_CODE_W_HSA_COVERAGE_MISSING");
-        expect(missingWarn?.target).toEqual({ group: "w2s", index: 0 });
+        expect(missingWarn?.target).toEqual({ section: "review-section-breaks-hsa" });
         const missingPlan = buildFilingPlan(missingHsaInput, missingResult);
         expect(missingPlan.readyToFile).toBe(false);
         expect(missingPlan.blockingReasons.map((r) => r.code)).toContain("W2_CODE_W_HSA_COVERAGE_MISSING");
@@ -494,7 +494,7 @@ describe("Form 8889 W-2 Box 12 Code W and missing HSA coverage readiness", () =>
         expect(mfjMissingResult.federal.hsa?.taxableIncomeCents).toBe(missingOracle.taxableIncomeCents);
         expect(mfjMissingResult.federal.hsa?.additionalTaxesCents).toBe(missingOracle.exciseTaxCents);
         const spouseWarn = mfjMissingResult.warnings.find((w) => w.code === "W2_CODE_W_HSA_COVERAGE_MISSING");
-        expect(spouseWarn?.target).toEqual({ group: "w2s", index: 1 });
+        expect(spouseWarn?.target).toEqual({ section: "review-section-breaks-hsa" });
         const mfjMissingPlan = buildFilingPlan(mfjMissingInput, mfjMissingResult);
         expect(mfjMissingPlan.readyToFile).toBe(false);
         expect(mfjMissingPlan.blockingReasons.map((r) => r.code)).toContain("W2_CODE_W_HSA_COVERAGE_MISSING");
