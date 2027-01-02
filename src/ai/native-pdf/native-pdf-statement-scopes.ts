@@ -8,6 +8,7 @@ export {
   differingAmounts,
   exactScopeKey,
   hasAmounts,
+  hasUnresolvedSummaryCategory,
   isNarrower,
   matchesScope,
   preferPrecise,

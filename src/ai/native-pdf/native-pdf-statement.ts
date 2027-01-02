@@ -18,6 +18,7 @@ import {
   type DetailRow,
   dedupeSummaryRows,
   hasAmounts,
+  hasUnresolvedSummaryCategory,
   matchesScope,
   preferPrecise,
   reconcileComplementarySummaries,
@@ -161,18 +162,11 @@ export function verifyStatementTotals(
       if (candidates.size === 1) row.account = [...candidates][0] ?? "";
     }
     for (const row of [...details, ...summaries]) {
-      if (!contradictsBox("detail" in row ? row.detail : row.summary)) continue;
-      mismatches.add(row.pageIndex);
-      const fields = reasons.get(row.pageIndex) ?? new Set<string>();
-      fields.add("reported term or coverage conflicts with Form 8949 box");
-      reasons.set(row.pageIndex, fields);
+      if (contradictsBox("detail" in row ? row.detail : row.summary))
+        addReason(row.pageIndex, "reported term or coverage conflicts with Form 8949 box");
     }
     for (const row of details) {
-      if (row.source === row.detail.source) continue;
-      mismatches.add(row.pageIndex);
-      const fields = reasons.get(row.pageIndex) ?? new Set<string>();
-      fields.add("reported source conflicts with Form 8949 box");
-      reasons.set(row.pageIndex, fields);
+      if (row.source !== row.detail.source) addReason(row.pageIndex, "reported source conflicts with Form 8949 box");
     }
     details.forEach(keep);
     const detailIndex = createDetailScopeIndex(details);
@@ -256,10 +250,7 @@ export function verifyStatementTotals(
         if (!rollup.issues.length && rollup.rounding.length) rounded.add(summary.pageIndex);
         if (rollup.issues.length) {
           for (const row of [summary, ...rollup.children, ...overlapping]) {
-            mismatches.add(row.pageIndex);
-            const fields = reasons.get(row.pageIndex) ?? new Set<string>();
-            for (const issue of rollup.issues) fields.add(`broker subtotal ${issue}`);
-            reasons.set(row.pageIndex, fields);
+            for (const issue of rollup.issues) addReason(row.pageIndex, `broker subtotal ${issue}`);
           }
         }
       }
@@ -378,8 +369,7 @@ export function verifyStatementTotals(
       }
       if (importable.has(summary) && !ambiguous && !overlapping.length && hasAmounts(summary)) {
         const keptSummary = complements.mergedScopes.get(summary) ?? preferPrecise(summary, preciseCopies);
-        if (!keptSummary.form8949Box && keptSummary.covered === undefined)
-          addReason(keptSummary.pageIndex, "unresolved Form 8949 category");
+        if (hasUnresolvedSummaryCategory(keptSummary)) addReason(keptSummary.pageIndex, "unresolved Form 8949 category");
         keep(keptSummary);
       }
     }

@@ -36,6 +36,7 @@ export interface SummaryRow extends SaleRow {
 
 export const amountKeys = ["proceedsCents", "basisCents", "washSaleCents"] as const;
 export const hasAmounts = (row: SaleAmounts) => amountKeys.some((key) => row[key] !== undefined);
+export const hasUnresolvedSummaryCategory = (row: SummaryRow) => !row.form8949Box && row.covered === undefined;
 
 export function comparableAmounts(summary: SummaryRow, rows: readonly SaleAmounts[], independentlyRounded = true) {
   if (!rows.length || summary.proceedsCents === undefined || summary.basisCents === undefined) return undefined;
