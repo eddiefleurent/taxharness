@@ -130,8 +130,18 @@ export function GlassboxInspectionDrawer({
 
   const relations = useMemo(() => traceRelations(trace, allTraces), [trace, allTraces]);
   const primaryTargets = useMemo(() => lineEditTargets(trace, allTraces, fallbackEditor), [trace, allTraces, fallbackEditor]);
+  const isTotalPayments = trace.form === "Form 1040" && trace.line === "33";
   const usingUpstreamFacts = trace.given.length === 0 && relations.facts.length > 0;
-  const displayFacts = usingUpstreamFacts ? relations.facts : trace.given;
+  const displayFacts = useMemo(() => {
+    if (usingUpstreamFacts) return relations.facts;
+    if (!isTotalPayments) return trace.given;
+    const seen = new Set<string>();
+    return [...trace.given, ...relations.facts].filter((fact) => {
+      if (seen.has(fact.id)) return false;
+      seen.add(fact.id);
+      return true;
+    });
+  }, [isTotalPayments, relations.facts, trace.given, usingUpstreamFacts]);
 
   const drawerContent = (
     <>
@@ -167,6 +177,9 @@ export function GlassboxInspectionDrawer({
         <section className="glassbox-drawer-section" aria-label="Given" data-section="given">
           <h3>Given</h3>
           {usingUpstreamFacts && <p className="glassbox-drawer-note">Source inputs from contributing lines</p>}
+          {!usingUpstreamFacts && displayFacts.length > trace.given.length && (
+            <p className="glassbox-drawer-note">Includes source inputs from contributing lines</p>
+          )}
           {displayFacts.length === 0 ? (
             <p className="glassbox-drawer-empty">No document facts feed this line.</p>
           ) : (

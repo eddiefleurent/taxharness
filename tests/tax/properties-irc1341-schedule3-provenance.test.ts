@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { type TaxReturnInput, type TaxReturnInputDraft, TaxReturnInputSchema, type TaxYear } from "../../src/tax/core/schemas.js";
 import { buildReturnProvenance, calculateReturn, type LineProvenance } from "../../src/tax/engine.js";
 import { form1040LineLabels } from "../../src/tax/index.js";
-import { buildTraceIndex, mirrorGroups, traceForRow } from "../../src/ui/shared/form-preview-model.js";
+import { buildTraceIndex, mirrorGroups, traceForRow, traceRelations } from "../../src/ui/shared/form-preview-model.js";
 import { runProperty } from "../helpers/property-harness.js";
 
 const TAX_YEARS: readonly TaxYear[] = [2024, 2025, 2026];
@@ -79,12 +79,18 @@ describe("IRC 1341 Schedule 3 and Form 1040 payment provenance", () => {
 
         const line31 = requireLine(prov.federal, "Form 1040", "31");
         expect(line31.amountCents).toBe(creditCents);
-        expect(line31.given.some((g) => g.source === "input.irc1341Repayment")).toBe(true);
+        expect(line31.given).toEqual([]);
+        const line31Rel = traceRelations(line31, prov.federal);
+        expect(line31Rel.upstream.some((u) => u.form === "Schedule 3" && u.line === "15")).toBe(true);
+        expect(line31Rel.facts.filter((g) => g.source === "input.irc1341Repayment").map((g) => g.amountCents)).toEqual([creditCents]);
 
         const otherPaymentsLine = form1040LineLabels(taxYear).otherPayments;
         const line32 = requireLine(prov.federal, "Form 1040", otherPaymentsLine);
         expect(line32.amountCents).toBe(creditCents);
-        expect(line32.given.some((g) => g.source === "input.irc1341Repayment")).toBe(true);
+        expect(line32.given).toEqual([]);
+        const line32Rel = traceRelations(line32, prov.federal);
+        expect(line32Rel.upstream.some((u) => u.form === "Form 1040" && u.line === "31")).toBe(true);
+        expect(line32Rel.facts.filter((g) => g.source === "input.irc1341Repayment").map((g) => g.amountCents)).toEqual([creditCents]);
 
         const line33 = requireLine(prov.federal, "Form 1040", "33");
         expect(line33.amountCents).toBe(result.federal.totalPaymentsCents);
@@ -161,7 +167,11 @@ describe("IRC 1341 Schedule 3 and Form 1040 payment provenance", () => {
 
         const line31 = requireLine(prov.federal, "Form 1040", "31");
         expect(line31.amountCents).toBe(expectedLine15);
-        expect(line31.given.some((g) => g.source === "input.w2s")).toBe(true);
+        expect(line31.given).toEqual([]);
+        const line31Rel = traceRelations(line31, prov.federal);
+        expect(line31Rel.upstream.some((u) => u.form === "Schedule 3" && u.line === "15")).toBe(true);
+        expect(line31Rel.facts.some((g) => g.source === "input.w2s" && g.amountCents === excessSsCents)).toBe(true);
+        expect(line31Rel.facts.some((g) => g.source === "input.irc1341Repayment" && g.amountCents === creditCents)).toBe(true);
 
         const line33 = requireLine(prov.federal, "Form 1040", "33");
         expect(line33.steps.some((s) => s.ruleId === "1040.33.excess-ss" && s.amountCents === excessSsCents)).toBe(true);
@@ -174,6 +184,143 @@ describe("IRC 1341 Schedule 3 and Form 1040 payment provenance", () => {
         const index = buildTraceIndex([...prov.federal, ...Object.values(prov.states).flat()]);
         const matched = traceForRow(s3Row!, index);
         expect(matched?.amountCents).toBe(expectedLine15);
+      },
+    });
+  });
+
+  it("separates IRC 1341 repayment from refundable adoption credit on Form 1040 line 32", () => {
+    let matched = 0;
+    runProperty({
+      name: "irc1341-with-refundable-adoption-credit-line32-provenance",
+      runs: 40,
+      baseSeed: 0x134104,
+      generate: (rng) => {
+        const taxYear = rng.pick([2025, 2026] as const);
+        const wagesCents = rng.int(40_000, 75_000) * 100;
+        const creditCents = rng.int(200, 4_500) * 100;
+        const repaidAmountCents = 3_100_00 + rng.int(0, 1_500) * 100;
+        const qualifiedExpensesCents = rng.int(6_000, 14_000) * 100;
+        return { taxYear, wagesCents, creditCents, repaidAmountCents, qualifiedExpensesCents };
+      },
+      check: ({ taxYear, wagesCents, creditCents, repaidAmountCents, qualifiedExpensesCents }) => {
+        const input = makeInput({
+          taxYear,
+          w2s: [{ id: "w2-1", owner: "primary", employer: "Acme Corp", box1WagesCents: wagesCents, box2FedWithheldCents: 6_000_00 }],
+          adoptionCredit: {
+            children: [{ id: "ad-1", specialNeedsFinalized: false, qualifiedExpensesCents, priorYearExpensesCents: 0 }],
+            carryforwards: [],
+          },
+          irc1341Repayment: { repaidAmountCents, priorYearTaxReductionCents: creditCents },
+        });
+        const result = calculateReturn(structuredClone(input));
+        const irc1341Cents = result.federal.irc1341?.schedule3Line13zCreditCents ?? 0;
+        const adoptionRefundableCents = result.federal.individualBreaks?.adoptionCredit?.refundableCreditCents ?? 0;
+        if (irc1341Cents === 0 || adoptionRefundableCents === 0) return;
+        matched += 1;
+
+        const expectedOtherPayments =
+          irc1341Cents +
+          adoptionRefundableCents +
+          result.federal.excessSocialSecurityCreditCents +
+          result.federal.netPremiumTaxCreditCents +
+          result.federal.earnedIncomeCreditCents +
+          result.federal.additionalChildTaxCreditCents +
+          result.federal.educationRefundableCreditCents;
+
+        const prov = buildReturnProvenance(input, result);
+        checkDag(prov.federal);
+
+        const line30 = requireLine(prov.federal, "Form 1040", "30");
+        expect(line30.amountCents).toBe(adoptionRefundableCents);
+        expect(line30.given.filter((g) => g.source === "input.adoptionCredit").map((g) => g.amountCents)).toEqual([
+          adoptionRefundableCents,
+        ]);
+
+        const otherPaymentsLine = form1040LineLabels(taxYear).otherPayments;
+        const line32 = requireLine(prov.federal, "Form 1040", otherPaymentsLine);
+        expect(line32.amountCents).toBe(expectedOtherPayments);
+        expect(line32.given).toEqual([]);
+
+        const rel = traceRelations(line32, prov.federal);
+        expect(rel.upstream.some((u) => u.form === "Form 1040" && u.line === "30")).toBe(true);
+        expect(rel.upstream.some((u) => u.form === "Form 1040" && u.line === "31")).toBe(true);
+        expect(rel.upstream.some((u) => u.form === "Schedule 3" && u.line === "15")).toBe(true);
+
+        const ircFacts = rel.facts.filter((f) => f.source === "input.irc1341Repayment");
+        expect(ircFacts.map((f) => f.amountCents)).toEqual([irc1341Cents]);
+        const adoptionFacts = rel.facts.filter((f) => f.source === "input.adoptionCredit");
+        expect(adoptionFacts.map((f) => f.amountCents)).toEqual([adoptionRefundableCents]);
+
+        const groups = mirrorGroups(result, input);
+        const row30 = groups.find((g) => g.form === "Form 1040")?.entries.find((e) => e.line.startsWith("30"));
+        expect(row30?.amountCents).toBe(adoptionRefundableCents);
+        const index = buildTraceIndex([...prov.federal, ...Object.values(prov.states).flat()]);
+        expect(traceForRow(row30!, index)?.line).toBe("30");
+      },
+    });
+    expect(matched).toBeGreaterThan(0);
+  });
+
+  it("separates IRC 1341 repayment from additional child tax credit on Form 1040 line 32", () => {
+    runProperty({
+      name: "irc1341-with-actc-line32-provenance",
+      runs: 40,
+      baseSeed: 0x134105,
+      generate: (rng) => {
+        const taxYear = rng.pick(TAX_YEARS);
+        const wagesCents = rng.int(28_000, 48_000) * 100;
+        const creditCents = rng.int(3_500, 6_000) * 100;
+        const repaidAmountCents = creditCents + rng.int(2_000, 8_000) * 100;
+        return { taxYear, wagesCents, creditCents, repaidAmountCents };
+      },
+      check: ({ taxYear, wagesCents, creditCents, repaidAmountCents }) => {
+        const input = makeInput({
+          taxYear,
+          w2s: [{ id: "w2-1", owner: "primary", employer: "Acme Corp", box1WagesCents: wagesCents, box2FedWithheldCents: 4_000_00 }],
+          federalDependentCredits: {
+            dependents: [
+              { qualifyingChildUnder17: true, meetsCitizenshipRequirement: true, tin: "work_ssn" },
+              { qualifyingChildUnder17: true, meetsCitizenshipRequirement: true, tin: "work_ssn" },
+            ],
+            primaryTin: "work_ssn",
+            spouseTin: "work_ssn",
+            specialSituations: false,
+          },
+          irc1341Repayment: { repaidAmountCents, priorYearTaxReductionCents: creditCents },
+        });
+        const result = calculateReturn(structuredClone(input));
+        const irc1341Cents = result.federal.irc1341?.schedule3Line13zCreditCents ?? 0;
+        const actcCents = result.federal.additionalChildTaxCreditCents;
+        expect(irc1341Cents).toBe(creditCents);
+        expect(actcCents).toBeGreaterThan(0);
+
+        const expectedOtherPayments =
+          irc1341Cents +
+          actcCents +
+          result.federal.excessSocialSecurityCreditCents +
+          result.federal.netPremiumTaxCreditCents +
+          result.federal.earnedIncomeCreditCents +
+          result.federal.educationRefundableCreditCents +
+          (result.federal.individualBreaks?.adoptionCredit?.refundableCreditCents ?? 0);
+
+        const prov = buildReturnProvenance(input, result);
+        checkDag(prov.federal);
+
+        const otherPaymentsLine = form1040LineLabels(taxYear).otherPayments;
+        const line32 = requireLine(prov.federal, "Form 1040", otherPaymentsLine);
+        expect(line32.amountCents).toBe(expectedOtherPayments);
+        expect(line32.given).toEqual([]);
+
+        const rel = traceRelations(line32, prov.federal);
+        expect(rel.upstream.some((u) => u.form === "Form 1040" && u.line === "28")).toBe(true);
+        expect(rel.upstream.some((u) => u.form === "Form 1040" && u.line === "31")).toBe(true);
+        expect(rel.facts.filter((f) => f.source === "input.irc1341Repayment").map((f) => f.amountCents)).toEqual([irc1341Cents]);
+        expect(rel.facts.filter((f) => f.source === "input.federalDependentCredits").map((f) => f.amountCents)).toEqual([actcCents]);
+
+        const line33 = requireLine(prov.federal, "Form 1040", "33");
+        expect(line33.steps.some((s) => s.ruleId === "1040.33.irc1341" && s.amountCents === irc1341Cents)).toBe(true);
+        expect(line33.steps.some((s) => s.ruleId === "1040.33.actc" && s.amountCents === actcCents)).toBe(true);
+        expect(line33.steps.some((s) => s.ruleId === "1040.33.other")).toBe(false);
       },
     });
   });

@@ -1,8 +1,7 @@
-import { form1040LineLabels } from "../core/index.js";
 import { sumSafeCents } from "../core/money.js";
-import { form1040Line32OtherPaymentsCents, scheduleThreePaymentsCents } from "../family-filing-readiness.js";
 import { form1040Line38PenaltyCents } from "../form-1040-balance.js";
 import { individualBreakAmounts } from "../individual-breaks.js";
+import { buildOtherPaymentsLines } from "./line-provenance-1040-extra.js";
 import { lastStepId, singleFactLine } from "./line-provenance-forms.js";
 import { type Ctx, includedDivEntries, includedIntEntries } from "./line-provenance-support.js";
 import type { LineProvenance } from "./line-provenance-types.js";
@@ -254,23 +253,7 @@ export function buildSupplementalFederalLines(ctx: Ctx): LineProvenance[] {
       "input.form8863",
       "Form 1040 line 29; Form 8863; IRC §25A",
     );
-  const schedule3PaymentSource =
-    fed.netPremiumTaxCreditCents !== 0
-      ? "input.form8962"
-      : fed.excessSocialSecurityCreditCents !== 0
-        ? "input.w2s"
-        : (fed.irc1341?.schedule3Line13zCreditCents ?? 0) !== 0
-          ? "input.irc1341Repayment"
-          : "input.w2s";
-  add1040("31", "Schedule 3 payments", scheduleThreePaymentsCents(fed), schedule3PaymentSource, "Form 1040 line 31; Schedule 3 line 15");
-  const otherPaymentsLine = form1040LineLabels(fed.taxYear).otherPayments;
-  add1040(
-    otherPaymentsLine,
-    "Other payments and refundable credits",
-    form1040Line32OtherPaymentsCents(fed),
-    schedule3PaymentSource,
-    `Form 1040 line ${otherPaymentsLine}`,
-  );
+  out.push(...buildOtherPaymentsLines(ctx));
   const penalty = form1040Line38PenaltyCents(fed);
   if (penalty > 0)
     add1040(
