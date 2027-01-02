@@ -13,21 +13,9 @@ from coverage_ratchet_tasks import merge_shared
 # Never add new entries here; remove entries and lower the ceiling as modules gain direct imports.
 TRANSITIVE_IMPORT_ALLOWLIST: frozenset[str] = frozenset({
     "src/ai/native-pdf/native-pdf-statement.ts",
-    "src/tax/carryover-credits.ts",
-    "src/tax/core/eic-params.ts",
-    "src/tax/core/form-2441.ts",
-    "src/tax/core/individual-breaks-params.ts",
-    "src/tax/core/salt-limit.ts",
-    "src/tax/core/schedule-h-form-2210-params.ts",
-    "src/tax/core/schemas-info-returns.ts",
-    "src/tax/core/social-security.ts",
-    "src/tax/filed-values.ts",
     "src/tax/form-1116-vintages.ts",
-    "src/tax/form-5329-part9.ts",
-    "src/tax/schedule-k1.ts",
-    "src/tax/se-benefits.ts",
 })
-MAX_TRANSITIVE_IMPORT_ALLOWLIST = 14
+MAX_TRANSITIVE_IMPORT_ALLOWLIST = 2
 MAX_ENGINE_FACADE_INDIRECT_ALLOWLIST = 0
 
 
@@ -167,10 +155,11 @@ def self_test_direct_runner_imports(
         ),
     )
 
-    real_trans = "src/tax/schedule-k1.ts"
+    real_trans = "src/tax/form-1116-vintages.ts"
+    real_trans_runner = ANCHORED_FILE_VERIFICATION[real_trans][1]
     expect_failure(
         "transitive-bypass-real",
-        "only reachable via transitive src/ import",
+        f"only reachable via transitive src/ import (add a direct Bun sync runner import): {real_trans} -> {real_trans_runner}",
         ordered,
         transitive_allowlist=TRANSITIVE_IMPORT_ALLOWLIST - {real_trans},
         **shared,
@@ -213,9 +202,9 @@ def self_test_direct_runner_imports(
     )
     expect_failure(
         "transitive-allowlist-unreached",
-        real_trans,
+        f"not transitively imported by Bun sync runner(s): {real_trans} -> {real_trans_runner}",
         ordered,
-        **merge_shared(shared, non_facade_runner_imports={"bun_sync_runner_k1.js": frozenset()}),
+        **merge_shared(shared, non_facade_runner_imports={real_trans_runner: frozenset()}),
     )
     expect_failure(
         "allowlist-overlap",
