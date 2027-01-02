@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { z } from "zod";
 import { allTestFiles, partitionTestFiles } from "../../vitest-projects.js";
-import { balancedTestShard, estimateTestWeight } from "./pr-check-lanes.js";
+import { selectShardTests } from "./pr-check-lanes.js";
 import { resolveVitestWorkers, runBunFastLane } from "./run-tests-fast.js";
 import { parseShardSpec, type TestShard } from "./shard-spec.js";
 import { evaluateVitestStderr, formatUnexpectedStderrAnnotation, isFailOnStderrEnabled } from "./stderr-policy.js";
@@ -27,7 +27,7 @@ export function passedFiles(report: { testResults?: VitestFileResult[] }, cwd = 
     .map((result) => path.relative(cwd, result.name).split(path.sep).join("/"));
 }
 
-export function testTimeLines(report: { testResults?: VitestFileResult[] }, cwd = process.cwd(), minimumSeconds = 1): string[] {
+export function testTimeLines(report: { testResults?: VitestFileResult[] }, cwd = process.cwd(), minimumSeconds = 0.1): string[] {
   return (report.testResults ?? [])
     .map(({ name, startTime, endTime }) => ({ name, seconds: ((endTime ?? 0) - (startTime ?? 0)) / 1000 }))
     .filter(({ seconds }) => seconds >= minimumSeconds)
@@ -81,9 +81,14 @@ function readReport(jsonPath: string): { testResults?: VitestFileResult[] } {
 
 export type TestGroup = "shared" | "isolated";
 
-export function shardTestFiles(files: readonly string[], shard?: TestShard, cwd = process.cwd()): string[] {
+export function shardTestFiles(
+  files: readonly string[],
+  shard?: TestShard,
+  cwd = process.cwd(),
+  options: { allowBunFast?: boolean } = {},
+): string[] {
   if (!shard || shard.count === 1) return [...files].sort();
-  return balancedTestShard(files, shard, (file) => estimateTestWeight(file, cwd));
+  return selectShardTests(files, shard, cwd, options);
 }
 
 interface TestPartition {
@@ -118,9 +123,9 @@ function partitionFastLane(
   files: readonly string[],
   cwd: string,
   partition: TestPartition,
-  extraArgs: readonly string[],
+  allowBunFast: boolean,
 ): { bunFast: string[]; vitestFallback: string[] } {
-  if (!supportsBunFastLane(extraArgs)) return { bunFast: [], vitestFallback: [...files] };
+  if (!allowBunFast) return { bunFast: [], vitestFallback: [...files] };
   const sharedSet = new Set(partition.shared);
   const bunFast: string[] = [];
   const vitestFallback: string[] = [];
@@ -223,11 +228,12 @@ export async function runCachedTests(
   const cwd = options.cwd ?? process.cwd();
   const env = options.env ?? process.env;
   const baseFiles = options.files ?? filesForGroups([], cwd, options.partition);
-  const files = shardTestFiles(baseFiles, options.shard, cwd);
+  const extraArgs = options.extraArgs ?? [];
+  const allowBunFast = supportsBunFastLane(extraArgs);
+  const files = shardTestFiles(baseFiles, options.shard, cwd, { allowBunFast });
   const failOnStderr = options.failOnStderr ?? isFailOnStderrEnabled(env);
   const partition = options.partition ?? partitionTestFiles(cwd);
-  const extraArgs = options.extraArgs ?? [];
-  const lanes = partitionFastLane(files, cwd, partition, extraArgs);
+  const lanes = partitionFastLane(files, cwd, partition, allowBunFast);
   const bunPlan = planLane(lanes.bunFast, { ...options, runner: "bun-test" });
   const vitestPlan = planLane(lanes.vitestFallback, { ...options, runner: "vitest" });
   const plan = mergePlans(files, bunPlan, vitestPlan);

@@ -128,6 +128,10 @@ export function reconcileSubmittedPages(
         continue;
       }
       if (state.pathDigest) entry.lot.id = tagLocalLotId(entry.lot.id, state.pathDigest);
+      if (entry.omittedCryptoCoverage) {
+        state.legacyCryptoReplayLots ??= new WeakSet();
+        state.legacyCryptoReplayLots.add(entry.lot);
+      }
       lots.push(entry.lot);
       state.extracted.push(entry.lot);
       state.counts.capitalLots = (state.counts.capitalLots ?? 0) + 1;
