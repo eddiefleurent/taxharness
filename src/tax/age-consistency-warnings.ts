@@ -34,7 +34,7 @@ function checkOwnerAgeFlags(
     warnings.push({
       code: "AGE_FLAG_CONTRADICTS_RETURN_AGE",
       message: `${ageField} (${returnAge}) contradicts the HSA age 55+ catch-up flag. Correct ${ageField} or set the HSA age55OrOlder flag to false.`,
-      target: { section: "review-section-breaks" },
+      target: { section: "review-section-breaks-hsa" },
     });
   }
   if (returnAge !== undefined && returnAge < 65 && obbbAge65 === true) {
@@ -49,20 +49,20 @@ function checkOwnerAgeFlags(
       warnings.push({
         code: "AGE_FLAG_CONTRADICTS_RETURN_AGE",
         message: `${ageField} (${returnAge}) disagrees with iraDeduction.${label}.age (${iraEntry.age}). Correct the conflicting age field.`,
-        target: { section: "review-section-breaks" },
+        target: { section: "review-section-breaks-iraDeduction" },
       });
     }
     if (returnAge !== undefined && iraEntry.age50OrOlder !== undefined && iraEntry.age50OrOlder !== returnAge >= 50) {
       warnings.push({
         code: "AGE_FLAG_CONTRADICTS_RETURN_AGE",
         message: `${ageField} (${returnAge}) contradicts iraDeduction.${label}.age50OrOlder (${String(iraEntry.age50OrOlder)}). Correct ${ageField} or the IRA age flag.`,
-        target: { section: "review-section-breaks" },
+        target: { section: "review-section-breaks-iraDeduction" },
       });
     } else if (iraEntry.age !== undefined && iraEntry.age50OrOlder !== undefined && iraEntry.age50OrOlder !== iraEntry.age >= 50) {
       warnings.push({
         code: "AGE_FLAG_CONTRADICTS_RETURN_AGE",
         message: `iraDeduction.${label}.age (${iraEntry.age}) contradicts iraDeduction.${label}.age50OrOlder (${String(iraEntry.age50OrOlder)}). Correct the conflicting IRA age fields.`,
-        target: { section: "review-section-breaks" },
+        target: { section: "review-section-breaks-iraDeduction" },
       });
     }
   }
@@ -73,7 +73,7 @@ function checkOwnerAgeFlags(
       warnings.push({
         code: "AGE_FLAG_CONTRADICTS_RETURN_AGE",
         message: `${ageField} (${returnAge}) contradicts qcd.${label}.age70HalfOrOlder (${String(qcdEntry.age70HalfOrOlder)}). Correct ${ageField} or the QCD age flag.`,
-        target: { section: "review-section-breaks" },
+        target: { section: "review-section-json-fields" },
       });
     }
   }
@@ -98,7 +98,6 @@ function checkHsaMedicare(input: TaxReturnInput, includesSpouse: boolean): Engin
     warnings.push({
       code: "HSA_MEDICARE_ENROLLMENT_UNCONFIRMED",
       message: `${owner === "primary" ? "Primary filer" : "Spouse"} is age ${age} and receives Social Security benefits, which generally triggers Medicare Part A enrollment and zeroes the HSA limit from the enrollment month. Enter ${monthField} (or set eligibleMonths to 0), or confirm that Medicare did not apply.`,
-      target: { section: "review-section-breaks" },
     });
   };
   checkOwner(

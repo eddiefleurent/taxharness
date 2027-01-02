@@ -14,7 +14,6 @@ export function form1099MiscBox6SeWarnings(input: TaxReturnInput): EngineWarning
       {
         code: "FORM_1099_MISC_BOX6_SE_TAX_REVIEW",
         message: `Form 1099-MISC record ${index + 1} reports Box 6 medical and health care payments (${formatUsd(row.box6MedicalHealthCarePaymentsCents)}) without box6SubjectToSeTax set. It is included on Schedule C and Schedule SE by default per the Form 1099-MISC recipient instructions; set box6SubjectToSeTax to true to confirm self-employment income or false if not subject to self-employment tax.`,
-        target: { section: "review-section-tech" },
       },
     ];
   });
@@ -114,7 +113,6 @@ export function unmatchedNecLinkWarnings(input: TaxReturnInput): EngineWarning[]
           {
             code: "SCHEDULE_C_NEC_LINK_UNMATCHED",
             message: `Form 1099-NEC record ${index + 1} is linked to a Schedule C business that does not match exactly one ${nec.owner} business that owes self-employment tax. Its ${formatUsd(nec.box1NonemployeeCompensationCents)} was counted as a separate income stream; correct or clear the business link on that record.`,
-            target: { section: "review-section-tech" },
           },
         ]
       : [],

@@ -117,7 +117,6 @@ function businessAndRentalDetailWarnings(input: TaxReturnInput, includesSpouse: 
     warnings.push({
       code: "FORM_8829_BUSINESS_SQFT_EXCEEDS_HOME",
       message: `Form 8829 business area (${ho.squareFeet} sq ft) exceeds totalHomeSquareFeet (${ho.totalHomeSquareFeet} sq ft). Correct homeOffice.squareFeet or totalHomeSquareFeet.`,
-      target: { section: "review-section-breaks" },
     });
   }
   (input.scheduleCBusinesses ?? []).forEach((biz, index) => {
@@ -130,7 +129,6 @@ function businessAndRentalDetailWarnings(input: TaxReturnInput, includesSpouse: 
       warnings.push({
         code: "FORM_8829_BUSINESS_SQFT_EXCEEDS_HOME",
         message: `Schedule C business "${biz.businessName ?? biz.id ?? `#${index + 1}`}" homeBusinessSquareFeet (${biz.homeBusinessSquareFeet}) exceeds homeTotalSquareFeet (${biz.homeTotalSquareFeet}). Correct the square footage fields.`,
-        target: { section: "review-section-tech" },
       });
     }
   });
