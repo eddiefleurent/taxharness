@@ -7,7 +7,7 @@ import { federalStandardDeductionFor } from "./core/standard-deduction.js";
 import { individualBreakAmounts } from "./individual-breaks.js";
 import { nonItemizerCharitableDeductionCents, scheduleOneADeductionsCents } from "./obbb-deductions.js";
 import { balanceReceipt } from "./receipts-balance.js";
-import { benefitReceipts, standardDeductionReceiptSteps } from "./receipts-benefits.js";
+import { benefitReceipts, NON_ITEMIZER_CHARITABLE_LABEL, standardDeductionReceiptSteps } from "./receipts-benefits.js";
 import type { Federal1040Result, TaxCalculationResult } from "./results.js";
 import { type CalculationReceipt, type ReceiptAmount, type ReceiptFact, stateReceipt } from "./state-receipt.js";
 
@@ -322,14 +322,7 @@ export function buildCalculationReceipts(input: TaxReturnInputDraft, result: Tax
           ? [fact("f1040.schedule_1a_deductions", "Additional deductions (Schedule 1-A)", scheduleOneADeductionsCents(f))]
           : []),
         ...(taxYear >= 2026
-          ? [
-              fact(
-                "f1040.non_itemizer_charitable",
-                "Charitable contributions deduction for non-itemizers",
-                nonItemizerCharitableDeductionCents(f),
-                "IRC § 170(p)",
-              ),
-            ]
+          ? [fact("f1040.non_itemizer_charitable", NON_ITEMIZER_CHARITABLE_LABEL, nonItemizerCharitableDeductionCents(f), "IRC § 170(p)")]
           : []),
       ],
       steps: [

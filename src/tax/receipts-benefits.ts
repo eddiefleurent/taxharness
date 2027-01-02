@@ -24,6 +24,10 @@ export function standardDeductionReceiptSteps(input: StatusedInput, fed: Federal
   ];
 }
 
+export const NON_ITEMIZER_CHARITABLE_LABEL = "Charitable contributions deduction for non-itemizers";
+const CHARITABLE_CASH_LABEL = "Cash charitable contributions";
+const IRC_170P = "IRC § 170(p)";
+
 export function benefitReceipts(input: StatusedInput, fed: Federal1040Result): CalculationReceipt[] {
   const receipts: CalculationReceipt[] = [];
   const social = socialSecuritySteps(fed);
@@ -51,26 +55,26 @@ export function benefitReceipts(input: StatusedInput, fed: Federal1040Result): C
       id: `f1040.${nonItemizerCharitable}`,
       form: "Form 1040",
       line: nonItemizerCharitable,
-      label: "Charitable contributions deduction for non-itemizers",
+      label: NON_ITEMIZER_CHARITABLE_LABEL,
       amountCents: charitable.deductionCents,
-      citation: `IRC § 170(p); Pub. L. 119-21; Form 1040, line ${nonItemizerCharitable}`,
-      statute: "IRC § 170(p)",
+      citation: `${IRC_170P}; Pub. L. 119-21; Form 1040, line ${nonItemizerCharitable}`,
+      statute: IRC_170P,
       ruleId: "federal.non_itemizer_charitable",
       evidenceTier: "statutory_exact",
       inputs: [
         {
           factId: "input.non_itemizer_charitable_cash",
-          label: "Cash charitable contributions",
+          label: CHARITABLE_CASH_LABEL,
           amountCents: charitable.cashCharityCents,
-          statute: "IRC § 170(p)",
+          statute: IRC_170P,
         },
         { factId: "f1040.11", label: "Adjusted gross income", amountCents: fed.agiCents, statute: "IRC § 62" },
       ],
       steps: [
-        { label: "Cash charitable contributions", amountCents: charitable.cashCharityCents, statute: "IRC § 170(p)" },
-        { label: "Statutory dollar cap for filing status", amountCents: charitable.charityCapCents, statute: "IRC § 170(p)" },
+        { label: CHARITABLE_CASH_LABEL, amountCents: charitable.cashCharityCents, statute: IRC_170P },
+        { label: "Statutory dollar cap for filing status", amountCents: charitable.charityCapCents, statute: IRC_170P },
         { label: "60% of adjusted gross income limit", amountCents: charitable.agiLimitCents, statute: "IRC § 170(b)(1)(G)" },
-        { label: "Charitable contributions deduction for non-itemizers", amountCents: charitable.deductionCents, statute: "IRC § 170(p)" },
+        { label: NON_ITEMIZER_CHARITABLE_LABEL, amountCents: charitable.deductionCents, statute: IRC_170P },
       ],
       notes: ["Limited to the lesser of cash charitable contributions, the statutory dollar cap, and 60% of AGI."],
     });

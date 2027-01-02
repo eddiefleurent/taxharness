@@ -30,6 +30,8 @@ const INLINE_LINE_REF_START = /^[\s|*#>_-]*line\s+(\d{1,2}[a-z]?)(?!\s*:)(?=[\s.
 const PROSE_ANCHOR_PREFIX = /\b(?:line|lines|form|schedule|box)\s+$/i;
 const NUMBERED_LINE_START = /^[\s|*#>_-]*(?:line\s*)?(\d{1,2}[a-z]?)(?=[\s|:.)]|$)(?![.,]\d)(?:\s*[a-z|:.)\d$-])/i;
 
+const LINE_24_ADD_LABEL = /\badd\s+lines?\s+24a\s+and\s+24b\b/i;
+
 const LINE_PATTERNS: readonly LinePattern[] = [
   { key: "line1aWagesCents", id: "1a", label: /\btotal amount from form\(s\) w-?2\b|\bw-?2 box 1 wages\b/i },
   { key: "line1zWagesCents", id: "1z", label: /add lines 1a through 1h|\btotal (?:amount of )?wages\b/i },
@@ -53,7 +55,7 @@ const LINE_PATTERNS: readonly LinePattern[] = [
     key: "line24TotalTaxCents",
     id: "24c?",
     preferId: "24c",
-    preferLabel: /\badd\s+lines?\s+24a\s+and\s+24b\b/i,
+    preferLabel: LINE_24_ADD_LABEL,
     label: /\bthis is your total tax\b|\btotal tax\b|\badd\s+lines?\s+24a\s+and\s+24b\b/i,
   },
   { key: "line25dWithholdingCents", id: "25d", label: /add lines 25a through 25c|\bfederal (?:income )?tax withheld\b/i },
@@ -255,26 +257,22 @@ function findMatchedLine(lines: readonly string[], compiled: CompiledPattern): n
   return undefined;
 }
 
-function findLine(lines: readonly string[], compiled: CompiledPattern): number | undefined {
-  if (compiled.preferred) {
-    const preferred = findMatchedLine(lines, compiled.preferred);
-    if (preferred !== undefined) return preferred;
-  }
-  const matched = findMatchedLine(lines, compiled);
-  if (matched !== undefined) return matched;
-  if (compiled.preferLabel) {
-    for (const line of lines) {
-      if (!compiled.preferLabel.test(line)) continue;
-      const value = labelOnlyAmount(line, compiled.preferred ?? compiled);
-      if (value !== undefined) return value;
-    }
-  }
+function findLabelOnly(lines: readonly string[], test: RegExp, compiled: CompiledPattern): number | undefined {
   for (const line of lines) {
-    if (!compiled.label.test(line)) continue;
+    if (!test.test(line)) continue;
     const value = labelOnlyAmount(line, compiled);
     if (value !== undefined) return value;
   }
   return undefined;
+}
+
+function findLine(lines: readonly string[], compiled: CompiledPattern): number | undefined {
+  const matched = (compiled.preferred && findMatchedLine(lines, compiled.preferred)) ?? findMatchedLine(lines, compiled);
+  if (matched !== undefined) return matched;
+  return (
+    (compiled.preferLabel && findLabelOnly(lines, compiled.preferLabel, compiled.preferred ?? compiled)) ??
+    findLabelOnly(lines, compiled.label, compiled)
+  );
 }
 
 function detectTaxYear(text: string): number | undefined {
