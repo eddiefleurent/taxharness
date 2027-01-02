@@ -13,6 +13,7 @@ import {
   wholeDollarDigits,
 } from "../states/state-field-map-kit.js";
 import { mapCa540Fields } from "../states/state-field-maps.js";
+import { type OfficialAmendedFormEntry, reconcilePairs } from "./state-amendment-verify.js";
 
 export const CA_SCHX_FIELDS = {
   amountOwedAmended: "Sch X Form 1003",
@@ -35,6 +36,25 @@ export const CA_SCHX_FIELDS = {
 } as const;
 
 export const CA_540_AMENDED_CHECKBOX = "540_form_1001 CB";
+
+const CA_SCHX_FIELDS_2026 = {
+  ...CA_SCHX_FIELDS,
+  amountOwedAmended: "Sch X Form 1003_AMT12",
+  priorOverpayment: "Sch X Form 1004_AMT12",
+  line3Total: "Sch X Form 1005_AMT12",
+  refundAmended: "Sch X Form 1006_AMT12",
+  priorPaid: "Sch X Form 1007_AMT12",
+  line6Total: "Sch X Form 1008_AMT12",
+  additionalOwed: "Sch X Form 1009_AMT12",
+  penalties: "Sch X Form 1010_AMT12",
+  interest: "Sch X Form 1011_AMT12",
+  totalPenaltiesInterest: "Sch X Form 1012_AMT12",
+  refundSubtotal: "Sch X Form 1013_AMT12",
+  appliedToNextYear: "Sch X Form 1014_AMT12",
+  additionalRefund: "Sch X Form 1015_AMT12",
+} as const;
+
+export const caSchXFieldsForYear = (taxYear: number) => (taxYear >= 2026 ? CA_SCHX_FIELDS_2026 : CA_SCHX_FIELDS);
 
 export const IL_1040X_FIELDS = {
   filingStatus: "filing status",
@@ -109,8 +129,9 @@ export function mapCaSchXFields(
   afterState: StateReturnResult,
   stateReport: StateAmendmentReport,
   report: AmendmentReport,
+  taxYear = 2025,
 ): FormFieldValues {
-  const F = CA_SCHX_FIELDS;
+  const F = caSchXFieldsForYear(taxYear);
   const settlement = stateReport.settlement;
   const line1 = afterState.amountOwedCents;
   const line2 = settlement?.priorOverpaymentCents ?? 0;
@@ -141,6 +162,41 @@ export function mapCaSchXFields(
     },
     checkboxes: { [F.reasonErrorCheckbox]: !isCredit && !isOther, [F.reasonCreditCheckbox]: isCredit, [F.reasonOtherCheckbox]: isOther },
     warnings: [],
+  };
+}
+
+export function planCaSchXEntry(
+  taxYear: number,
+  afterState: StateReturnResult,
+  stateReport: StateAmendmentReport,
+  report: AmendmentReport,
+): OfficialAmendedFormEntry {
+  const F = caSchXFieldsForYear(taxYear);
+  const values = mapCaSchXFields(afterState, stateReport, report, taxYear);
+  return {
+    templateKey: "ca_schx",
+    label: "CA Schedule X",
+    values,
+    pageIndices: [0],
+    reconcileFields: reconcilePairs(values, [F.amountOwedAmended, F.priorOverpayment, F.priorPaid, F.additionalOwed, F.additionalRefund]),
+    ...(taxYear >= 2026
+      ? {
+          reconcileLineSums: [
+            {
+              label: "Line 3 = Lines 1 + 2",
+              left: [{ field: F.line3Total }],
+              right: [{ field: F.amountOwedAmended }, { field: F.priorOverpayment }],
+              maxRoundingDiffDollars: 1,
+            },
+            {
+              label: "Line 6 = Lines 4 + 5",
+              left: [{ field: F.line6Total }],
+              right: [{ field: F.refundAmended }, { field: F.priorPaid }],
+              maxRoundingDiffDollars: 1,
+            },
+          ],
+        }
+      : {}),
   };
 }
 

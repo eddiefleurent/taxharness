@@ -232,7 +232,8 @@ describe("single declarative PDF form manifest invariants", () => {
       "ne_1040n",
       "ne_1040n_sch3",
     ]);
-    expect(stateAmendment2026).toEqual(["az_140x", "wi_schedule_ar", "ga_500x", "ia_102"]);
+    expect(stateCredit2026).toEqual(["ca_540_s", "ny_it112r"]);
+    expect(stateAmendment2026).toEqual(["az_140x", "wi_schedule_ar", "ga_500x", "ia_102", "ca_schx"]);
     expect(voucher2026).toContain("f4868");
     expect(Object.keys(manifest2026.states)).toEqual([
       "NJ",
@@ -271,6 +272,8 @@ describe("single declarative PDF form manifest invariants", () => {
     expect(year2026Templates?.paymentVoucher).toEqual(voucher2026);
     expect(year2026Templates?.amendment).toEqual(amendment2026);
     expect(year2026Templates?.stateOfficial).toEqual(stateOfficial2026);
+    expect(year2026Templates?.stateCreditSchedules).toEqual(stateCredit2026);
+    expect(year2026Templates?.stateAmendment).toEqual(stateAmendment2026);
     expect(hasFormTemplateForYear(2026, "f1040")).toBe(true);
     expect(hasFormTemplateForYear(2026, "f1040x")).toBe(true);
     expect(hasFormTemplateForYear(2026, "f1040es")).toBe(true);

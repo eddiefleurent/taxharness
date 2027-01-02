@@ -11,6 +11,7 @@ import {
   roundCents,
 } from "../reconcile/runtime-reconcile-shared.js";
 import { MD_505_2026_FIELD_OVERRIDES, MD_505_FIELDS } from "./az-md-pynr-field-maps.js";
+import { caScheduleSReconcileForYear } from "./ca-schedule-s-field-map.js";
 import { dePitNonFieldForYear, dePitResFieldForYear } from "./de-acroform-fields.js";
 import { hiN15Field2026 } from "./hi-n15-fields.js";
 import { MD_502_2026_FIELD_OVERRIDES, MD_502_FIELDS } from "./md-502-field-map.js";
@@ -164,6 +165,7 @@ const MT_FORM2_2026_RECONCILE_DESCRIPTOR: StateReconciliationDescriptor = {
 
 function resolveStateReconcileDescriptor(spec: StateTemplateSpec, taxYear?: number): StateReconciliationDescriptor {
   const is2026OrLater = (taxYear ?? 2025) >= 2026;
+  if (spec.key === "ca_540_s" && is2026OrLater) return caScheduleSReconcileForYear(taxYear ?? 2025);
   if (spec.key === "hi_n15" && is2026OrLater) {
     const rename = (ref: StateFieldRef): StateFieldRef => (typeof ref === "string" ? hiN15Field2026(ref) : ref);
     return {

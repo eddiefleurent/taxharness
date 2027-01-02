@@ -129,12 +129,16 @@
       "ne_1040n": "NE",
       "ne_1040n_sch3": "NE"
     },
-    "creditSchedules": {},
+    "creditSchedules": {
+      "ca_540_s": "CA",
+      "ny_it112r": "NY"
+    },
     "amendment": {
       "az_140x": "AZ",
       "wi_schedule_ar": "WI",
       "ga_500x": "GA",
-      "ia_102": "IA"
+      "ia_102": "IA",
+      "ca_schx": "CA"
     },
     "packetSources": {
       "fullYear": [
@@ -876,6 +880,27 @@
       "category": "state_official",
       "url": "https://revenue.nebraska.gov/sites/default/files/doc/tax-forms/2026/f_1040n_schs.pdf",
       "sha256": "eeaec4a4a380a362d45dcd2dc7a51b2d49affdb0dd0ca9149c951f1a27bb133c"
+    },
+    "ca_540_s": {
+      "file": "states/ca_540_s.pdf",
+      "jurisdiction": "CA",
+      "category": "state_official",
+      "url": "https://www.ftb.ca.gov/forms/2026/2026-540-s.pdf",
+      "sha256": "f932c29e89c986c56c2beee72680f3619b19716594ad119b8d635858a1339f1c"
+    },
+    "ny_it112r": {
+      "file": "states/ny_it112r.pdf",
+      "jurisdiction": "NY",
+      "category": "state_official",
+      "url": "https://www.tax.ny.gov/pdf/2026/inc/it112r_2026_fill_in.pdf",
+      "sha256": "b1c6b360cf4bd57188b303c65d98322c622e20411c23506e2887041b0b159d05"
+    },
+    "ca_schx": {
+      "file": "states/ca_schx.pdf",
+      "jurisdiction": "CA",
+      "category": "state_amendment",
+      "url": "https://www.ftb.ca.gov/forms/2026/2026-540-x.pdf",
+      "sha256": "fed03ee5b5a9a67ba07f6199ce458a501aec3aa3acb843502f0eace5f7f0103f"
     }
   }
 }

@@ -29,7 +29,7 @@ export interface StatePacketFile {
   isOfficialForm: boolean;
 }
 
-function applyCreditScheduleFiler(doc: PDFDocument, key: string, filer: FilerIdentity, isJoint: boolean): number {
+function applyCreditScheduleFiler(doc: PDFDocument, key: string, filer: FilerIdentity, isJoint: boolean, taxYear: number): number {
   const fullName =
     isJoint && filer.spouse
       ? `${filer.primary.first} ${filer.primary.last} & ${filer.spouse.first} ${filer.spouse.last}`
@@ -39,7 +39,7 @@ function applyCreditScheduleFiler(doc: PDFDocument, key: string, filer: FilerIde
     key === "ca_540_s"
       ? [
           ["540 Shedule S Form 1001", fullName],
-          ["540 Shedule S Form 1002", formattedSsn],
+          [taxYear >= 2026 ? "540 Shedule S Form 1002_SSN" : "540 Shedule S Form 1002", formattedSsn],
         ]
       : key === "ny_it112r"
         ? [
@@ -158,7 +158,7 @@ export async function writeStatePackets(args: {
             }
             if (filer) {
               const isJoint = input.filingStatus === "mfj" && input.qualifyingSurvivingSpouse !== true;
-              const creditScheduleFilled = applyCreditScheduleFiler(entry.doc, entry.key, filer, isJoint);
+              const creditScheduleFilled = applyCreditScheduleFiler(entry.doc, entry.key, filer, isJoint, input.taxYear);
               if (creditScheduleFilled === 0) {
                 const { filledFields, mfsSpouseStatus } = applyFilerToStateDocument(
                   entry.doc,
