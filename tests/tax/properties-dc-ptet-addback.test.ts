@@ -283,4 +283,78 @@ describe("TY2026+ DC PTET add-back properties: part-year, spouse attribution, an
       { numRuns: 24 },
     );
   });
+
+  it("keeps D-40 Line 6 additions at zero when federal AGI is negative, DC AGI floors at zero, and there is no PTET add-back", () => {
+    fc.assert(
+      fc.property(fc.integer({ min: 100, max: 5_000_000 }), fc.integer({ min: 1, max: 364 }), (lossCents, residentDays) => {
+        const expectedFedDollars = -Math.floor((lossCents + 50) / 100);
+        const fullYearDraft: TaxReturnInputDraft = {
+          taxYear: 2026,
+          filingStatus: "single",
+          roundingMode: "cents",
+          state: "DC",
+          scheduleCNetProfitCents: -lossCents,
+        };
+        const fullYearResult = calculateReturn(fullYearDraft);
+        expect(fullYearResult.federal.agiCents).toBe(-lossCents);
+        const fullYearPlan = planStatePdfExports(fullYearDraft, fullYearResult).find((p) => p.code === "DC");
+        const fullYearSpec = fullYearPlan?.specs[0];
+        expect(fullYearSpec?.key).toBe("dc_d40");
+        if (fullYearPlan && fullYearSpec) {
+          const mapped = mapDcD40Fields(fullYearDraft, fullYearPlan.stateReturn, fullYearResult);
+          expect(dollarsOf(mapped.text, DC_D40_FIELDS.federalAgi)).toBe(expectedFedDollars);
+          expect(dollarsOf(mapped.text, DC_D40_FIELDS.additionsOther)).toBe(0);
+          expect(dollarsOf(mapped.text, DC_D40_FIELDS.additionsTotal)).toBe(expectedFedDollars);
+          expect(dollarsOf(mapped.text, DC_D40_FIELDS.subtractionsTotal)).toBe(0);
+          expect(dollarsOf(mapped.text, DC_D40_FIELDS.dcAgi)).toBe(0);
+          expect(mapped.warnings.some((w) => w.startsWith("DC_SCHEDULE_I_REQUIRED:"))).toBe(false);
+          expect(() =>
+            reconcileStateReadback(
+              fullYearSpec,
+              { text: mapped.text, checkboxes: mapped.checkboxes, radios: mapped.radios ?? {}, warnings: mapped.warnings },
+              fullYearDraft,
+              fullYearPlan.stateReturn,
+              fullYearResult,
+              fullYearPlan.residency,
+            ),
+          ).not.toThrow();
+        }
+
+        const partYearDraft: TaxReturnInputDraft = {
+          taxYear: 2026,
+          filingStatus: "single",
+          roundingMode: "cents",
+          state: "DC",
+          scheduleCNetProfitCents: -lossCents,
+          partYearStates: [{ state: "DC", residency: "part_year", residentDays, stateSourceIncomeCents: 0 }],
+        };
+        const partYearResult = calculateReturn(partYearDraft);
+        expect(partYearResult.federal.agiCents).toBe(-lossCents);
+        const partYearPlan = planStatePdfExports(partYearDraft, partYearResult).find((p) => p.code === "DC");
+        const partYearSpec = partYearPlan?.specs[0];
+        expect(partYearSpec?.key).toBe("dc_d40");
+        if (partYearPlan && partYearSpec) {
+          const mapped = mapDcD40FieldsPyNr(partYearDraft, partYearPlan.stateReturn, partYearResult, partYearPlan.residency);
+          expect(dollarsOf(mapped.text, DC_D40_FIELDS.federalAgi)).toBe(expectedFedDollars);
+          expect(dollarsOf(mapped.text, DC_D40_FIELDS.additionsOther)).toBe(0);
+          expect(dollarsOf(mapped.text, DC_D40_FIELDS.additionsTotal)).toBe(expectedFedDollars);
+          expect(dollarsOf(mapped.text, DC_D40_FIELDS.subtractionsTotal)).toBe(0);
+          expect(dollarsOf(mapped.text, DC_D40_FIELDS.dcAgi)).toBe(0);
+          expect(mapped.warnings.some((w) => w.startsWith("DC_SCHEDULE_I_REQUIRED:"))).toBe(false);
+          expect(mapped.warnings.some((w) => w.startsWith("DC_PY_SOURCE_EXCEEDS_FEDERAL_AGI:"))).toBe(false);
+          expect(() =>
+            reconcileStateReadback(
+              partYearSpec,
+              { text: mapped.text, checkboxes: mapped.checkboxes, radios: mapped.radios ?? {}, warnings: mapped.warnings },
+              partYearDraft,
+              partYearPlan.stateReturn,
+              partYearResult,
+              partYearPlan.residency,
+            ),
+          ).not.toThrow();
+        }
+      }),
+      { numRuns: 24 },
+    );
+  });
 });

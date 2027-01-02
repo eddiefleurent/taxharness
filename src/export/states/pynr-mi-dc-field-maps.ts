@@ -235,7 +235,7 @@ export function mapDcD40FieldsPyNr(
   const taxBeforeCredits = lineOf(s, "Tax");
   const credits = lineOf(s, "Credits");
   const ptetAddback = ptetAddbackCentsOf(s);
-  const sourceExcess = Math.max(0, sumSafeCents([sourceAgi, -fedAgi]));
+  const sourceExcess = sourceAgi > 0 ? Math.max(0, sumSafeCents([sourceAgi, -fedAgi])) : 0;
   const additionsOther = Math.max(ptetAddback, sourceExcess);
   const additionsTotal = sumSafeCents([fedAgi, additionsOther]);
   const subtractionsTotal = Math.max(0, sumSafeCents([additionsTotal, -sourceAgi]));
@@ -287,7 +287,7 @@ export function mapDcD40FieldsPyNr(
     ...base.warnings,
     "DC_D40_PART_YEAR_PRORATION: Part-year DC amounts on this D-40 PDF export are the engine apportioned amounts: Line 8 is the nonresident-period income subtraction (DC AGI is Line 16), the deduction and nonrefundable child-care credit are prorated, the child-care input line is prorated by the apportionment ratio, and the DC EITC on Line 27d or 27e is the full-year credit prorated by days of DC residency; verify the part-year proration worksheet before filing.",
   ];
-  if (sourceAgi > sumSafeCents([fedAgi, ptetAddback])) {
+  if (sourceAgi > 0 && sourceAgi > sumSafeCents([fedAgi, ptetAddback])) {
     warnings.push(
       `DC_PY_SOURCE_EXCEEDS_FEDERAL_AGI: DC income on this PDF export ($${w(sourceAgi)}) exceeds federal AGI ($${w(fedAgi)}) because an out-of-DC loss offsets DC-source income, so the excess of $${w(sourceExcess)} is entered as other additions on Line 6 so Line 7 minus Line 15 equals Line 16 DC AGI; verify the part-year sourcing before filing.`,
     );

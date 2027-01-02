@@ -254,7 +254,7 @@ export function mapDcD40Fields(input: TaxReturnInputDraft, s: StateReturnResult,
   const cdcc = lineOf(s, "22");
   const eitc = lineOf(s, "27");
   const ptetAddback = ptetAddbackCentsOf(s);
-  const additionsOther = Math.max(ptetAddback, Math.max(0, sumSafeCents([dcAgi, -fedAgi])));
+  const additionsOther = Math.max(ptetAddback, dcAgi > 0 ? Math.max(0, sumSafeCents([dcAgi, -fedAgi])) : 0);
   const additionsTotal = sumSafeCents([fedAgi, additionsOther]);
   const subtractions15 = Math.max(0, sumSafeCents([additionsTotal, -dcAgi]));
   const {

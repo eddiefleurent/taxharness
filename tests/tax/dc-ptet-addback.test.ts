@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DC_D40_FIELDS, mapDcD40Fields } from "../../src/export/states/id-dc-mt-field-maps.js";
+import { mapDcD40FieldsPyNr } from "../../src/export/states/pynr-mi-dc-field-maps.js";
 import { planStatePdfExports, reconcileStateReadback } from "../../src/export/states/state-acroform-registry.js";
 import type { TaxReturnInputDraft } from "../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../src/tax/engine.js";
@@ -248,5 +249,81 @@ describe("DC TY2026 out-of-state PTET add-back edge cases", () => {
         plan.residency,
       ),
     ).toThrow();
+  });
+
+  it("does not report false D-40 Line 6 additions for negative federal AGI with no PTET add-back", () => {
+    const fullYearDraft: TaxReturnInputDraft = {
+      taxYear: 2026,
+      filingStatus: "single",
+      roundingMode: "cents",
+      state: "DC",
+      scheduleCNetProfitCents: -500_000,
+    };
+    const fullYearResult = calculateReturn(fullYearDraft);
+    expect(fullYearResult.federal.agiCents).toBe(-500_000);
+    const fullYearPlan = planStatePdfExports(fullYearDraft, fullYearResult).find((p) => p.code === "DC");
+    const fullYearSpec = fullYearPlan?.specs[0];
+    expect(fullYearSpec?.key).toBe("dc_d40");
+    if (!fullYearPlan || !fullYearSpec) return;
+    const fullYearMapped = mapDcD40Fields(fullYearDraft, fullYearPlan.stateReturn, fullYearResult);
+    expect(fullYearMapped.text[DC_D40_FIELDS.federalAgi]).toBe("-5000");
+    expect(fullYearMapped.text[DC_D40_FIELDS.additionsOther]).toBe("0");
+    expect(fullYearMapped.text[DC_D40_FIELDS.additionsTotal]).toBe("-5000");
+    expect(fullYearMapped.text[DC_D40_FIELDS.subtractionsTotal]).toBe("0");
+    expect(fullYearMapped.text[DC_D40_FIELDS.dcAgi]).toBe("0");
+    expect(fullYearMapped.warnings.some((w) => w.startsWith("DC_SCHEDULE_I_REQUIRED:"))).toBe(false);
+    expect(() =>
+      reconcileStateReadback(
+        fullYearSpec,
+        {
+          text: fullYearMapped.text,
+          checkboxes: fullYearMapped.checkboxes,
+          radios: fullYearMapped.radios ?? {},
+          warnings: fullYearMapped.warnings,
+        },
+        fullYearDraft,
+        fullYearPlan.stateReturn,
+        fullYearResult,
+        fullYearPlan.residency,
+      ),
+    ).not.toThrow();
+
+    const partYearDraft: TaxReturnInputDraft = {
+      taxYear: 2026,
+      filingStatus: "single",
+      roundingMode: "cents",
+      state: "DC",
+      scheduleCNetProfitCents: -500_000,
+      partYearStates: [{ state: "DC", residency: "part_year", residentDays: 182, stateSourceIncomeCents: 0 }],
+    };
+    const partYearResult = calculateReturn(partYearDraft);
+    expect(partYearResult.federal.agiCents).toBe(-500_000);
+    const partYearPlan = planStatePdfExports(partYearDraft, partYearResult).find((p) => p.code === "DC");
+    const partYearSpec = partYearPlan?.specs[0];
+    expect(partYearSpec?.key).toBe("dc_d40");
+    if (!partYearPlan || !partYearSpec) return;
+    const partYearMapped = mapDcD40FieldsPyNr(partYearDraft, partYearPlan.stateReturn, partYearResult, partYearPlan.residency);
+    expect(partYearMapped.text[DC_D40_FIELDS.federalAgi]).toBe("-5000");
+    expect(partYearMapped.text[DC_D40_FIELDS.additionsOther]).toBe("0");
+    expect(partYearMapped.text[DC_D40_FIELDS.additionsTotal]).toBe("-5000");
+    expect(partYearMapped.text[DC_D40_FIELDS.subtractionsTotal]).toBe("0");
+    expect(partYearMapped.text[DC_D40_FIELDS.dcAgi]).toBe("0");
+    expect(partYearMapped.warnings.some((w) => w.startsWith("DC_SCHEDULE_I_REQUIRED:"))).toBe(false);
+    expect(partYearMapped.warnings.some((w) => w.startsWith("DC_PY_SOURCE_EXCEEDS_FEDERAL_AGI:"))).toBe(false);
+    expect(() =>
+      reconcileStateReadback(
+        partYearSpec,
+        {
+          text: partYearMapped.text,
+          checkboxes: partYearMapped.checkboxes,
+          radios: partYearMapped.radios ?? {},
+          warnings: partYearMapped.warnings,
+        },
+        partYearDraft,
+        partYearPlan.stateReturn,
+        partYearResult,
+        partYearPlan.residency,
+      ),
+    ).not.toThrow();
   });
 });
