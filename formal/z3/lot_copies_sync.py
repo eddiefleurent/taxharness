@@ -47,7 +47,56 @@ def cases():
             lot.update(dateSold="1/2/2025", dateAcquired="2024-01-01", quantity=3, reportedOn1099B=False)
         rows.append(dict(lot=lot, prior=prior, size=size))
         rows.append(dict(lot=lot, prior=prior, size=size, account="67890" if account != "12345" else "1234"))
+    rows.append(
+        dict(
+            lot=dict(
+                LOT,
+                accountId="12345",
+                isQsbs=True,
+                qsbsIssuer="  Acme   Corp  ",
+                qsbsAcquiredDate="1/2/2019",
+                qsbsExclusionPercent=100,
+                qsbsPriorEligibleGainCents=100,
+                qsbsPriorExcludedCents=50,
+                qsbsAggregateBasisCents=200,
+                section1045RolloverCostCents=300,
+                section1045ReplacementDate="2025-03-04",
+                section1045ReplacementIssuer=" Beta  Inc ",
+                qofDeferredGainCents=400,
+                qofEin=" 12-3456789 ",
+                qofInvestmentDate="4/5/2025",
+                isMarkToMarket=False,
+            ),
+            prior=1,
+            size=1,
+        )
+    )
+    rows.append(
+        dict(
+            lot=dict(
+                LOT,
+                accountId="12345",
+                isQsbs=False,
+                qsbsIssuer="   ",
+                qsbsAcquiredDate="   ",
+                isMarkToMarket=True,
+            ),
+            prior=1,
+            size=1,
+        )
+    )
     return rows
+
+
+def _election_suffix(lot):
+    if lot.get("isQsbs") is True:
+        return (
+            "|1|9:acme corp|10:2019-01-02|100|100|50|200|300"
+            "|10:2025-03-04|8:beta inc|400|10:12-3456789|10:2025-04-05|0"
+        )
+    if lot.get("isQsbs") is False:
+        return "|0|u|u|u|u|u|u|u|u|u|u|u|u|1"
+    return "|u" * 14
 
 
 def expected(c):
@@ -73,6 +122,7 @@ def expected(c):
     high = simplify(union(IntVal(a), IntVal(b))).as_long()
     token = "5:" + account if valid else "4:1234" if account else "u"
     details = "3|short|1|0|10:2024-01-01|10:2025-01-02" if "quantity" in c["lot"] else "u|short|1|1|u|u"
-    key = f"6:1099-b|4:test|4:Fund|u|u|{token}|u|{details}|500|300|0|u|u|u|u|primary|0:"
+    elections = _election_suffix(c["lot"])
+    key = f"6:1099-b|4:test|4:Fund|u|u|{token}|u|{details}|500|300|0|u|u|u|u|primary|0:{elections}"
     matched = a + b - high if match else 0
     return dict(key=key, dropped=a + b - high if valid else 0, high=high if valid else a, matched=matched, ambiguous=b - matched if a else 0)
