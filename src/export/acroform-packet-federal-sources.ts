@@ -185,9 +185,10 @@ export const FEDERAL_FORM_SOURCES_2026: readonly FormSource[] = [
     ["1a", "line1aExcessAptc"],
     ["2", "line2Amt"],
     ["4", "line4SelfEmploymentTax"],
-    ["11", "line11AdditionalMedicareSeTax", "line17bAdditionalMedicareWageTax"],
-    ["12", "line6NetInvestmentIncomeTax"],
-    ["13", "line17cUncollectedFicaTax"],
+    ["6", "line6NetInvestmentIncomeTax"],
+    ["11", "line11AdditionalMedicareSeTax"],
+    ["17b", "line17bAdditionalMedicareWageTax"],
+    ["17c", "line17cUncollectedFicaTax"],
     ["21", "line21TotalOtherTaxes"],
   ]),
   source("f1040s3", "Schedule 3", SCHEDULE_3_2026_FIELDS, [
