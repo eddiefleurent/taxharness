@@ -13,6 +13,7 @@ import {
   type TaxYear,
 } from "../../src/tax/core/schemas.js";
 import { bigBrackets, bigLine, bigRational } from "./state-oracle-math.js";
+import { createStateVariantRunner } from "./state-oracle-rows.js";
 import { verifyIowaLocalSurtaxOracle } from "./state-ia-local-surtax-oracle.js";
 import { verifyNyMctmtOracle } from "./state-ny-mctmt-oracle.js";
 const MODES: readonly RoundingMode[] = ["cents", "wholeDollar"];
@@ -221,7 +222,7 @@ const IN_COUNTY_ORACLE_OVERRIDES: Partial<Record<TaxYear, Partial<Record<InCount
   2026: { Boone: 17_025, Carroll: 24_733, Grant: 27_500, Greene: 23_500, Howard: 23_500, Shelby: 17_000, Union: 27_500 },
 };
 
-function hasWarningCode(res: ReturnType<typeof calculateReturn>, code: string): boolean {
+function hasWarningCode(res: Pick<ReturnType<typeof calculateReturn>, "state">, code: string): boolean {
   return res.state.warnings.some((w) => w.code === code);
 }
 
@@ -275,13 +276,14 @@ function verifyMarylandLocalTaxOracle(): number {
         roundingMode: mode,
         w2s: [{ id: "w", owner: "primary", employer: "E", box1WagesCents: 9_876_549, box2FedWithheldCents: 0, state: "MD", box17StateWithheldCents: 400_000 }],
       };
-      const noCounty = calculateReturn(baseDraft);
+      const runner = createStateVariantRunner(baseDraft);
+      const noCounty = runner.resident;
       assert.equal(noCounty.state.localTaxCents, undefined, `MD omitted county localTaxCents ${taxYear}/${mode}`);
       assert.equal(hasWarningCode(noCounty, "MD_LOCAL_INCOME_TAX_NOT_INCLUDED"), true, `MD omitted county warning ${taxYear}/${mode}`);
       checks++;
 
       for (const county of flatCounties) {
-        const res = calculateReturn({ ...baseDraft, mdCounty: county });
+        const res = runner.single({ mdCounty: county });
         const expectedLocal = mdOracleLocalTax(county, taxYear, "single", res.state.taxableIncomeCents, mode);
         assert.equal(res.state.localTaxCents, expectedLocal, `MD flat local tax ${county}/${taxYear}/${mode}`);
         assert.equal(res.state.totalTaxCents, noCounty.state.totalTaxCents + expectedLocal, `MD total tax ${county}/${taxYear}/${mode}`);
@@ -291,7 +293,7 @@ function verifyMarylandLocalTaxOracle(): number {
 
       for (const overrideCounty of [undefined, "Anne Arundel" as const]) {
         const overrideRate = 0.0315;
-        const res = calculateReturn({ ...baseDraft, ...(overrideCounty ? { mdCounty: overrideCounty } : {}), mdLocalTaxRateOverride: overrideRate });
+        const res = runner.single({ ...(overrideCounty ? { mdCounty: overrideCounty } : {}), mdLocalTaxRateOverride: overrideRate });
         const expectedOverride = bigRational(res.state.taxableIncomeCents, 31_500n, 1_000_000n, mode);
         assert.equal(res.state.localTaxCents, expectedOverride, `MD override local tax ${overrideCounty ?? "none"}/${taxYear}/${mode}`);
         assert.equal(res.state.totalTaxCents, noCounty.state.totalTaxCents + expectedOverride, `MD override total tax ${overrideCounty ?? "none"}/${taxYear}/${mode}`);
@@ -310,9 +312,10 @@ function verifyMarylandLocalTaxOracle(): number {
             roundingMode: mode,
             w2s: [{ id: "w", owner: "primary", employer: "E", box1WagesCents: wagesCents, box2FedWithheldCents: 0, state: "MD", box17StateWithheldCents: 400_000 }],
           };
-          const noCounty = calculateReturn(baseDraft);
+          const runner = createStateVariantRunner(baseDraft);
+          const noCounty = runner.resident;
           for (const county of ["Anne Arundel", "Frederick"] as const) {
-            const res = calculateReturn({ ...baseDraft, mdCounty: county });
+            const res = runner.single({ mdCounty: county });
             const expectedLocal = mdOracleLocalTax(county, taxYear, filingStatus, res.state.taxableIncomeCents, mode);
             assert.equal(res.state.localTaxCents, expectedLocal, `MD graduated local tax ${county}/${taxYear}/${filingStatus}/${mode}/${wagesCents}`);
             assert.equal(res.state.totalTaxCents, noCounty.state.totalTaxCents + expectedLocal, `MD graduated total ${county}/${taxYear}/${filingStatus}/${mode}/${wagesCents}`);
@@ -339,13 +342,14 @@ function verifyIndianaCountyTaxOracle(): number {
         roundingMode: mode,
         w2s: [{ id: "w", owner: "primary", employer: "E", box1WagesCents: 8_765_449, box2FedWithheldCents: 0, state: "IN", box17StateWithheldCents: 300_000 }],
       };
-      const noCounty = calculateReturn(baseDraft);
+      const runner = createStateVariantRunner(baseDraft);
+      const noCounty = runner.resident;
       assert.equal(noCounty.state.localTaxCents, undefined, `IN omitted county localTaxCents ${taxYear}/${mode}`);
       assert.equal(hasWarningCode(noCounty, "IN_COUNTY_INCOME_TAX_NOT_INCLUDED"), true, `IN omitted county warning ${taxYear}/${mode}`);
       checks++;
 
       for (const county of IN_COUNTIES) {
-        const res = calculateReturn({ ...baseDraft, inCounty: county });
+        const res = runner.single({ inCounty: county });
         const rate = inOracleCountyRate(county, taxYear);
         const expectedLocal = bigRational(res.state.taxableIncomeCents, BigInt(rate), 1_000_000n, mode);
         assert.equal(res.state.localTaxCents, expectedLocal, `IN county local tax ${county}/${taxYear}/${mode}`);
@@ -354,19 +358,9 @@ function verifyIndianaCountyTaxOracle(): number {
         checks++;
       }
 
+      const pyRowBase = runner.first([{ state: "IN", residency: "part_year", apportionmentRatio: 0.5 }]);
       for (const county of ["Marion", "Hamilton", "Randolph"] as const) {
-        const pyNoCounty = calculateReturn({
-          ...baseDraft,
-          partYearStates: [{ state: "IN", residency: "part_year", apportionmentRatio: 0.5 }],
-        });
-        const pyCounty = calculateReturn({
-          ...baseDraft,
-          inCounty: county,
-          partYearStates: [{ state: "IN", residency: "part_year", apportionmentRatio: 0.5 }],
-        });
-        const pyRowBase = pyNoCounty.stateReturns?.[0];
-        const pyRowCounty = pyCounty.stateReturns?.[0];
-        assert.ok(pyRowBase && pyRowCounty, `IN part-year rows ${county}/${taxYear}/${mode}`);
+        const pyRowCounty = runner.first([{ state: "IN", residency: "part_year", apportionmentRatio: 0.5 }], { inCounty: county });
         const rate = inOracleCountyRate(county, taxYear);
         const expectedPyLocal = bigRational(pyRowCounty.taxableIncomeCents, BigInt(rate), 1_000_000n, mode);
         assert.equal(pyRowCounty.totalTaxCents, pyRowBase.totalTaxCents + expectedPyLocal, `IN part-year county tax ${county}/${taxYear}/${mode}`);
@@ -539,7 +533,7 @@ function verifyNycEliminationCredit(): number {
   return checks;
 }
 
-function lineAmount(res: ReturnType<typeof calculateReturn>, lineId: string): number {
+function lineAmount(res: Pick<ReturnType<typeof calculateReturn>, "state">, lineId: string): number {
   return res.state.lines.find((line) => line.line === lineId)?.amountCents ?? 0;
 }
 
@@ -557,9 +551,10 @@ function verifyNycAndYonkersOracle(): number {
             roundingMode: mode,
             w2s: [{ id: "w", owner: "primary", employer: "E", box1WagesCents: wagesCents, box2FedWithheldCents: 0, state: "NY", box17StateWithheldCents: 200_000 }],
           };
-          const nyOnly = calculateReturn(baseDraft);
-          const nycRes = calculateReturn({ ...baseDraft, nyLocalResidency: { nycFullYearResident: true } });
-          const yonkersRes = calculateReturn({ ...baseDraft, nyLocalResidency: { yonkersFullYearResident: true } });
+          const runner = createStateVariantRunner(baseDraft);
+          const nyOnly = runner.resident;
+          const nycRes = runner.single({ nyLocalResidency: { nycFullYearResident: true, yonkersFullYearResident: false } });
+          const yonkersRes = runner.single({ nyLocalResidency: { nycFullYearResident: false, yonkersFullYearResident: true } });
 
           assert.equal(hasWarningCode(nyOnly, "NY_LOCAL_INCOME_TAX_NOT_INCLUDED"), true, `NY no-local warning ${taxYear}/${filingStatus}/${mode}/${wagesCents}`);
           assert.equal(hasWarningCode(nycRes, "NY_LOCAL_INCOME_TAX_NOT_INCLUDED"), false, `NYC clears warning ${taxYear}/${filingStatus}/${mode}/${wagesCents}`);
@@ -775,14 +770,14 @@ function verifyOregonLocalTaxOracle(): number {
             roundingMode: mode,
             w2s: [{ id: "w", owner: "primary", employer: "E", box1WagesCents: wagesCents, box2FedWithheldCents: 0, state: "OR", box17StateWithheldCents: 500_000 }],
           };
-          const unspecified = calculateReturn(baseDraft);
+          const runner = createStateVariantRunner(baseDraft);
+          const unspecified = runner.resident;
           const taxable = unspecified.state.taxableIncomeCents;
           const lower = high ? 20_000_000 : 12_500_000;
           assert.equal(unspecified.state.localTaxCents, undefined, `OR unspecified localTaxCents ${taxYear}/${filingStatus}/${mode}/${wagesCents}`);
           assert.equal(hasWarningCode(unspecified, "OR_LOCAL_TAX_NOT_INCLUDED"), taxable > lower, `OR unspecified warning ${taxYear}/${filingStatus}/${mode}/${wagesCents}`);
 
-          const both = calculateReturn({
-            ...baseDraft,
+          const both = runner.single({
             orLocalResidency: { metroShsResident: true, multnomahPfaResident: true },
           });
           const expected = orLocalOracle(filingStatus, taxable, true, true, mode);

@@ -14,14 +14,20 @@ export function isGlobPattern(pattern: string): boolean {
   return GLOB_CHARS_RE.test(pattern);
 }
 
+const globRegExpCache = new Map<string, RegExp>();
+
 export function globToRegExp(pattern: string): RegExp {
+  const cached = globRegExpCache.get(pattern);
+  if (cached !== undefined) return cached;
   const literal = pattern.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const body = literal
     .replace(/\\\*\\\*\//g, "(?:.*/)?")
     .replace(/\\\*\\\*/g, ".*")
     .replace(/\\\*/g, "[^/]*")
     .replace(/\\\?/g, "[^/]");
-  return new RegExp(`^${body}$`);
+  const compiled = new RegExp(`^${body}$`);
+  globRegExpCache.set(pattern, compiled);
+  return compiled;
 }
 
 export function matchesInputPattern(file: string, pattern: string): boolean {

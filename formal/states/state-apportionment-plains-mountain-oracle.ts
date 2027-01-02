@@ -8,6 +8,7 @@ import {
   type TaxReturnInputDraft,
   type TaxYear,
 } from "../../src/tax/core/schemas.js";
+import { createStateVariantRunner } from "./state-oracle-rows.js";
 import {
   bigBrackets,
   bigDecimalRatio,
@@ -785,7 +786,8 @@ export function verifyPlainsMountainApportionmentOracleState(
           form1099Ints: [{ id: "i", payer: "Bank", box1InterestCents: s.interest, box3UsTreasuryInterestCents: s.treasury }],
           capitalLots: [{ id: "g", source: "1099-b", broker: "B", description: "LT", term: "long", proceedsCents: s.gain, costBasisCents: 0 }],
         };
-        const resident = calculateReturn(base);
+        const runner = createStateVariantRunner(base);
+        const resident = runner.resident;
         const worldIncome = computeResidentBaseline({
           state,
           taxYear,
@@ -805,10 +807,7 @@ export function verifyPlainsMountainApportionmentOracleState(
           let cellChecks = 0;
           const fracRatio = [0.3487, 0.5, 0.6513][idx % 3] ?? 0.5;
           for (const ratioVal of [0, fracRatio, 1]) {
-            const row = requireFirstStateReturn(calculateReturn({
-              ...base,
-              partYearStates: [{ state, residency, apportionmentRatio: ratioVal }],
-            }));
+            const row = runner.first([{ state, residency, apportionmentRatio: ratioVal }]);
             assert.equal(row.formName, expectedFormName(state, residency), `formName ${state}/${taxYear}/${oracleStatus}/${residency}/${mode}`);
             const oracle = oraclePlainsMountain({
               state, taxYear, filingStatus, isJointSpouse, mode, residency, resident,
@@ -821,10 +820,7 @@ export function verifyPlainsMountainApportionmentOracleState(
           }
 
           const srcVal = Number(BigInt(worldIncome) * 4123n / 10_000n);
-          const srcRow = requireFirstStateReturn(calculateReturn({
-            ...base,
-            partYearStates: [{ state, residency, stateSourceIncomeCents: srcVal }],
-          }));
+          const srcRow = runner.first([{ state, residency, stateSourceIncomeCents: srcVal }]);
           const srcOracle = oraclePlainsMountain({
             state, taxYear, filingStatus, isJointSpouse, mode, residency, resident,
             treasuryCents: s.treasury, ltcgCents: s.gain, sourceCents: srcVal,

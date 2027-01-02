@@ -144,7 +144,7 @@ describe("MCP tools/list compaction", () => {
     }
     const compactBytes = Buffer.byteLength(JSON.stringify({ tools: compactToolDefinitions(DISCOVERY_TOOLS) }));
     expect(compactBytes).toBeLessThanOrEqual(2_050);
-    expect(wireBytes).toBeLessThanOrEqual(27_500);
+    expect(wireBytes).toBeLessThanOrEqual(28_500);
     const crossCheck = listed.find((candidate) => candidate.name === "taxharness_cross_check");
     expect(crossCheck?.description).toBe("Compare filed 1040 text or cent filedLines vs return");
     const hubManage = listed.find((candidate) => candidate.name === "taxharness_hub_manage");

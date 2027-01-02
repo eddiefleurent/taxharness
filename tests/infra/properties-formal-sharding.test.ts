@@ -1,11 +1,20 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import { enumerateCliffTasks, resolveFormalWorkerCount, sweepTaxCliffs } from "../../formal/states/cliff-catalog.js";
 import { candidateAmounts } from "../../formal/states/state-thresholds.js";
 import { runAsyncProperty, runProperty } from "../helpers/property-harness.js";
 
 const execFileAsync = promisify(execFile);
+
+type Outcome<T> = { ok: true; value: T } | { ok: false; error: unknown };
+
+function settle<T>(promise: Promise<T>): Promise<Outcome<T>> {
+  return promise.then(
+    (value): Outcome<T> => ({ ok: true, value }),
+    (error: unknown): Outcome<T> => ({ ok: false, error }),
+  );
+}
 
 async function runBunEval(code: string, workers: string): Promise<unknown> {
   const { stdout } = await execFileAsync("bun", ["-e", code], {
@@ -15,24 +24,6 @@ async function runBunEval(code: string, workers: string): Promise<unknown> {
     maxBuffer: 16 * 1024 * 1024,
   });
   return JSON.parse(stdout);
-}
-
-async function runSerialAndSharded(code: string): Promise<[unknown, unknown]> {
-  const result = await runBunEval(
-    `
-      ${code}
-      process.env.TAXHARNESS_FORMAL_WORKERS = "1";
-      const serial = await run();
-      process.env.TAXHARNESS_FORMAL_WORKERS = "2";
-      const sharded = await run();
-      console.log(JSON.stringify([serial, sharded]));
-    `,
-    "1",
-  );
-  if (!Array.isArray(result) || result.length !== 2) {
-    throw new Error("expected [serial, sharded] tuple");
-  }
-  return [result[0], result[1]];
 }
 
 const cliffScript = (seed: number) => `
@@ -69,6 +60,15 @@ const STATE_TAX_SCRIPT = `
 `;
 
 describe("formal check Bun worker sharding parity", () => {
+  let stateTaxSerial: Promise<Outcome<unknown>> = Promise.resolve({ ok: false, error: new Error("not started") });
+  let stateTaxSharded: Promise<Outcome<unknown>> = Promise.resolve({ ok: false, error: new Error("not started") });
+
+  beforeAll(() => {
+    const script = `${STATE_TAX_SCRIPT}\nconsole.log(JSON.stringify(await run()));`;
+    stateTaxSerial = settle(runBunEval(script, "1"));
+    stateTaxSharded = settle(runBunEval(script, "2"));
+  });
+
   it("enumerates identical seeds and produces identical federal and state cliff reports for workers=1 vs workers=2", async () => {
     await runAsyncProperty({
       name: "cliff sharding seed and report parity",
@@ -89,7 +89,9 @@ describe("formal check Bun worker sharding parity", () => {
         expect(stateTasks).toHaveLength(4);
         expect(stateTasks.map((task) => (task.scope === "state" ? task.startSeed : -1))).toEqual([seed, seed + 2, seed + 7, seed + 9]);
 
-        const [serial, sharded] = await runSerialAndSharded(cliffScript(seed));
+        const script = `${cliffScript(seed)}\nconsole.log(JSON.stringify(await run()));`;
+        const serialRun = runBunEval(script, "1");
+        const shardedRun = stateTaxSharded.then(() => runBunEval(script, "2"));
         const directSync = sweepTaxCliffs("state", {
           taxYears: [2025],
           filingStatuses: ["single"],
@@ -98,6 +100,7 @@ describe("formal check Bun worker sharding parity", () => {
           stateCenters: candidateAmounts,
           additionalCentersCents: [1_250_001],
         });
+        const [serial, sharded] = await Promise.all([serialRun, shardedRun]);
         expect(sharded).toEqual(serial);
         if (typeof serial !== "object" || serial === null) throw new Error("expected cliff report object");
         expect(Reflect.get(serial, "state")).toEqual(JSON.parse(JSON.stringify(directSync)));
@@ -106,7 +109,11 @@ describe("formal check Bun worker sharding parity", () => {
   }, 120_000);
 
   it("produces identical state tax verification counts, authorities, and apportionmentChecks for workers=1 vs workers=2", async () => {
-    const [serial, sharded] = await runSerialAndSharded(STATE_TAX_SCRIPT);
+    const [serialOutcome, shardedOutcome] = await Promise.all([stateTaxSerial, stateTaxSharded]);
+    if (!serialOutcome.ok) throw serialOutcome.error;
+    if (!shardedOutcome.ok) throw shardedOutcome.error;
+    const serial = serialOutcome.value;
+    const sharded = shardedOutcome.value;
     expect(sharded).toEqual(serial);
     if (typeof sharded !== "object" || sharded === null) throw new Error("expected state tax report object");
     expect(Reflect.get(sharded, "schedulesChecked")).toBeGreaterThanOrEqual(42);
