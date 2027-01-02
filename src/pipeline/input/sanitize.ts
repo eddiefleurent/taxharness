@@ -122,9 +122,11 @@ function visitRecord(
   priorityBudget: { chars: number },
   secondary: Set<string>,
   secondaryBudget: { chars: number },
+  excludeKeys?: ReadonlySet<string>,
 ): void {
   for (const [key, entry] of Object.entries(record)) {
     if (isCallerLabelKey(key) && typeof entry === "string") {
+      if (excludeKeys?.has(key)) continue;
       if (!PERSON_NAME_KEYS.has(key) && isNonIdentifyingShortLabel(entry)) continue;
       if (PRIORITY_LABEL_KEYS.has(key)) addLabelBounded(entry, priority, priorityBudget);
       else addLabelBounded(entry, secondary, secondaryBudget);
@@ -136,7 +138,7 @@ function visitRecord(
   }
 }
 
-export function collectCallerLabels(value: unknown, out: Set<string>): void {
+export function collectCallerLabels(value: unknown, out: Set<string>, excludeKeys?: ReadonlySet<string>): void {
   const queue: LabelQueueItem[] = [];
   if (Array.isArray(value)) {
     if (value.length > 0) queue.push({ kind: "array", items: value, index: 0 });
@@ -156,7 +158,7 @@ export function collectCallerLabels(value: unknown, out: Set<string>): void {
     nodes += 1;
     if (nodes > MAX_COLLECT_NODES || priority.size >= MAX_COLLECTED_LABELS) break;
     if (current.kind === "record") {
-      visitRecord(current.value, queue, priority, priorityBudget, secondary, secondaryBudget);
+      visitRecord(current.value, queue, priority, priorityBudget, secondary, secondaryBudget, excludeKeys);
       continue;
     }
     const entry = current.items[current.index];
@@ -166,7 +168,7 @@ export function collectCallerLabels(value: unknown, out: Set<string>): void {
     if (Array.isArray(entry)) {
       if (entry.length > 0) queue.push({ kind: "array", items: entry, index: 0 });
     } else if (isRecordValue(entry)) {
-      visitRecord(entry, queue, priority, priorityBudget, secondary, secondaryBudget);
+      visitRecord(entry, queue, priority, priorityBudget, secondary, secondaryBudget, excludeKeys);
     }
   }
   const budget = { chars: 0 };

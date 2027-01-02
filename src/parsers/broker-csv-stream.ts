@@ -76,6 +76,12 @@ export function parseCapitalCsvStream(
     streamCsv(input, pass2CsvOptions, acquisitions.onRow);
     const parsed = acquisitions.finalize();
     if (parsed) return parsed;
+    const processor = createCsvSectionProcessor(broker, filename, options, callbacks.isHeaderRow, callbacks.parseRow, prescan);
+    streamCsv(input, pass2CsvOptions, (row, index) => processor.onRow(row, index));
+    const income = processor.finalize();
+    if ((income.form1099Ints?.length ?? 0) > 0 || (income.form1099Divs?.length ?? 0) > 0 || processor.hasRecognizedIncome()) {
+      return income;
+    }
     throw new Error(`${kind} missing required columns (description, proceeds, cost basis)`);
   }
   const processor = createCsvSectionProcessor(broker, filename, options, callbacks.isHeaderRow, callbacks.parseRow, prescan);
